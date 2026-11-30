@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import dgram from 'node:dgram';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +39,12 @@ import {
   ensureSteamCmd,
   writePalworldSettingsIni,
 } from '../runtimes/steamcmd-helper.js';
+import {
+  pickInternalUdpPort,
+  resolveWslUdpTargetHost,
+  rewritePortBytesInPayload,
+  WslUdpBridge,
+} from '../runtimes/wsl-udp-bridge.js';
 
 async function createZipBuffer(files: Record<string, string>): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -1166,6 +1173,87 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
       expect(resumed.resumedIds).toContain(factorioId);
     } finally {
       await sfReboot.close();
+    }
+  });
+
+  it('bridges Windows host UDP packets to WSL2 with per-peer isolation, mirrored/NAT detection, and LAN broadcast port rewriting (Issue #181)', async () => {
+    // 1. Target host resolution: mirrored mode uses 127.0.0.1, NAT mode uses WSL private IP
+    const hostIps = new Set(['192.168.1.96']);
+    const mirroredRes = await resolveWslUdpTargetHost('ServerForge-Linux', {
+      hostIps,
+      execWsl: async () => ({ exitCode: 0, stdout: '192.168.1.96 fe80::1', stderr: '' }),
+    });
+    expect(mirroredRes).toEqual({ targetHost: '127.0.0.1', mode: 'mirrored' });
+
+    const natRes = await resolveWslUdpTargetHost('ServerForge-Linux', {
+      hostIps,
+      execWsl: async () => ({ exitCode: 0, stdout: '172.24.160.12', stderr: '' }),
+    });
+    expect(natRes).toEqual({ targetHost: '172.24.160.12', mode: 'nat' });
+
+    // 2. Internal port selection never collides with publicPort
+    const picked = await pickInternalUdpPort(34197);
+    expect(picked).toBeGreaterThan(1024);
+    expect(picked).not.toBe(34197);
+
+    // 3. LAN broadcast port rewriter replaces LE or BE internalPort with publicPort and returns null on non-matching buffers
+    const lePacket = Buffer.from([0x10, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    lePacket.writeUInt16LE(44197, 2);
+    const rewrittenLe = rewritePortBytesInPayload(lePacket, 44197, 34197);
+    expect(rewrittenLe).not.toBeNull();
+    expect(rewrittenLe!.readUInt16LE(2)).toBe(34197);
+    // Re-running on already-rewritten packet returns null (prevents self-relay loop)
+    expect(rewritePortBytesInPayload(rewrittenLe!, 44197, 34197)).toBeNull();
+
+    // 4. Real end-to-end bidirectional UDP relay with 2 concurrent peers
+    const backend = dgram.createSocket('udp4');
+    const seenBackendPeerPorts = new Set<number>();
+    await new Promise<void>((resolve) => {
+      backend.on('message', (msg, rinfo) => {
+        seenBackendPeerPorts.add(rinfo.port);
+        backend.send(Buffer.from(`echo:${msg.toString('utf8')}`), rinfo.port, rinfo.address);
+      });
+      backend.bind(0, '127.0.0.1', () => resolve());
+    });
+    const backendPort = backend.address().port;
+
+    const bridge = new WslUdpBridge({
+      publicPort: 0,
+      internalPort: backendPort,
+      targetHost: '127.0.0.1',
+      mode: 'mirrored',
+      bindHost: '127.0.0.1',
+    });
+
+    const clientA = dgram.createSocket('udp4');
+    const clientB = dgram.createSocket('udp4');
+    try {
+      const started = await bridge.start();
+      expect(started.publicPort).toBeGreaterThan(0);
+
+      const sendAndRecv = (sock: dgram.Socket, text: string): Promise<string> =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('UDP relay timeout')), 3000);
+          sock.once('message', (reply) => {
+            clearTimeout(timer);
+            resolve(reply.toString('utf8'));
+          });
+          sock.send(Buffer.from(text), started.publicPort, '127.0.0.1');
+        });
+
+      const [replyA, replyB] = await Promise.all([
+        sendAndRecv(clientA, 'hello-player-1'),
+        sendAndRecv(clientB, 'hello-player-2'),
+      ]);
+      expect(replyA).toBe('echo:hello-player-1');
+      expect(replyB).toBe('echo:hello-player-2');
+      // Each multiplayer client gets its own isolated ephemeral peer port on the backend
+      expect(seenBackendPeerPorts.size).toBe(2);
+    } finally {
+      bridge.close();
+      clientA.close();
+      clientB.close();
+      backend.close();
     }
   });
 });

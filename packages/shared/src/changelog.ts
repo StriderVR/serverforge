@@ -19,8 +19,8 @@ export const RELEASE_NOTES: ReleaseNoteEntry[] = [
     summary:
       'Makes Factorio automatically download and run the free official dedicated server on Windows 11 via a silent lightweight WSL2 runtime, simplifies deployment to a single autonomous flow, broadens Steam/GOG/Registry detection, and adds Base Game vs Space Age support.',
     added: [
-      'Automatic lightweight ServerForge-Linux WSL2 runtime bootstrap (~29 MB Ubuntu Base + root CA certs + mirrored UDP networking) so Windows 11 PCs auto-download and boot the free official Factorio dedicated server on Start with zero Steam, login, or Ubuntu wizard (#181).',
-      'Single-click "Enable & Auto-Download Factorio" setup (POST /api/games/factorio/install-runtime) using silent hidden DISM/WSL2 enablement that minimizes UAC prompts and immediately begins downloading and starting the server once ready (#181).',
+      'Automatic lightweight ServerForge-Linux WSL2 runtime bootstrap (~29 MB Ubuntu Base + root CA certs) plus a built-in native Windows UDP bridge (with LAN broadcast port rewriting and Hyper-V Firewall rule support) so Windows 11 PCs auto-download, boot, and accept LAN/WAN players immediately without Hyper-V Firewall blocks (#181).',
+      'Single-click "Enable & Auto-Download Factorio" setup with 1-click "Restart Server PC & Auto-Start Factorio" resume (POST /api/games/factorio/install-runtime) using silent hidden DISM/WSL2 enablement (#181).',
       'Windows Registry auto-detection for custom Steam install paths (and all libraryfolders.vdf libraries), Steam App 427520, GOG Galaxy, and standalone Factorio installs, plus multi-drive C:–G: scanning (#181).',
       'Base Game (2.0) vs Space Age DLC selector (FACTORIO_EDITION) for both free headless servers and Factorio.com Windows ZIP downloads, plus pre-flight readiness & path validation API (#181).',
     ],

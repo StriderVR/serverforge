@@ -104,6 +104,26 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(satScript).toContain('-Protocol UDP -LocalPort 27777 -Profile Private');
     expect(satScript).toContain('-Protocol TCP -LocalPort 25578 -Profile Private');
 
+    // Factorio includes least-privilege Private-profile Hyper-V Firewall rule for WSL2 without opening RCON
+    const facTpl = catalog.getTemplate('factorio')!;
+    const facInst = makeTestInstance({
+      slug: 'factorio-main',
+      name: 'Factorio Main',
+      gameId: 'factorio',
+      ports: { game: 34197, rcon: 27015 },
+    });
+    const facScript = buildWindowsFirewallScript(facInst, facTpl);
+    expect(facScript).toContain('-Protocol UDP -LocalPort 34197 -Profile Private -Action Allow');
+    expect(facScript).toContain("New-NetFirewallHyperVRule -Name 'ServerForge-WSL-factorio-main-34197-UDP'");
+    expect(facScript).toContain("-VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'");
+    expect(facScript).not.toContain('27015');
+    const facExecLines = facScript
+      .split(/\r?\n/)
+      .filter((line) => line.trim() && !line.trim().startsWith('#'))
+      .join('\n');
+    expect(facExecLines).not.toContain(';');
+    expect(facExecLines).not.toContain('$(');
+
     // Linux UFW commands also exclude internalOnly ports
     const ufw = buildLinuxUfwScript(palInst, palTpl);
     expect(ufw).toContain('sudo ufw allow 8211/udp');

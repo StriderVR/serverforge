@@ -48,16 +48,28 @@ import {
   ensureSteamCmd,
   writePalworldSettingsIni,
 } from './steamcmd-helper.js';
+import {
+  pickInternalUdpPort,
+  resolveWslUdpTargetHost,
+  WslUdpBridge,
+} from './wsl-udp-bridge.js';
 
 interface ManagedProcess {
   child: ChildProcess;
   startedAt: number;
+  udpBridge?: WslUdpBridge;
 }
 
 export interface NativeLaunchPlan {
   exe: string;
   args: string[];
   extraEnv?: NodeJS.ProcessEnv;
+  wslUdpBridge?: {
+    publicPort: number;
+    internalPort: number;
+    distro: string | null;
+    lanBroadcastPort?: number;
+  };
 }
 
 const WIN_SCRIPT_PRIORITY = [
@@ -1674,6 +1686,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const portGame = instance.ports.game ?? 34197;
     const portRcon = instance.ports.rcon ?? 27015;
     const rconPass = String(instance.config.RCON_PASSWORD ?? '').trim();
+    const internalGamePort = runViaWsl ? await pickInternalUdpPort(portGame) : portGame;
 
     const serverArgs = [
       '--config',
@@ -1682,7 +1695,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       '--server-settings',
       settingsArg,
       '--port',
-      String(portGame),
+      String(internalGamePort),
       '--rcon-bind',
       `127.0.0.1:${portRcon}`,
     ];
@@ -1695,6 +1708,12 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       return {
         exe: 'wsl.exe',
         args: [...wslExecPrefix, toWslPath(factorioExePath), ...serverArgs],
+        wslUdpBridge: {
+          publicPort: portGame,
+          internalPort: internalGamePort,
+          distro: wslDistro,
+          lanBroadcastPort: 34196,
+        },
       };
     }
     return {
@@ -1808,6 +1827,21 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const cwd = nativeSpec.workingSubdir ? path.join(serverDir, nativeSpec.workingSubdir) : serverDir;
     fs.mkdirSync(cwd, { recursive: true });
 
+    let udpBridge: WslUdpBridge | undefined;
+    if (customLaunch?.wslUdpBridge) {
+      const bridgeSpec = customLaunch.wslUdpBridge;
+      const { targetHost, mode } = await resolveWslUdpTargetHost(bridgeSpec.distro);
+      udpBridge = new WslUdpBridge({
+        publicPort: bridgeSpec.publicPort,
+        internalPort: bridgeSpec.internalPort,
+        targetHost,
+        mode,
+        lanBroadcastPort: bridgeSpec.lanBroadcastPort,
+        onLog,
+      });
+      await udpBridge.start();
+    }
+
     onLog(`[Native] Spawning: ${exePath} ${args.join(' ')}`);
     const child = spawn(exePath, args, {
       cwd,
@@ -1815,6 +1849,15 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+
+    let lanRelayStarted = false;
+    const handleLine = (line: string) => {
+      onLog(line);
+      if (udpBridge && !lanRelayStarted && /Opening socket for broadcast/i.test(line)) {
+        lanRelayStarted = true;
+        void udpBridge.startLanBroadcastRelay();
+      }
+    };
 
     const pipeLines = (stream: NodeJS.ReadableStream | null) => {
       if (!stream) return;
@@ -1824,12 +1867,12 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         const lines = combined.split(/\r?\n/);
         leftover = lines.pop() ?? '';
         for (const line of lines) {
-          if (line.trim()) onLog(line);
+          if (line.trim()) handleLine(line);
         }
       });
       stream.on('end', () => {
         if (leftover.trim()) {
-          onLog(leftover.trim());
+          handleLine(leftover.trim());
           leftover = '';
         }
       });
@@ -1839,31 +1882,37 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     pipeLines(child.stderr);
 
     // Wait for either successful OS process spawn or immediate spawn error (e.g., ENOENT)
-    await new Promise<void>((resolve, reject) => {
-      const onSpawn = () => {
-        child.off('error', onSpawnError);
-        resolve();
-      };
-      const onSpawnError = (err: Error) => {
-        child.off('spawn', onSpawn);
-        onLog(`[Native] Process error: ${err.message}`);
-        reject(new Error(`Failed to spawn native server binary (${exePath}): ${err.message}`));
-      };
-      child.once('spawn', onSpawn);
-      child.once('error', onSpawnError);
-    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onSpawn = () => {
+          child.off('error', onSpawnError);
+          resolve();
+        };
+        const onSpawnError = (err: Error) => {
+          child.off('spawn', onSpawn);
+          onLog(`[Native] Process error: ${err.message}`);
+          reject(new Error(`Failed to spawn native server binary (${exePath}): ${err.message}`));
+        };
+        child.once('spawn', onSpawn);
+        child.once('error', onSpawnError);
+      });
 
-    if (!child.pid) {
-      throw new Error(`Failed to spawn native server binary: ${exePath}`);
+      if (!child.pid) {
+        throw new Error(`Failed to spawn native server binary: ${exePath}`);
+      }
+    } catch (err) {
+      udpBridge?.close();
+      throw err;
     }
 
-    this.processes.set(instance.id, { child, startedAt: Date.now() });
+    this.processes.set(instance.id, { child, startedAt: Date.now(), udpBridge });
 
     child.on('error', (err) => {
       onLog(`[Native] Process error: ${err.message}`);
     });
 
     child.on('exit', (code) => {
+      udpBridge?.close();
       this.processes.delete(instance.id);
       onLog(`[Native] Process exited with code ${code ?? 'unknown'}.`);
       onExit(code);
@@ -1908,6 +1957,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
+    managed.udpBridge?.close();
     this.processes.delete(instance.id);
   }
 
@@ -1949,13 +1999,16 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
 
   async remove(instance: ServerInstance): Promise<void> {
     const managed = this.processes.get(instance.id);
-    if (managed && managed.child.exitCode === null) {
-      if (process.platform === 'win32' && managed.child.pid) {
-        await new Promise<void>((resolve) => {
-          execFile('taskkill', ['/PID', String(managed.child.pid), '/T', '/F'], () => resolve());
-        });
-      } else {
-        managed.child.kill('SIGKILL');
+    if (managed) {
+      managed.udpBridge?.close();
+      if (managed.child.exitCode === null) {
+        if (process.platform === 'win32' && managed.child.pid) {
+          await new Promise<void>((resolve) => {
+            execFile('taskkill', ['/PID', String(managed.child.pid), '/T', '/F'], () => resolve());
+          });
+        } else {
+          managed.child.kill('SIGKILL');
+        }
       }
       this.processes.delete(instance.id);
     }

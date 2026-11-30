@@ -174,6 +174,29 @@ export function buildWindowsFirewallScript(
     }
   }
 
+  if (instance.gameId === 'factorio') {
+    const hvPrefix = sanitizeFirewallLabel(`ServerForge-WSL-${instance.slug}`);
+    lines.push(
+      ``,
+      `# Also allow Private-profile WSL2 Hyper-V Firewall rules when WSL2 mirrored networking is active`,
+      `if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {`,
+      `  Get-NetFirewallHyperVRule -Name '${escapePsSingleQuoted(hvPrefix)}*' -ErrorAction SilentlyContinue | Remove-NetFirewallHyperVRule -ErrorAction SilentlyContinue`
+    );
+    for (const p of externalPorts) {
+      const validPort = validatePortNumber(p.port);
+      const protos: Array<'TCP' | 'UDP'> =
+        p.protocol === 'both' ? ['TCP', 'UDP'] : [p.protocol === 'udp' ? 'UDP' : 'TCP'];
+      for (const proto of protos) {
+        const hvName = `${hvPrefix}-${validPort}-${proto}`;
+        const ruleName = `${prefix} WSL (${validPort}/${proto})`;
+        lines.push(
+          `  New-NetFirewallHyperVRule -Name '${escapePsSingleQuoted(hvName)}' -DisplayName '${escapePsSingleQuoted(ruleName)}' -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol ${proto} -LocalPorts ${validPort} -Profile Private -Action Allow -ErrorAction SilentlyContinue | Out-Null`
+        );
+      }
+    }
+    lines.push(`}`);
+  }
+
   lines.push(``, `Write-Host '[ServerForge] Private-profile firewall rules applied cleanly.'`);
   return lines.join('\r\n') + '\r\n';
 }
@@ -665,12 +688,16 @@ exit $proc.ExitCode
     }
 
     const prefix = buildManagedRulePrefix(instance.slug);
+    const hvPrefix = sanitizeFirewallLabel(`ServerForge-WSL-${instance.slug}`);
     const removeScript = `
 $ErrorActionPreference = 'Stop'
 $rules = @(Get-NetFirewallRule -DisplayName '${escapePsSingleQuoted(prefix)}*' -ErrorAction SilentlyContinue)
 $count = $rules.Count
 if ($count -gt 0) {
   $rules | Remove-NetFirewallRule
+}
+if (Get-Command Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
+  Get-NetFirewallHyperVRule -Name '${escapePsSingleQuoted(hvPrefix)}*' -ErrorAction SilentlyContinue | Remove-NetFirewallHyperVRule -ErrorAction SilentlyContinue
 }
 Write-Output $count
 `;
