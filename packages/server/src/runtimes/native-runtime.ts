@@ -1637,7 +1637,8 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     }
 
     // Sync Base Game vs Space Age mod list when running the official Linux headless archive
-    if (runViaWsl || platform === 'linux') {
+    // (skip if the host explicitly customized Space Age DLC toggles in the Mods & DLC tab)
+    if ((runViaWsl || platform === 'linux') && instance.config.FACTORIO_MODS_CUSTOM !== true) {
       syncFactorioHeadlessModList(serverDir, edition);
     }
 
@@ -1688,10 +1689,19 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const rconPass = String(instance.config.RCON_PASSWORD ?? '').trim();
     const internalGamePort = runViaWsl ? await pickInternalUdpPort(portGame) : portGame;
 
+    const rawPinnedSave = String(instance.config.ACTIVE_SAVE ?? '').trim();
+    const pinnedSaveName = rawPinnedSave ? path.basename(rawPinnedSave) : '';
+    const pinnedSavePath = pinnedSaveName ? path.join(serverDir, 'saves', pinnedSaveName) : '';
+    const hasPinnedSave = Boolean(pinnedSavePath && fs.existsSync(pinnedSavePath));
+
+    const startSaveArgs = hasPinnedSave
+      ? ['--start-server', runViaWsl ? toWslPath(pinnedSavePath) : pinnedSavePath]
+      : ['--start-server-load-latest'];
+
     const serverArgs = [
       '--config',
       configArg,
-      '--start-server-load-latest',
+      ...startSaveArgs,
       '--server-settings',
       settingsArg,
       '--port',

@@ -35,6 +35,9 @@ import { api, formatHostSourceLabel, formatRemaining, type InstanceDetail, type 
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ConfirmDialogOptions } from './ConfirmModal';
 import { FactorioSetupCard, type FactorioConfigValues } from './FactorioSetupCard';
+import { FactorioModsTab } from './instance/FactorioModsTab';
+import { FactorioSavesTab } from './instance/FactorioSavesTab';
+import { FactorioSettingsTab } from './instance/FactorioSettingsTab';
 import { FilesTab } from './instance/FilesTab';
 import { MinecraftPropertiesTab } from './instance/MinecraftPropertiesTab';
 import { MinecraftVersionTab } from './instance/MinecraftVersionTab';
@@ -42,7 +45,18 @@ import { ModsPluginsTab } from './instance/ModsPluginsTab';
 import { NetworkTab } from './instance/NetworkTab';
 import type { PushToastFn } from './ToastStack';
 
-export type InstanceTabId = 'console' | 'network' | 'config' | 'files' | 'properties' | 'mods' | 'version' | 'backups';
+export type InstanceTabId =
+  | 'console'
+  | 'network'
+  | 'config'
+  | 'files'
+  | 'properties'
+  | 'mods'
+  | 'version'
+  | 'factorio-settings'
+  | 'factorio-saves'
+  | 'factorio-mods'
+  | 'backups';
 
 interface InstanceDetailPageProps {
   instanceId: string;
@@ -1153,6 +1167,28 @@ export function InstanceDetailPage({
             </button>
           </>
         )}
+        {detail.gameId === 'factorio' && (
+          <>
+            <button
+              className={`tab-btn ${tab === 'factorio-settings' ? 'active' : ''}`}
+              onClick={() => setTab('factorio-settings')}
+            >
+              Server Settings
+            </button>
+            <button
+              className={`tab-btn ${tab === 'factorio-saves' ? 'active' : ''}`}
+              onClick={() => setTab('factorio-saves')}
+            >
+              Saves &amp; Maps
+            </button>
+            <button
+              className={`tab-btn ${tab === 'factorio-mods' ? 'active' : ''}`}
+              onClick={() => setTab('factorio-mods')}
+            >
+              Mods &amp; DLC
+            </button>
+          </>
+        )}
         <button className={`tab-btn ${tab === 'backups' ? 'active' : ''}`} onClick={() => setTab('backups')}>
           World Backups ({detail.backups.length})
         </button>
@@ -1753,6 +1789,42 @@ export function InstanceDetailPage({
             onGlobalRefresh();
           }}
           onConfirm={onConfirm}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'factorio-settings' && detail.gameId === 'factorio' && (
+        <FactorioSettingsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onSaved={() => {
+            void loadDetail(false);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'factorio-saves' && detail.gameId === 'factorio' && (
+        <FactorioSavesTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(false);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'factorio-mods' && detail.gameId === 'factorio' && (
+        <FactorioModsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(false);
+            onGlobalRefresh();
+          }}
           onToast={onToast}
         />
       )}
