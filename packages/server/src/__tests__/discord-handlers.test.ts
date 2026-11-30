@@ -516,6 +516,9 @@ runtimes:
   preferred: docker
   docker:
     image: example/game:latest
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 configFields:
   - key: SERVER_PASSWORD
     label: Server Password
@@ -598,6 +601,9 @@ runtimes:
   preferred: docker
   docker:
     image: example/hint:latest
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 `);
 
       sf.catalog.importCustomTemplate(`
@@ -620,6 +626,9 @@ runtimes:
   preferred: docker
   docker:
     image: example/bare:latest
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 `);
 
       const longLines = Array.from({ length: 20 }, (_, i) => `  - "Step ${i + 1}: ${'x'.repeat(210)} {address}"`).join('\n');
@@ -645,6 +654,9 @@ runtimes:
   preferred: docker
   docker:
     image: example/huge:latest
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 `);
 
       const hintInst = sf.orchestrator.createInstance({ name: 'Hint Realm', gameId: 'custom-hint-only', config: {}, discordEnabled: true });

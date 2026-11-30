@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.5.1',
+    title: 'Reliable Windows Start-on-Boot & Player-Friendly Maintenance Resets',
+    summary:
+      'Fixes ServerForge not starting after unattended Windows reboots and upgrades the daily PC maintenance reset with customisable in-game/Discord/dashboard warnings, a capped player grace period, and mandatory per-game maintenance rules.',
+    added: [
+      'In-app "Start ServerForge when Windows starts" toggle in Settings -> Updates & Maintenance reading live Windows Task Scheduler / Startup folder & Auto-Logon status, with 1-click replacement of legacy At-startup tasks (#174).',
+      'Multi-step maintenance countdown warnings (default 15, 5, 1 min before 06:00) broadcast in-game, to Discord, and on the dashboard, with customisable message templates, live preview, Reset-to-default buttons, and RCON sanitisation (#175).',
+      'Capped player grace period (15-minute deferral steps up to configurable max grace, default 60 min, followed by a final 1-minute warning) and mandatory maintenance rules enforced across every game template via schema and CI (#175).',
+    ],
+    changed: [
+      'Fixed register-autostart-exe.ps1 and install-windows.ps1 to register a logon-triggered Administrator task with explicit Principal instead of a broken Interactive At-startup task (#174).',
+      'Daily PC reboot defaults updated to 06:00 and "Resume all servers that were running"; unknown/unsupported player counts no longer block resets while still receiving warnings (#175).',
+    ],
+  },
+  {
     version: '1.5.0',
     title: 'Mobile LAN PWA, Discord Friend Guides & Minecraft Power Tools',
     summary:

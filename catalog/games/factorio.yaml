@@ -58,6 +58,9 @@ lifecycle:
   saveMethod: rcon
   saveCommand: "/server-save"
   stopCommand: "/quit"
+maintenance:
+  broadcastCommand: "{message}"
+  playerCount: query
 configFields:
   - key: SAVE_NAME
     label: "Save / World Name"

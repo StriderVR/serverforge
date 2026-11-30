@@ -63,6 +63,7 @@ import type {
   UpnpMappingRecord,
   UpnpMode,
   UpnpRouterInfo,
+  WindowsAutostartStatus,
   WindowsRebootInspection,
 } from '@serverforge/shared';
 
@@ -271,6 +272,12 @@ export const api = {
     request<{ ok: boolean }>('/api/maintenance/disable-task', {
       method: 'POST',
       body: JSON.stringify({ taskPath, taskName }),
+    }),
+  getWindowsAutostartStatus: () => request<WindowsAutostartStatus>('/api/maintenance/autostart'),
+  setWindowsAutostart: (enabled: boolean, method: 'logon_task' | 'startup_shortcut' = 'logon_task') =>
+    request<WindowsAutostartStatus>('/api/maintenance/autostart', {
+      method: 'POST',
+      body: JSON.stringify({ enabled, method }),
     }),
 
   // CurseForge

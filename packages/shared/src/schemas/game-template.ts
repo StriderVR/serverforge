@@ -78,6 +78,25 @@ export const LifecycleSpecSchema = z.object({
 });
 export type LifecycleSpec = z.infer<typeof LifecycleSpecSchema>;
 
+export const MaintenanceBroadcastCommandSchema = z.union([
+  z.literal('unsupported'),
+  z
+    .string()
+    .trim()
+    .min(1)
+    .refine((cmd) => cmd.includes('{message}'), {
+      message: 'maintenance.broadcastCommand must include the {message} placeholder or be "unsupported"',
+    }),
+]);
+export type MaintenanceBroadcastCommand = z.infer<typeof MaintenanceBroadcastCommandSchema>;
+
+export const MaintenanceSpecSchema = z.object({
+  broadcastCommand: MaintenanceBroadcastCommandSchema,
+  playerCount: z.enum(['query', 'unsupported']),
+  escapeSpacesWith: z.string().max(4).optional(),
+});
+export type MaintenanceSpec = z.infer<typeof MaintenanceSpecSchema>;
+
 export const ConfigFieldTypeSchema = z.enum(['string', 'number', 'boolean', 'select', 'secret']);
 export type ConfigFieldType = z.infer<typeof ConfigFieldTypeSchema>;
 
@@ -134,6 +153,7 @@ export const GameTemplateSchema = z.object({
     gracefulStopTimeoutSeconds: 60,
     saveMethod: 'none',
   }),
+  maintenance: MaintenanceSpecSchema,
   configFields: z.array(ConfigFieldSchema).default([]),
   isCustom: z.boolean().optional().default(false),
 });

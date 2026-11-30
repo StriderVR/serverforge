@@ -1,26 +1,84 @@
 import { execFile } from 'node:child_process';
 import EventEmitter from 'node:events';
+import path from 'node:path';
 import type {
+  MaintenanceServerCapability,
+  MaintenanceSpec,
   MaintenanceStatus,
+  WindowsAutostartMethod,
+  WindowsAutostartStatus,
   WindowsRebootEvent,
   WindowsRebootInspection,
   WindowsScheduledRebootTask,
 } from '@serverforge/shared';
-import type { AppConfig } from '../config.js';
+import { WORKSPACE_ROOT, type AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
 import type { ServerOrchestrator } from './orchestrator.js';
 import type { UpdaterService } from './updater-service.js';
 
 export type OsRebootExecutor = (reason: string) => Promise<void>;
+export type WindowsPowerShellRunner = (
+  script: string,
+  timeoutMs?: number
+) => Promise<{ stdout: string; stderr: string }>;
+
+const MAX_BROADCAST_MESSAGE_LENGTH = 200;
+
+/**
+ * Strips newlines and ASCII control characters and enforces a 200-character cap
+ * so custom messages cannot inject extra console or RCON commands.
+ */
+export function sanitizeBroadcastMessage(text: string): string {
+  return text
+    .replace(/[\r\n\0\x00-\x1f\x7f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_BROADCAST_MESSAGE_LENGTH);
+}
+
+/**
+ * Interpolates {minutes}, {time}, and {graceMinutes} placeholders and sanitises
+ * the resulting message for safe in-game, Discord, and dashboard delivery.
+ */
+export function formatMaintenanceMessage(
+  template: string,
+  vars: { minutes?: number; time: string; graceMinutes?: number }
+): string {
+  const rendered = template
+    .replace(/\{minutes\}/g, String(vars.minutes ?? 0))
+    .replace(/\{time\}/g, vars.time)
+    .replace(/\{graceMinutes\}/g, String(vars.graceMinutes ?? 0));
+  return sanitizeBroadcastMessage(rendered);
+}
+
+/**
+ * Builds the concrete console/RCON command for a game template's maintenance spec,
+ * or returns null when in-game broadcast is marked unsupported.
+ */
+export function buildBroadcastCommand(spec: MaintenanceSpec, message: string): string | null {
+  if (spec.broadcastCommand === 'unsupported') {
+    return null;
+  }
+  const clean = sanitizeBroadcastMessage(message);
+  if (!clean) return null;
+  const escaped = spec.escapeSpacesWith ? clean.replace(/ /g, spec.escapeSpacesWith) : clean;
+  return spec.broadcastCommand.replace(/\{message\}/g, escaped);
+}
 
 export class MaintenanceService extends EventEmitter {
   private timer: NodeJS.Timeout | null = null;
-  private lastWarnedDateKey: string | null = null;
+  private lastStateDateKey: string | null = null;
+  private firedWarningMinutes = new Set<number>();
   private lastExecutedDateKey: string | null = null;
   private deferredUntilMs: number | null = null;
+  private graceDeadlineMs: number | null = null;
+  private finalWarningFired = false;
   private lastRebootTriggeredAt: string | null = null;
   private rebooting = false;
   private shutdownHandler: (() => Promise<void>) | null = null;
+  private platformOverride: NodeJS.Platform | null = null;
+  private psRunnerOverride: WindowsPowerShellRunner | null = null;
+  private preStopDelayMs: number;
 
   constructor(
     private readonly config: AppConfig,
@@ -30,10 +88,48 @@ export class MaintenanceService extends EventEmitter {
     private readonly osRebootExecutor?: OsRebootExecutor
   ) {
     super();
+    // Skip the 5s pre-stop pause in unit tests where osRebootExecutor is mocked
+    this.preStopDelayMs = osRebootExecutor ? 0 : 5_000;
   }
 
   setShutdownHandler(handler: () => Promise<void>): void {
     this.shutdownHandler = handler;
+  }
+
+  setPreStopDelayMsForTesting(delayMs: number): void {
+    this.preStopDelayMs = Math.max(0, delayMs);
+  }
+
+  setWindowsTestHooks(hooks: {
+    platform?: NodeJS.Platform | null;
+    psRunner?: WindowsPowerShellRunner | null;
+  }): void {
+    if (hooks.platform !== undefined) this.platformOverride = hooks.platform;
+    if (hooks.psRunner !== undefined) this.psRunnerOverride = hooks.psRunner;
+  }
+
+  private getPlatform(): NodeJS.Platform {
+    return this.platformOverride ?? process.platform;
+  }
+
+  private runPowerShell(script: string, timeoutMs = 15_000): Promise<{ stdout: string; stderr: string }> {
+    if (this.psRunnerOverride) {
+      return this.psRunnerOverride(script, timeoutMs);
+    }
+    return new Promise((resolve, reject) => {
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', script],
+        { timeout: timeoutMs, windowsHide: true },
+        (err, stdout, stderr) => {
+          if (err) {
+            reject(new Error(stderr.trim() || err.message));
+          } else {
+            resolve({ stdout, stderr });
+          }
+        }
+      );
+    });
   }
 
   start(intervalMs = 60_000): void {
@@ -58,7 +154,23 @@ export class MaintenanceService extends EventEmitter {
     return `${y}-${m}-${d}`;
   }
 
-  computeNextRebootAt(now = new Date(), dailyRebootTime = '04:00'): Date {
+  private formatHHMM(date: Date): string {
+    const hh = String(date.getHours()).padStart(2, '0');
+    const mm = String(date.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  private resetDailyStateIfNewDay(todayKey: string): void {
+    if (this.lastStateDateKey !== todayKey) {
+      this.lastStateDateKey = todayKey;
+      this.firedWarningMinutes.clear();
+      this.deferredUntilMs = null;
+      this.graceDeadlineMs = null;
+      this.finalWarningFired = false;
+    }
+  }
+
+  computeNextRebootAt(now = new Date(), dailyRebootTime = '06:00'): Date {
     const [hh, mm] = dailyRebootTime.split(':').map((n) => Number.parseInt(n, 10) || 0);
     const target = new Date(now);
     target.setHours(hh, mm, 0, 0);
@@ -66,6 +178,19 @@ export class MaintenanceService extends EventEmitter {
       target.setDate(target.getDate() + 1);
     }
     return target;
+  }
+
+  getRunningServerCapabilities(): MaintenanceServerCapability[] {
+    return this.orchestrator.listRunningInstances().map((inst) => {
+      const tpl = this.orchestrator.getTemplate(inst.gameId);
+      return {
+        id: inst.id,
+        name: inst.name,
+        gameName: tpl?.shortName ?? inst.gameId,
+        inGameWarningsSupported: Boolean(tpl && tpl.maintenance.broadcastCommand !== 'unsupported'),
+        playerCountSupported: Boolean(tpl && tpl.maintenance.playerCount !== 'unsupported'),
+      };
+    });
   }
 
   getStatus(now = new Date()): MaintenanceStatus {
@@ -76,20 +201,55 @@ export class MaintenanceService extends EventEmitter {
         : this.computeNextRebootAt(now, settings.dailyRebootTime)
       : null;
 
+    const plannedWarningTimes = nextReboot
+      ? settings.dailyRebootWarningMinutes.map((minutesBefore) => ({
+          minutesBefore,
+          at: new Date(nextReboot.getTime() - minutesBefore * 60_000).toISOString(),
+        }))
+      : [];
+
     return {
       enabled: settings.dailyRebootEnabled,
       dailyRebootTime: settings.dailyRebootTime,
       nextRebootAt: nextReboot ? nextReboot.toISOString() : null,
+      plannedWarningTimes,
+      warningMinutes: settings.dailyRebootWarningMinutes,
+      maxGraceMinutes: settings.dailyRebootMaxGraceMinutes,
       delayIfPlayersOnline: settings.dailyRebootDelayIfPlayersOnline,
       resumePolicy: settings.dailyRebootResumePolicy,
       deferredUntil: this.deferredUntilMs ? new Date(this.deferredUntilMs).toISOString() : null,
+      graceDeadlineAt: this.graceDeadlineMs ? new Date(this.graceDeadlineMs).toISOString() : null,
       lastRebootTriggeredAt: this.lastRebootTriggeredAt,
+      runningServerCapabilities: this.getRunningServerCapabilities(),
     };
   }
 
   /**
-   * Evaluates whether a 10-minute reboot warning or the daily reboot itself should fire.
-   * Exposed publicly so tests can drive exact local times deterministically.
+   * Sends a sanitised in-game maintenance message to every running server whose
+   * template supports in-game broadcasts. Failures on individual servers are swallowed
+   * so they never block the rest of the broadcast or the scheduled reboot.
+   */
+  async broadcastToRunningServers(message: string): Promise<number> {
+    let sent = 0;
+    for (const inst of this.orchestrator.listRunningInstances()) {
+      const template = this.orchestrator.getTemplate(inst.gameId);
+      if (!template) continue;
+      const cmd = buildBroadcastCommand(template.maintenance, message);
+      if (!cmd) continue;
+      try {
+        await this.orchestrator.sendCommand(inst.id, cmd, 'MaintenanceScheduler');
+        sent += 1;
+      } catch {
+        // Non-fatal: server may still be booting or RCON unavailable
+      }
+    }
+    return sent;
+  }
+
+  /**
+   * Evaluates whether a countdown warning, grace deferral, final warning, or
+   * the daily reboot itself should fire. Exposed publicly so tests can drive
+   * exact local times deterministically.
    */
   async runTick(now = new Date()): Promise<'idle' | 'warned' | 'deferred' | 'rebooted'> {
     if (this.rebooting) return 'idle';
@@ -97,10 +257,14 @@ export class MaintenanceService extends EventEmitter {
     const settings = this.db.getSettings(this.config.publicHost);
     if (!settings.dailyRebootEnabled) {
       this.deferredUntilMs = null;
+      this.graceDeadlineMs = null;
+      this.finalWarningFired = false;
       return 'idle';
     }
 
     const todayKey = this.getDateKey(now);
+    this.resetDailyStateIfNewDay(todayKey);
+
     if (this.lastExecutedDateKey === todayKey) {
       return 'idle';
     }
@@ -112,36 +276,106 @@ export class MaintenanceService extends EventEmitter {
     const effectiveTargetMs = this.deferredUntilMs ?? scheduledToday.getTime();
     const msUntilTarget = effectiveTargetMs - now.getTime();
 
-    // 1. Emit 10-minute heads-up warning once per day
-    if (msUntilTarget > 0 && msUntilTarget <= 10 * 60_000 && this.lastWarnedDateKey !== todayKey) {
-      this.lastWarnedDateKey = todayKey;
-      const mins = Math.max(1, Math.ceil(msUntilTarget / 60_000));
-      const msg = `Scheduled daily server PC maintenance reboot in ${mins} minute(s). All active worlds will be saved cleanly before restarting.`;
+    // 1. Pre-schedule countdown warnings (never reboot early even if servers are empty)
+    if (!this.deferredUntilMs && msUntilTarget > 0) {
+      const minutesUntil = msUntilTarget / 60_000;
+      const sortedWarnings = [...settings.dailyRebootWarningMinutes].sort((a, b) => b - a);
+      // Find all warning thresholds whose window has started (minutesUntil <= w) and haven't fired yet
+      const dueWarnings = sortedWarnings.filter(
+        (w) => minutesUntil <= w && !this.firedWarningMinutes.has(w)
+      );
+      if (dueWarnings.length > 0) {
+        // Mark all due thresholds as fired (handles startup mid-countdown without duplicate spam)
+        for (const w of dueWarnings) {
+          this.firedWarningMinutes.add(w);
+        }
+        const mins = Math.max(1, Math.ceil(minutesUntil));
+        const msg = formatMaintenanceMessage(settings.dailyRebootWarningMessage, {
+          minutes: mins,
+          time: this.formatHHMM(scheduledToday),
+          graceMinutes: settings.dailyRebootMaxGraceMinutes,
+        });
+        this.emit('notice', { kind: 'warning', message: msg });
+        await this.broadcastToRunningServers(msg);
+        return 'warned';
+      }
+      return 'idle';
+    }
+
+    // 2. Final 1-minute warning right before the max-grace deadline arrives
+    if (
+      this.deferredUntilMs !== null &&
+      this.graceDeadlineMs !== null &&
+      this.deferredUntilMs >= this.graceDeadlineMs &&
+      !this.finalWarningFired &&
+      msUntilTarget > 0 &&
+      msUntilTarget <= 60_000
+    ) {
+      this.finalWarningFired = true;
+      const msg = formatMaintenanceMessage(settings.dailyRebootFinalMessage, {
+        minutes: 1,
+        time: this.formatHHMM(new Date(this.graceDeadlineMs)),
+        graceMinutes: settings.dailyRebootMaxGraceMinutes,
+      });
       this.emit('notice', { kind: 'warning', message: msg });
+      await this.broadcastToRunningServers(msg);
       return 'warned';
     }
 
-    // 2. Execute within a 15-minute window once the scheduled/deferred time arrives
+    // 3. Execution window once the scheduled or deferred time arrives
     if (msUntilTarget <= 0 && msUntilTarget >= -15 * 60_000) {
-      if (settings.dailyRebootDelayIfPlayersOnline) {
+      if (settings.dailyRebootDelayIfPlayersOnline && settings.dailyRebootMaxGraceMinutes > 0) {
+        const graceDeadline = scheduledToday.getTime() + settings.dailyRebootMaxGraceMinutes * 60_000;
         const activePlayers = await this.countTotalOnlinePlayers();
+
         if (activePlayers > 0) {
-          this.deferredUntilMs = now.getTime() + 15 * 60_000;
-          const msg = `Deferred scheduled daily PC reboot by 15 minutes because ${activePlayers} player(s) are currently online.`;
-          this.emit('notice', { kind: 'deferred', message: msg });
-          this.db.addAuditLog({
-            actor: 'MaintenanceScheduler',
-            source: 'system',
-            action: 'maintenance.reboot_deferred',
-            instanceId: null,
-            details: msg,
-          });
-          return 'deferred';
+          if (now.getTime() < graceDeadline) {
+            // Defer in 15-minute steps aligned to the schedule, capped at graceDeadline
+            const candidateNext = effectiveTargetMs + 15 * 60_000;
+            const nextTargetMs = Math.min(
+              Math.max(candidateNext, now.getTime() + 60_000),
+              graceDeadline
+            );
+            this.deferredUntilMs = nextTargetMs;
+            this.graceDeadlineMs = graceDeadline;
+
+            const msg = formatMaintenanceMessage(settings.dailyRebootDelayedMessage, {
+              minutes: Math.max(1, Math.round((nextTargetMs - now.getTime()) / 60_000)),
+              time: this.formatHHMM(new Date(nextTargetMs)),
+              graceMinutes: settings.dailyRebootMaxGraceMinutes,
+            });
+            this.emit('notice', { kind: 'deferred', message: msg });
+            await this.broadcastToRunningServers(msg);
+            this.db.addAuditLog({
+              actor: 'MaintenanceScheduler',
+              source: 'system',
+              action: 'maintenance.reboot_deferred',
+              instanceId: null,
+              details: `${msg} (${activePlayers} player(s) online)`,
+            });
+            return 'deferred';
+          }
+
+          // Max grace exhausted: guarantee a final 1-minute warning before forcing reset
+          if (!this.finalWarningFired) {
+            this.finalWarningFired = true;
+            this.graceDeadlineMs = graceDeadline;
+            this.deferredUntilMs = now.getTime() + 60_000;
+            const msg = formatMaintenanceMessage(settings.dailyRebootFinalMessage, {
+              minutes: 1,
+              time: this.formatHHMM(new Date(this.deferredUntilMs)),
+              graceMinutes: settings.dailyRebootMaxGraceMinutes,
+            });
+            this.emit('notice', { kind: 'warning', message: msg });
+            await this.broadcastToRunningServers(msg);
+            return 'warned';
+          }
         }
       }
 
       this.lastExecutedDateKey = todayKey;
       this.deferredUntilMs = null;
+      this.graceDeadlineMs = null;
       await this.triggerRebootNow({
         resumeRunningServers: settings.dailyRebootResumePolicy === 'resume_running',
         actor: 'MaintenanceScheduler',
@@ -154,11 +388,19 @@ export class MaintenanceService extends EventEmitter {
     return 'idle';
   }
 
+  /**
+   * Counts reported online players across all running servers.
+   * Unknown / unsupported player counts return 0 (treated as empty; warnings are still sent).
+   */
   async countTotalOnlinePlayers(): Promise<number> {
     let total = 0;
     for (const inst of this.orchestrator.listRunningInstances()) {
+      const tpl = this.orchestrator.getTemplate(inst.gameId);
+      if (tpl && tpl.maintenance.playerCount === 'unsupported') {
+        continue;
+      }
       const stats = await this.orchestrator.refreshInstanceStats(inst.id);
-      if (stats?.playerCount && stats.playerCount > 0) {
+      if (typeof stats?.playerCount === 'number' && stats.playerCount > 0) {
         total += stats.playerCount;
       }
     }
@@ -177,8 +419,19 @@ export class MaintenanceService extends EventEmitter {
     this.rebooting = true;
 
     try {
-      const msg = `Saving all active game servers and rebooting host PC (${options.reason})...`;
-      this.emit('notice', { kind: 'rebooting', message: msg });
+      const settings = this.db.getSettings(this.config.publicHost);
+      const nowMsg = formatMaintenanceMessage(settings.dailyRebootNowMessage, {
+        minutes: 0,
+        time: this.formatHHMM(new Date()),
+        graceMinutes: settings.dailyRebootMaxGraceMinutes,
+      });
+
+      this.emit('notice', { kind: 'rebooting', message: nowMsg });
+      await this.broadcastToRunningServers(nowMsg);
+
+      if (this.preStopDelayMs > 0 && this.orchestrator.listRunningInstances().length > 0) {
+        await new Promise((r) => setTimeout(r, this.preStopDelayMs));
+      }
 
       const snapshot = this.updater.saveResumeState('reboot', {
         includeRunning: options.resumeRunningServers,
@@ -234,13 +487,277 @@ export class MaintenanceService extends EventEmitter {
   }
 
   /**
+   * Inspects the real Windows startup registration (Scheduled Task + Startup folder shortcut)
+   * and Windows AutoAdminLogon status. Never relies on a stale stored flag.
+   */
+  async getWindowsAutostartStatus(): Promise<WindowsAutostartStatus> {
+    const platform = this.getPlatform();
+    if (platform !== 'win32') {
+      return {
+        platform,
+        supported: false,
+        enabled: false,
+        method: 'none',
+        targetCommand: null,
+        legacyAtStartupTaskDetected: false,
+        autoLogonEnabled: null,
+        autoLogonUser: null,
+        notes: [
+          'Windows startup registration is only available when ServerForge runs directly on Windows 11.',
+        ],
+      };
+    }
+
+    const psScript = `
+$taskExists = $false
+$taskTriggers = @()
+$taskLogonType = $null
+$taskCommand = $null
+$taskState = $null
+try {
+  $t = Get-ScheduledTask -TaskName 'ServerForge' -ErrorAction SilentlyContinue
+  if ($t) {
+    $taskExists = $true
+    $taskState = [string]$t.State
+    $taskLogonType = [string]$t.Principal.LogonType
+    $taskTriggers = @($t.Triggers | ForEach-Object { $_.CimClass.CimClassName })
+    $taskCommand = ($t.Actions | ForEach-Object { ($_.Execute + ' ' + $_.Arguments).Trim() }) -join ' | '
+  }
+} catch {}
+
+$shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'
+$shortcutExists = Test-Path $shortcutPath
+$shortcutCommand = $null
+if ($shortcutExists) {
+  try {
+    $sh = New-Object -ComObject WScript.Shell
+    $sc = $sh.CreateShortcut($shortcutPath)
+    $shortcutCommand = ($sc.TargetPath + ' ' + $sc.Arguments).Trim()
+  } catch {}
+}
+
+$autoLogon = $false
+$autoLogonUser = $null
+try {
+  $wl = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' -ErrorAction SilentlyContinue
+  if ($wl) {
+    $autoLogon = ([string]$wl.AutoAdminLogon -eq '1')
+    if ($wl.DefaultUserName) { $autoLogonUser = [string]$wl.DefaultUserName }
+  }
+} catch {}
+
+[PSCustomObject]@{
+  taskExists = $taskExists
+  taskState = $taskState
+  taskTriggers = $taskTriggers
+  taskLogonType = $taskLogonType
+  taskCommand = $taskCommand
+  shortcutExists = $shortcutExists
+  shortcutCommand = $shortcutCommand
+  autoLogonEnabled = $autoLogon
+  autoLogonUser = $autoLogonUser
+} | ConvertTo-Json -Depth 4 -Compress
+`;
+
+    try {
+      const { stdout } = await this.runPowerShell(psScript, 10_000);
+      const parsed = JSON.parse(stdout.trim() || '{}') as {
+        taskExists?: boolean;
+        taskState?: string | null;
+        taskTriggers?: string | string[];
+        taskLogonType?: string | null;
+        taskCommand?: string | null;
+        shortcutExists?: boolean;
+        shortcutCommand?: string | null;
+        autoLogonEnabled?: boolean;
+        autoLogonUser?: string | null;
+      };
+
+      const triggers = Array.isArray(parsed.taskTriggers)
+        ? parsed.taskTriggers
+        : parsed.taskTriggers
+          ? [parsed.taskTriggers]
+          : [];
+      const taskActive = Boolean(parsed.taskExists && parsed.taskState !== 'Disabled');
+      const hasBootTrigger = triggers.some((t) => /BootTrigger/i.test(t));
+      const hasLogonTrigger = triggers.some((t) => /LogonTrigger/i.test(t));
+      const isInteractive = !parsed.taskLogonType || /^Interactive/i.test(parsed.taskLogonType);
+
+      // The old broken install scripts created a BootTrigger task with Interactive LogonType
+      const legacyAtStartupTaskDetected = Boolean(
+        taskActive && hasBootTrigger && !hasLogonTrigger && isInteractive
+      );
+
+      let method: WindowsAutostartMethod = 'none';
+      let enabled = false;
+      let targetCommand: string | null = null;
+      const notes: string[] = [];
+
+      if (taskActive && (hasLogonTrigger || (hasBootTrigger && !isInteractive))) {
+        method = 'logon_task';
+        enabled = true;
+        targetCommand = parsed.taskCommand || null;
+      } else if (parsed.shortcutExists) {
+        method = 'startup_shortcut';
+        enabled = true;
+        targetCommand = parsed.shortcutCommand || null;
+      } else if (legacyAtStartupTaskDetected) {
+        method = 'legacy_startup_task';
+        enabled = false;
+        targetCommand = parsed.taskCommand || null;
+        notes.push(
+          'Detected legacy "ServerForge" At-startup task with Interactive logon. Windows does not run Interactive At-startup tasks until someone logs in — toggle Start on Windows Boot ON to replace it with a working logon task.'
+        );
+      }
+
+      if (parsed.autoLogonEnabled === false) {
+        notes.push(
+          'Windows Auto-Logon (AutoAdminLogon) is currently OFF. After an unattended PC reboot, logon-based startup will wait until a user signs in unless Windows auto-logon is enabled (e.g. via Sysinternals Autologon or netplwiz).'
+        );
+      } else if (parsed.autoLogonEnabled === true) {
+        notes.push(
+          `Windows Auto-Logon is ON${parsed.autoLogonUser ? ` (user: ${parsed.autoLogonUser})` : ''}. ServerForge will launch automatically after unattended reboots.`
+        );
+      }
+
+      return {
+        platform: 'win32',
+        supported: true,
+        enabled,
+        method,
+        targetCommand,
+        legacyAtStartupTaskDetected,
+        autoLogonEnabled: typeof parsed.autoLogonEnabled === 'boolean' ? parsed.autoLogonEnabled : null,
+        autoLogonUser: parsed.autoLogonUser ?? null,
+        notes,
+      };
+    } catch (err) {
+      return {
+        platform: 'win32',
+        supported: true,
+        enabled: false,
+        method: 'none',
+        targetCommand: null,
+        legacyAtStartupTaskDetected: false,
+        autoLogonEnabled: null,
+        autoLogonUser: null,
+        notes: [
+          `Could not inspect Windows startup state: ${err instanceof Error ? err.message : String(err)}`,
+        ],
+      };
+    }
+  }
+
+  /**
+   * Registers or unregisters ServerForge to start automatically when Windows boots/logs in.
+   * Uses a logon-triggered Scheduled Task (RunLevel Highest) by default so ServerForge keeps
+   * Administrator privileges after auto-logon, falling back to a Startup-folder shortcut if
+   * not running elevated. Always cleans up legacy broken At-startup tasks.
+   */
+  async setWindowsAutostart(
+    enabled: boolean,
+    preferredMethod: 'logon_task' | 'startup_shortcut' = 'logon_task',
+    actor = 'admin'
+  ): Promise<WindowsAutostartStatus> {
+    if (this.getPlatform() !== 'win32') {
+      throw new Error('Windows startup registration is only supported on Windows.');
+    }
+
+    const escPs = (v: string) => v.replace(/'/g, "''");
+
+    if (!enabled) {
+      const disableScript = `
+try { Unregister-ScheduledTask -TaskName 'ServerForge' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+$shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'
+if (Test-Path $shortcutPath) { Remove-Item -Path $shortcutPath -Force -ErrorAction SilentlyContinue }
+Write-Output 'OK'
+`;
+      await this.runPowerShell(disableScript, 15_000);
+      this.db.addAuditLog({
+        actor,
+        source: 'web',
+        action: 'maintenance.autostart_disabled',
+        instanceId: null,
+        details: 'Disabled ServerForge Windows startup registration',
+      });
+      return this.getWindowsAutostartStatus();
+    }
+
+    const exeName = path.basename(process.execPath).toLowerCase();
+    const isStandaloneExe = exeName !== 'node.exe' && exeName !== 'node';
+    const targetExe = process.execPath;
+    const targetArgs = isStandaloneExe
+      ? ''
+      : `"${path.join(WORKSPACE_ROOT, 'packages', 'server', 'dist', 'index.js')}"`;
+    const workDir = isStandaloneExe ? path.dirname(process.execPath) : WORKSPACE_ROOT;
+
+    const createShortcutPs = `
+$shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'
+$sh = New-Object -ComObject WScript.Shell
+$sc = $sh.CreateShortcut($shortcutPath)
+$sc.TargetPath = '${escPs(targetExe)}'
+$sc.Arguments = '${escPs(targetArgs)}'
+$sc.WorkingDirectory = '${escPs(workDir)}'
+$sc.Description = 'ServerForge Game Server Orchestrator'
+$sc.Save()
+try { Unregister-ScheduledTask -TaskName 'ServerForge' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+Write-Output 'SHORTCUT_OK'
+`;
+
+    let registeredMethod: 'logon_task' | 'startup_shortcut' = preferredMethod;
+
+    if (preferredMethod === 'logon_task') {
+      const actionLine = targetArgs
+        ? `$Action = New-ScheduledTaskAction -Execute '${escPs(targetExe)}' -Argument '${escPs(targetArgs)}' -WorkingDirectory '${escPs(workDir)}'`
+        : `$Action = New-ScheduledTaskAction -Execute '${escPs(targetExe)}' -WorkingDirectory '${escPs(workDir)}'`;
+
+      const registerTaskPs = `
+$currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+${actionLine}
+$Trigger = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
+$Principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Highest
+$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'ServerForge' -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force | Out-Null
+$shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'
+if (Test-Path $shortcutPath) { Remove-Item -Path $shortcutPath -Force -ErrorAction SilentlyContinue }
+Write-Output 'TASK_OK'
+`;
+      try {
+        await this.runPowerShell(registerTaskPs, 15_000);
+        registeredMethod = 'logon_task';
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/access.*denied|permission|unauthorized|elevat|0x80070005/i.test(msg)) {
+          await this.runPowerShell(createShortcutPs, 15_000);
+          registeredMethod = 'startup_shortcut';
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      await this.runPowerShell(createShortcutPs, 15_000);
+      registeredMethod = 'startup_shortcut';
+    }
+
+    this.db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'maintenance.autostart_enabled',
+      instanceId: null,
+      details: `Enabled ServerForge Windows startup via ${registeredMethod} (${targetExe})`,
+    });
+
+    return this.getWindowsAutostartStatus();
+  }
+
+  /**
    * Read-only diagnostic inspecting Windows Event Log (Event ID 1074) and
    * Windows Task Scheduler to discover what is currently auto-restarting the PC.
    */
   async inspectWindowsAutoReboots(): Promise<WindowsRebootInspection> {
-    if (process.platform !== 'win32') {
+    if (this.getPlatform() !== 'win32') {
       return {
-        platform: process.platform,
+        platform: this.getPlatform(),
         supported: false,
         recentRestarts: [],
         scheduledRebootTasks: [],
@@ -290,80 +807,77 @@ try {
 } | ConvertTo-Json -Depth 5 -Compress
 `;
 
-    return new Promise((resolve) => {
-      execFile(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', psScript],
-        { timeout: 15_000, windowsHide: true },
-        (err, stdout) => {
-          if (err || !stdout.trim()) {
-            resolve({
-              platform: 'win32',
-              supported: true,
-              recentRestarts: [],
-              scheduledRebootTasks: [],
-              notes: [
-                `Could not query Windows Event Log / Task Scheduler: ${err?.message || 'empty output'}. Try running ServerForge.exe as Administrator.`,
-              ],
-            });
-            return;
-          }
+    try {
+      const { stdout } = await this.runPowerShell(psScript, 15_000);
+      if (!stdout.trim()) {
+        return {
+          platform: 'win32',
+          supported: true,
+          recentRestarts: [],
+          scheduledRebootTasks: [],
+          notes: [
+            'Could not query Windows Event Log / Task Scheduler: empty output. Try running ServerForge.exe as Administrator.',
+          ],
+        };
+      }
 
-          try {
-            const parsed = JSON.parse(stdout.trim()) as {
-              recentRestarts?: WindowsRebootEvent | WindowsRebootEvent[];
-              scheduledRebootTasks?: WindowsScheduledRebootTask | WindowsScheduledRebootTask[];
-            };
+      const parsed = JSON.parse(stdout.trim()) as {
+        recentRestarts?: WindowsRebootEvent | WindowsRebootEvent[];
+        scheduledRebootTasks?: WindowsScheduledRebootTask | WindowsScheduledRebootTask[];
+      };
 
-            const recentRestarts = Array.isArray(parsed.recentRestarts)
-              ? parsed.recentRestarts
-              : parsed.recentRestarts
-                ? [parsed.recentRestarts]
-                : [];
-            const scheduledRebootTasks = Array.isArray(parsed.scheduledRebootTasks)
-              ? parsed.scheduledRebootTasks
-              : parsed.scheduledRebootTasks
-                ? [parsed.scheduledRebootTasks]
-                : [];
+      const recentRestarts = Array.isArray(parsed.recentRestarts)
+        ? parsed.recentRestarts
+        : parsed.recentRestarts
+          ? [parsed.recentRestarts]
+          : [];
+      const scheduledRebootTasks = Array.isArray(parsed.scheduledRebootTasks)
+        ? parsed.scheduledRebootTasks
+        : parsed.scheduledRebootTasks
+          ? [parsed.scheduledRebootTasks]
+          : [];
 
-            const notes: string[] = [];
-            if (scheduledRebootTasks.length > 0) {
-              notes.push(
-                `Found ${scheduledRebootTasks.length} enabled Windows Scheduled Task(s) that trigger a reboot. You can disable them below before enabling ServerForge's managed daily reboot.`
-              );
-            } else if (recentRestarts.some((r) => /MoUsoCoreWorker|UsoClient|Windows Update/i.test(`${r.process} ${r.reason} ${r.message}`))) {
-              notes.push(
-                'Recent restarts appear to come from Windows Update automatic maintenance. Adjust Active Hours or pause auto-restarts in Windows Settings -> Windows Update -> Advanced Options.'
-              );
-            } else if (recentRestarts.length === 0) {
-              notes.push(
-                'No clean OS restart events (Event ID 1074) were found. If the PC restarts every morning without a 1074 event, check BIOS/UEFI power schedule or a smart plug.'
-              );
-            }
+      const notes: string[] = [];
+      if (scheduledRebootTasks.length > 0) {
+        notes.push(
+          `Found ${scheduledRebootTasks.length} enabled Windows Scheduled Task(s) that trigger a reboot. You can disable them below before enabling ServerForge's managed daily reboot.`
+        );
+      } else if (
+        recentRestarts.some((r) =>
+          /MoUsoCoreWorker|UsoClient|Windows Update/i.test(`${r.process} ${r.reason} ${r.message}`)
+        )
+      ) {
+        notes.push(
+          'Recent restarts appear to come from Windows Update automatic maintenance. Adjust Active Hours or pause auto-restarts in Windows Settings -> Windows Update -> Advanced Options.'
+        );
+      } else if (recentRestarts.length === 0) {
+        notes.push(
+          'No clean OS restart events (Event ID 1074) were found. If the PC restarts every morning without a 1074 event, check BIOS/UEFI power schedule or a smart plug.'
+        );
+      }
 
-            resolve({
-              platform: 'win32',
-              supported: true,
-              recentRestarts,
-              scheduledRebootTasks,
-              notes,
-            });
-          } catch (parseErr) {
-            resolve({
-              platform: 'win32',
-              supported: true,
-              recentRestarts: [],
-              scheduledRebootTasks: [],
-              notes: [`Failed to parse Windows inspection output: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`],
-            });
-          }
-        }
-      );
-    });
+      return {
+        platform: 'win32',
+        supported: true,
+        recentRestarts,
+        scheduledRebootTasks,
+        notes,
+      };
+    } catch (err) {
+      return {
+        platform: 'win32',
+        supported: true,
+        recentRestarts: [],
+        scheduledRebootTasks: [],
+        notes: [
+          `Could not query Windows Event Log / Task Scheduler: ${err instanceof Error ? err.message : String(err)}. Try running ServerForge.exe as Administrator.`,
+        ],
+      };
+    }
   }
 
   async disableWindowsScheduledTask(taskPath: string, taskName: string, actor = 'admin'): Promise<void> {
-    if (process.platform !== 'win32') {
+    if (this.getPlatform() !== 'win32') {
       throw new Error('Disabling Windows Scheduled Tasks is only supported on Windows.');
     }
     if (!taskName.trim() || taskName.trim().toLowerCase() === 'serverforge') {
@@ -372,29 +886,16 @@ try {
     const safeName = taskName.replace(/'/g, "''");
     const safePath = (taskPath || '\\').replace(/'/g, "''");
 
-    await new Promise<void>((resolve, reject) => {
-      execFile(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          `Disable-ScheduledTask -TaskPath '${safePath}' -TaskName '${safeName}' -ErrorAction Stop | Out-Null`,
-        ],
-        { timeout: 10_000, windowsHide: true },
-        (err, _stdout, stderr) => {
-          if (err) {
-            reject(
-              new Error(
-                `Failed to disable "${taskName}". Make sure ServerForge.exe is running as Administrator. (${stderr.trim() || err.message})`
-              )
-            );
-          } else {
-            resolve();
-          }
-        }
+    try {
+      await this.runPowerShell(
+        `Disable-ScheduledTask -TaskPath '${safePath}' -TaskName '${safeName}' -ErrorAction Stop | Out-Null`,
+        10_000
       );
-    });
+    } catch (err) {
+      throw new Error(
+        `Failed to disable "${taskName}". Make sure ServerForge.exe is running as Administrator. (${err instanceof Error ? err.message : String(err)})`
+      );
+    }
 
     this.db.addAuditLog({
       actor,

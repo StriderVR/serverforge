@@ -206,6 +206,15 @@ export interface NetworkStatus {
 export const DashboardAccessModeSchema = z.enum(['lan_and_tailscale', 'localhost_only', 'custom']);
 export type DashboardAccessMode = z.infer<typeof DashboardAccessModeSchema>;
 
+export const DEFAULT_DAILY_REBOOT_TIME = '06:00';
+export const DEFAULT_DAILY_REBOOT_WARNING_MINUTES = [15, 5, 1] as const;
+export const DEFAULT_DAILY_REBOOT_MAX_GRACE_MINUTES = 60;
+export const DEFAULT_DAILY_REBOOT_WARNING_MESSAGE = 'SERVER RESTART IN {minutes} MINUTE(S) at {time}.';
+export const DEFAULT_DAILY_REBOOT_DELAYED_MESSAGE =
+  'Players are still online - Restart delayed until {time}. Please finish up and log out.';
+export const DEFAULT_DAILY_REBOOT_FINAL_MESSAGE = 'RESTARTING IN 1 MINUTE.';
+export const DEFAULT_DAILY_REBOOT_NOW_MESSAGE = "RESTARTING NOW. We'll be back in a few minutes!";
+
 export const SystemSettingsSchema = z.object({
   publicHost: z.string().default('localhost'),
   publicHostMode: PublicHostModeSchema.default('auto'),
@@ -232,9 +241,44 @@ export const SystemSettingsSchema = z.object({
   dailyRebootTime: z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be HH:MM (24-hour)')
-    .default('04:00'),
+    .default(DEFAULT_DAILY_REBOOT_TIME),
   dailyRebootDelayIfPlayersOnline: z.boolean().default(true),
-  dailyRebootResumePolicy: z.enum(['resume_running', 'autostart_only']).default('autostart_only'),
+  dailyRebootResumePolicy: z.enum(['resume_running', 'autostart_only']).default('resume_running'),
+  dailyRebootWarningMinutes: z
+    .array(z.number().int().min(1).max(240))
+    .max(10)
+    .transform((arr) => Array.from(new Set(arr)).sort((a, b) => b - a))
+    .default([...DEFAULT_DAILY_REBOOT_WARNING_MINUTES]),
+  dailyRebootMaxGraceMinutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(240)
+    .default(DEFAULT_DAILY_REBOOT_MAX_GRACE_MINUTES),
+  dailyRebootWarningMessage: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((v) => v || DEFAULT_DAILY_REBOOT_WARNING_MESSAGE)
+    .default(DEFAULT_DAILY_REBOOT_WARNING_MESSAGE),
+  dailyRebootDelayedMessage: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((v) => v || DEFAULT_DAILY_REBOOT_DELAYED_MESSAGE)
+    .default(DEFAULT_DAILY_REBOOT_DELAYED_MESSAGE),
+  dailyRebootFinalMessage: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((v) => v || DEFAULT_DAILY_REBOOT_FINAL_MESSAGE)
+    .default(DEFAULT_DAILY_REBOOT_FINAL_MESSAGE),
+  dailyRebootNowMessage: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((v) => v || DEFAULT_DAILY_REBOOT_NOW_MESSAGE)
+    .default(DEFAULT_DAILY_REBOOT_NOW_MESSAGE),
   curseforgeApiKey: z.string().default(''),
   lastSeenReleaseVersion: z.string().default(''),
   lastKnownLanIp: z.string().default(''),
@@ -495,14 +539,41 @@ export interface UpdaterStatus {
   error: string | null;
 }
 
+export interface MaintenanceServerCapability {
+  id: string;
+  name: string;
+  gameName: string;
+  inGameWarningsSupported: boolean;
+  playerCountSupported: boolean;
+}
+
 export interface MaintenanceStatus {
   enabled: boolean;
   dailyRebootTime: string;
   nextRebootAt: string | null;
+  plannedWarningTimes: Array<{ minutesBefore: number; at: string }>;
+  warningMinutes: number[];
+  maxGraceMinutes: number;
   delayIfPlayersOnline: boolean;
   resumePolicy: 'resume_running' | 'autostart_only';
   deferredUntil: string | null;
+  graceDeadlineAt: string | null;
   lastRebootTriggeredAt: string | null;
+  runningServerCapabilities: MaintenanceServerCapability[];
+}
+
+export type WindowsAutostartMethod = 'logon_task' | 'startup_shortcut' | 'legacy_startup_task' | 'none';
+
+export interface WindowsAutostartStatus {
+  platform: string;
+  supported: boolean;
+  enabled: boolean;
+  method: WindowsAutostartMethod;
+  targetCommand: string | null;
+  legacyAtStartupTaskDetected: boolean;
+  autoLogonEnabled: boolean | null;
+  autoLogonUser: string | null;
+  notes: string[];
 }
 
 export interface WindowsRebootEvent {

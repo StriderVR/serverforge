@@ -65,6 +65,9 @@ lifecycle:
   saveMethod: rcon
   saveCommand: "SaveWorld"
   stopCommand: "DoExit"
+maintenance:
+  broadcastCommand: "ServerChat {message}"
+  playerCount: query
 configFields:
   - key: SESSION_NAME
     label: "Session Name"
