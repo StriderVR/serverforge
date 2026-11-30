@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import EventEmitter from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   MaintenanceServerCapability,
@@ -78,6 +80,7 @@ export class MaintenanceService extends EventEmitter {
   private shutdownHandler: (() => Promise<void>) | null = null;
   private platformOverride: NodeJS.Platform | null = null;
   private psRunnerOverride: WindowsPowerShellRunner | null = null;
+  private xdgConfigHomeOverride: string | null = null;
   private preStopDelayMs: number;
 
   constructor(
@@ -103,9 +106,19 @@ export class MaintenanceService extends EventEmitter {
   setWindowsTestHooks(hooks: {
     platform?: NodeJS.Platform | null;
     psRunner?: WindowsPowerShellRunner | null;
+    xdgConfigHome?: string | null;
   }): void {
     if (hooks.platform !== undefined) this.platformOverride = hooks.platform;
     if (hooks.psRunner !== undefined) this.psRunnerOverride = hooks.psRunner;
+    if (hooks.xdgConfigHome !== undefined) this.xdgConfigHomeOverride = hooks.xdgConfigHome;
+  }
+
+  private getLinuxAutostartFilePath(): string {
+    const configHome =
+      this.xdgConfigHomeOverride ||
+      process.env.XDG_CONFIG_HOME ||
+      path.join(os.homedir(), '.config');
+    return path.join(configHome, 'autostart', 'serverforge.desktop');
   }
 
   private getPlatform(): NodeJS.Platform {
@@ -215,7 +228,8 @@ export class MaintenanceService extends EventEmitter {
       plannedWarningTimes,
       warningMinutes: settings.dailyRebootWarningMinutes,
       maxGraceMinutes: settings.dailyRebootMaxGraceMinutes,
-      delayIfPlayersOnline: settings.dailyRebootDelayIfPlayersOnline,
+      delayIfPlayersOnline:
+        settings.dailyRebootDelayIfPlayersOnline && settings.dailyRebootMaxGraceMinutes > 0,
       resumePolicy: settings.dailyRebootResumePolicy,
       deferredUntil: this.deferredUntilMs ? new Date(this.deferredUntilMs).toISOString() : null,
       graceDeadlineAt: this.graceDeadlineMs ? new Date(this.graceDeadlineMs).toISOString() : null,
@@ -487,11 +501,43 @@ export class MaintenanceService extends EventEmitter {
   }
 
   /**
-   * Inspects the real Windows startup registration (Scheduled Task + Startup folder shortcut)
-   * and Windows AutoAdminLogon status. Never relies on a stale stored flag.
+   * Inspects the real OS startup registration (Windows Startup folder / Scheduled Task,
+   * or Linux XDG autostart desktop entry) and Windows AutoAdminLogon status.
+   * Never relies on a stale stored flag.
    */
   async getWindowsAutostartStatus(): Promise<WindowsAutostartStatus> {
     const platform = this.getPlatform();
+
+    if (platform === 'linux') {
+      const desktopFile = this.getLinuxAutostartFilePath();
+      const exists = fs.existsSync(desktopFile);
+      let targetCommand: string | null = null;
+      if (exists) {
+        try {
+          const content = fs.readFileSync(desktopFile, 'utf8');
+          const execMatch = content.match(/^Exec=(.+)$/m);
+          targetCommand = execMatch ? execMatch[1].trim() : null;
+        } catch {
+          // non-fatal
+        }
+      }
+      return {
+        platform: 'linux',
+        supported: true,
+        enabled: exists,
+        method: exists ? 'xdg_autostart' : 'none',
+        targetCommand,
+        legacyAtStartupTaskDetected: false,
+        autoLogonEnabled: null,
+        autoLogonUser: null,
+        notes: [
+          exists
+            ? `Autostart entry active at ${desktopFile}.`
+            : `Will create an XDG autostart entry at ${desktopFile} when enabled.`,
+        ],
+      };
+    }
+
     if (platform !== 'win32') {
       return {
         platform,
@@ -503,7 +549,7 @@ export class MaintenanceService extends EventEmitter {
         autoLogonEnabled: null,
         autoLogonUser: null,
         notes: [
-          'Windows startup registration is only available when ServerForge runs directly on Windows 11.',
+          'Automatic startup registration is supported on Windows (Startup folder) and Linux (XDG autostart).',
         ],
       };
     }
@@ -593,30 +639,33 @@ try {
       let targetCommand: string | null = null;
       const notes: string[] = [];
 
-      if (taskActive && (hasLogonTrigger || (hasBootTrigger && !isInteractive))) {
-        method = 'logon_task';
-        enabled = true;
-        targetCommand = parsed.taskCommand || null;
-      } else if (parsed.shortcutExists) {
+      if (parsed.shortcutExists) {
         method = 'startup_shortcut';
         enabled = true;
         targetCommand = parsed.shortcutCommand || null;
+      } else if (taskActive && (hasLogonTrigger || (hasBootTrigger && !isInteractive))) {
+        method = 'logon_task';
+        enabled = true;
+        targetCommand = parsed.taskCommand || null;
       } else if (legacyAtStartupTaskDetected) {
         method = 'legacy_startup_task';
         enabled = false;
         targetCommand = parsed.taskCommand || null;
         notes.push(
-          'Detected legacy "ServerForge" At-startup task with Interactive logon. Windows does not run Interactive At-startup tasks until someone logs in — toggle Start on Windows Boot ON to replace it with a working logon task.'
+          'Detected legacy "ServerForge" At-startup task with Interactive logon. Windows does not run Interactive At-startup tasks until someone logs in — turn startup ON to replace it with a Windows Startup folder entry.'
         );
       }
 
       if (parsed.autoLogonEnabled === false) {
         notes.push(
-          'Windows Auto-Logon (AutoAdminLogon) is currently OFF. After an unattended PC reboot, logon-based startup will wait until a user signs in unless Windows auto-logon is enabled (e.g. via Sysinternals Autologon or netplwiz).'
+          'Windows Auto-Logon (AutoAdminLogon) is currently OFF. After an unattended PC reboot, Startup folder apps wait until a user signs in unless Windows auto-logon is enabled (e.g. via Sysinternals Autologon or netplwiz).'
         );
       } else if (parsed.autoLogonEnabled === true) {
+        const userSuffix = parsed.autoLogonUser ? ` (user: ${parsed.autoLogonUser})` : '';
         notes.push(
-          `Windows Auto-Logon is ON${parsed.autoLogonUser ? ` (user: ${parsed.autoLogonUser})` : ''}. ServerForge will launch automatically after unattended reboots.`
+          enabled
+            ? `Windows Auto-Logon is ON${userSuffix}. ServerForge will launch automatically after unattended reboots.`
+            : `Windows Auto-Logon is ON${userSuffix}. Ready for unattended reboots once startup is enabled.`
         );
       }
 
@@ -649,38 +698,19 @@ try {
   }
 
   /**
-   * Registers or unregisters ServerForge to start automatically when Windows boots/logs in.
-   * Uses a logon-triggered Scheduled Task (RunLevel Highest) by default so ServerForge keeps
-   * Administrator privileges after auto-logon, falling back to a Startup-folder shortcut if
-   * not running elevated. Always cleans up legacy broken At-startup tasks.
+   * Registers or unregisters ServerForge to start automatically on OS login:
+   * - Windows: creates/removes ServerForge.lnk in the user's Windows Startup folder
+   *   (no Administrator elevation required; also cleans up any legacy Scheduled Task).
+   * - Linux: creates/removes ~/.config/autostart/serverforge.desktop (XDG autostart).
    */
   async setWindowsAutostart(
     enabled: boolean,
-    preferredMethod: 'logon_task' | 'startup_shortcut' = 'logon_task',
+    _preferredMethod: 'logon_task' | 'startup_shortcut' = 'startup_shortcut',
     actor = 'admin'
   ): Promise<WindowsAutostartStatus> {
-    if (this.getPlatform() !== 'win32') {
-      throw new Error('Windows startup registration is only supported on Windows.');
-    }
-
-    const escPs = (v: string) => v.replace(/'/g, "''");
-
-    if (!enabled) {
-      const disableScript = `
-try { Unregister-ScheduledTask -TaskName 'ServerForge' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
-$shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'
-if (Test-Path $shortcutPath) { Remove-Item -Path $shortcutPath -Force -ErrorAction SilentlyContinue }
-Write-Output 'OK'
-`;
-      await this.runPowerShell(disableScript, 15_000);
-      this.db.addAuditLog({
-        actor,
-        source: 'web',
-        action: 'maintenance.autostart_disabled',
-        instanceId: null,
-        details: 'Disabled ServerForge Windows startup registration',
-      });
-      return this.getWindowsAutostartStatus();
+    const platform = this.getPlatform();
+    if (platform !== 'win32' && platform !== 'linux') {
+      throw new Error('Automatic startup registration is only supported on Windows and Linux.');
     }
 
     const exeName = path.basename(process.execPath).toLowerCase();
@@ -691,8 +721,75 @@ Write-Output 'OK'
       : `"${path.join(WORKSPACE_ROOT, 'packages', 'server', 'dist', 'index.js')}"`;
     const workDir = isStandaloneExe ? path.dirname(process.execPath) : WORKSPACE_ROOT;
 
-    const createShortcutPs = `
+    if (platform === 'linux') {
+      const desktopFile = this.getLinuxAutostartFilePath();
+      if (!enabled) {
+        if (fs.existsSync(desktopFile)) {
+          fs.unlinkSync(desktopFile);
+        }
+        this.db.addAuditLog({
+          actor,
+          source: 'web',
+          action: 'maintenance.autostart_disabled',
+          instanceId: null,
+          details: `Disabled ServerForge Linux XDG autostart (${desktopFile})`,
+        });
+        return this.getWindowsAutostartStatus();
+      }
+
+      fs.mkdirSync(path.dirname(desktopFile), { recursive: true });
+      const execCmd = targetArgs ? `"${targetExe}" ${targetArgs}` : `"${targetExe}"`;
+      const desktopEntry = [
+        '[Desktop Entry]',
+        'Type=Application',
+        'Version=1.0',
+        'Name=ServerForge',
+        'Comment=ServerForge Game Server Orchestrator',
+        `Exec=${execCmd}`,
+        `Path=${workDir}`,
+        'Terminal=false',
+        'X-GNOME-Autostart-enabled=true',
+        '',
+      ].join('\n');
+      fs.writeFileSync(desktopFile, desktopEntry, 'utf8');
+
+      this.db.addAuditLog({
+        actor,
+        source: 'web',
+        action: 'maintenance.autostart_enabled',
+        instanceId: null,
+        details: `Enabled ServerForge Linux XDG autostart (${desktopFile})`,
+      });
+      return this.getWindowsAutostartStatus();
+    }
+
+    // Windows: use Windows Startup folder (%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\ServerForge.lnk)
+    const escPs = (v: string) => v.replace(/'/g, "''");
+
+    if (!enabled) {
+      const disableScript = `
+$ErrorActionPreference = 'Stop'
 $shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'
+if (Test-Path $shortcutPath) { Remove-Item -Path $shortcutPath -Force }
+try { Unregister-ScheduledTask -TaskName 'ServerForge' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+Write-Output 'OK'
+`;
+      await this.runPowerShell(disableScript, 15_000);
+      this.db.addAuditLog({
+        actor,
+        source: 'web',
+        action: 'maintenance.autostart_disabled',
+        instanceId: null,
+        details: 'Disabled ServerForge Windows Startup registration',
+      });
+      return this.getWindowsAutostartStatus();
+    }
+
+    const createShortcutPs = `
+$ErrorActionPreference = 'Stop'
+$startupDir = [Environment]::GetFolderPath('Startup')
+if (-not (Test-Path $startupDir)) { New-Item -ItemType Directory -Path $startupDir -Force | Out-Null }
+$shortcutPath = Join-Path $startupDir 'ServerForge.lnk'
 $sh = New-Object -ComObject WScript.Shell
 $sc = $sh.CreateShortcut($shortcutPath)
 $sc.TargetPath = '${escPs(targetExe)}'
@@ -700,43 +797,18 @@ $sc.Arguments = '${escPs(targetArgs)}'
 $sc.WorkingDirectory = '${escPs(workDir)}'
 $sc.Description = 'ServerForge Game Server Orchestrator'
 $sc.Save()
+if (-not (Test-Path $shortcutPath)) { throw "Shortcut was not created at $shortcutPath" }
 try { Unregister-ScheduledTask -TaskName 'ServerForge' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
 Write-Output 'SHORTCUT_OK'
 `;
 
-    let registeredMethod: 'logon_task' | 'startup_shortcut' = preferredMethod;
+    await this.runPowerShell(createShortcutPs, 15_000);
 
-    if (preferredMethod === 'logon_task') {
-      const actionLine = targetArgs
-        ? `$Action = New-ScheduledTaskAction -Execute '${escPs(targetExe)}' -Argument '${escPs(targetArgs)}' -WorkingDirectory '${escPs(workDir)}'`
-        : `$Action = New-ScheduledTaskAction -Execute '${escPs(targetExe)}' -WorkingDirectory '${escPs(workDir)}'`;
-
-      const registerTaskPs = `
-$currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-${actionLine}
-$Trigger = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
-$Principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Highest
-$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName 'ServerForge' -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force | Out-Null
-$shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'
-if (Test-Path $shortcutPath) { Remove-Item -Path $shortcutPath -Force -ErrorAction SilentlyContinue }
-Write-Output 'TASK_OK'
-`;
-      try {
-        await this.runPowerShell(registerTaskPs, 15_000);
-        registeredMethod = 'logon_task';
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (/access.*denied|permission|unauthorized|elevat|0x80070005/i.test(msg)) {
-          await this.runPowerShell(createShortcutPs, 15_000);
-          registeredMethod = 'startup_shortcut';
-        } else {
-          throw err;
-        }
-      }
-    } else {
-      await this.runPowerShell(createShortcutPs, 15_000);
-      registeredMethod = 'startup_shortcut';
+    const status = await this.getWindowsAutostartStatus();
+    if (!status.enabled) {
+      throw new Error(
+        'ServerForge attempted to create the Windows Startup shortcut, but it was not detected afterward. Check antivirus/folder permissions on shell:startup.'
+      );
     }
 
     this.db.addAuditLog({
@@ -744,10 +816,10 @@ Write-Output 'TASK_OK'
       source: 'web',
       action: 'maintenance.autostart_enabled',
       instanceId: null,
-      details: `Enabled ServerForge Windows startup via ${registeredMethod} (${targetExe})`,
+      details: `Enabled ServerForge Windows Startup folder shortcut (${targetExe})`,
     });
 
-    return this.getWindowsAutostartStatus();
+    return status;
   }
 
   /**

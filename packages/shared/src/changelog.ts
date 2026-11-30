@@ -14,6 +14,20 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.5.2',
+    title: 'Reliable OS Startup Folder Support, Grace Period Sync & Sliding Switches',
+    summary:
+      'Fixes the Start-on-Startup toggle on Windows by using the Startup folder directly (with XDG autostart on Linux), syncs the Player Grace Period toggle with 0 minutes, and upgrades settings toggles to sliding switches with collapsible off-sections.',
+    added: [
+      'Linux XDG autostart support (~/.config/autostart/serverforge.desktop) matching the Windows Startup folder method (#177).',
+      'Reusable sliding toggle switches across Settings tabs that cleanly collapse dependent configuration sections when turned OFF (#179).',
+    ],
+    changed: [
+      'Fixed Start-on-Startup on Windows to write ServerForge.lnk directly to the Startup folder with strict PowerShell error handling, post-write verification, legacy task cleanup, and accurate Auto-Logon wording (#177, #94).',
+      'Setting Max Grace Period to 0 minutes now turns the Player Grace Period switch OFF automatically, and re-enabling it restores your previous non-zero grace period (or 60m default) (#178).',
+    ],
+  },
+  {
     version: '1.5.1',
     title: 'Reliable Windows Start-on-Boot & Player-Friendly Maintenance Resets',
     summary:

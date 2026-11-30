@@ -12,6 +12,7 @@ import type {
 } from '@serverforge/shared';
 import { api, formatHostSourceLabel } from '../../api';
 import type { PushToastFn } from '../ToastStack';
+import { ToggleSwitch } from '../ToggleSwitch';
 
 interface NetworkingIntegrationsTabProps {
   settings: SystemSettingsResponse;
@@ -294,14 +295,13 @@ export function NetworkingIntegrationsTab({
                   </button>
                 )}
               </div>
-              <label className="checkbox-row" style={{ paddingTop: 6 }}>
-                <input
-                  type="checkbox"
-                  checked={settings.duckdnsAutoUpdate}
-                  onChange={(e) => onChange({ duckdnsAutoUpdate: e.target.checked })}
-                />
-                <span>Keep DuckDNS IP updated automatically from ServerForge (every 15m)</span>
-              </label>
+              <ToggleSwitch
+                id="set-duckdns-auto-update"
+                checked={settings.duckdnsAutoUpdate}
+                onChange={(checked) => onChange({ duckdnsAutoUpdate: checked })}
+                label="Keep DuckDNS IP updated automatically from ServerForge (every 15m)"
+                style={{ paddingTop: 6 }}
+              />
               {duckResult && (
                 <div
                   className={`alert ${duckResult.ok ? 'alert-success' : 'alert-error'}`}
@@ -552,18 +552,19 @@ export function NetworkingIntegrationsTab({
           </div>
         </div>
         <div className="panel-body">
-          <label className="checkbox-row" style={{ marginBottom: 10 }}>
-            <input
-              type="checkbox"
-              checked={Boolean(settings.upnpEnabled)}
-              onChange={(e) => onChange({ upnpEnabled: e.target.checked })}
-            />
-            <span>
-              <strong>Enable automatic UPnP / NAT-PMP port forwarding by default</strong> for newly started servers
-              (remember to click <em>Save Settings</em>; you can also override this per-server in each server&apos;s{' '}
-              <strong>Network &amp; Firewall</strong> tab).
-            </span>
-          </label>
+          <ToggleSwitch
+            id="set-upnp-enabled"
+            checked={Boolean(settings.upnpEnabled)}
+            onChange={(checked) => onChange({ upnpEnabled: checked })}
+            style={{ marginBottom: 10 }}
+            label={
+              <span>
+                <strong>Enable automatic UPnP / NAT-PMP port forwarding by default</strong> for newly started servers
+                (remember to click <em>Save Settings</em>; you can also override this per-server in each server&apos;s{' '}
+                <strong>Network &amp; Firewall</strong> tab).
+              </span>
+            }
+          />
           <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--text-muted)' }}>
             Security: ServerForge only maps required external game ports while a server is running, never maps internal-only ports (RCON / REST / Dashboard), and automatically deletes mappings on stop, shutdown, or after a PC crash.
           </p>
