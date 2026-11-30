@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.5.3',
+    title: 'Windows Factorio Auto-Detection, Space Age Downloads & Guided Setup',
+    summary:
+      'Broadens Windows Factorio binary discovery across the Windows Registry, custom Steam libraries, GOG Galaxy, and multiple drives, adds Base Game vs Space Age Windows ZIP download support, and introduces pre-flight readiness detection with an interactive setup card.',
+    added: [
+      'Windows Registry auto-detection for custom Steam install paths (and all libraryfolders.vdf libraries), Steam App 427520, GOG Galaxy, and Wube standalone Factorio installs, plus multi-drive C:–G: scanning (#181).',
+      'Base Game (alpha) vs Space Age DLC (expansion) selector (FACTORIO_EDITION) for Factorio.com Windows 64-bit ZIP auto-downloads (#181).',
+      'Pre-flight readiness API (POST /api/games/factorio/readiness) and interactive Factorio Setup Card on One-Click Deploy and Instance views with Rescan, live path/folder/ZIP validation, Browse picker, Factorio.com token setup, and WSL2 headless guide (#181).',
+    ],
+    changed: [
+      'One-Click Deploy now soft-guards Factorio on Windows when no binary or WSL2 is detected yet, letting you create the server cleanly and finish setup on the next screen instead of failing with an immediate start error (#181).',
+      'FACTORIO_SOURCE now automatically strips surrounding quotes (from Windows Explorer "Copy as path") and accepts direct factorio.exe paths as well as extracted wrapper folders (#181).',
+    ],
+  },
+  {
     version: '1.5.2',
     title: 'Reliable OS Startup Folder Support, Grace Period Sync & Sliding Switches',
     summary:
@@ -244,5 +259,11 @@ export function normalizeReleaseVersion(version: string): string {
 export function getReleaseNotesForVersion(version: string): ReleaseNoteEntry | null {
   const clean = normalizeReleaseVersion(version);
   if (!clean) return null;
-  return RELEASE_NOTES.find((entry) => entry.version === clean) ?? null;
+  const exact = RELEASE_NOTES.find((entry) => entry.version === clean);
+  if (exact) return exact;
+  const baseVersion = clean.split('-')[0];
+  if (baseVersion && baseVersion !== clean) {
+    return RELEASE_NOTES.find((entry) => entry.version === baseVersion) ?? null;
+  }
+  return null;
 }
