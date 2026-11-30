@@ -262,12 +262,12 @@ export const api = {
 
   // Maintenance & Daily Reboot
   getMaintenanceStatus: () => request<MaintenanceStatus>('/api/maintenance/status'),
-  triggerPcReboot: (resumeRunningServers = true, reason?: string) =>
+  triggerPcReboot: (resumeRunningServers = true, reason?: string, extraInstanceIds?: string[]) =>
     request<{ ok: boolean; rebooting: boolean; stoppedServers: number; rememberedServers: number }>(
       '/api/maintenance/reboot',
       {
         method: 'POST',
-        body: JSON.stringify({ resumeRunningServers, reason }),
+        body: JSON.stringify({ resumeRunningServers, reason, extraInstanceIds }),
       }
     ),
   inspectWindowsReboots: () => request<WindowsRebootInspection>('/api/maintenance/inspect-reboots'),

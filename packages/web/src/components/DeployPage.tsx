@@ -199,9 +199,19 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
     setError(null);
     setSubmitting(true);
     try {
+      // If Factorio needs a one-time Windows WSL2 enablement (or reboot) and ServerForge is not elevated,
+      // open the server page cleanly in STOPPED state with the single-click setup card instead of flashing ERROR.
+      const factorioWaitingForOneTimeSetup = Boolean(
+        isFactorioNative &&
+          factorioReadiness &&
+          !factorioReadiness.ready &&
+          !factorioReadiness.canAutoEnableSilently
+      );
+      const effectiveStart = startImmediately && !factorioWaitingForOneTimeSetup;
+
       // For Native deployments (which may download large CurseForge packs, SteamCMD apps, or portable Java),
       // navigate straight to the Live Console and start immediately so progress streams in real time.
-      const deferStartToConsole = startImmediately && runtime === 'native';
+      const deferStartToConsole = effectiveStart && runtime === 'native';
       const created = await api.createInstance({
         name: name.trim(),
         gameId: selected.id,
@@ -211,7 +221,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
         config,
         autoStart,
         discordEnabled,
-        startImmediately: deferStartToConsole ? false : startImmediately,
+        startImmediately: deferStartToConsole ? false : effectiveStart,
       });
       onDeployed(created.id, deferStartToConsole);
     } catch (err) {

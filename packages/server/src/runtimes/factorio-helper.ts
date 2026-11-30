@@ -899,7 +899,7 @@ $c2 = $LASTEXITCODE
 $uOut = ''
 $uCode = -1
 $vOut = ''
-if ($c1 -eq 0 -and $c2 -eq 0) {
+if (($c1 -eq 0 -or $c1 -eq 3010) -and ($c2 -eq 0 -or $c2 -eq 3010)) {
   $uOut = & wsl.exe --update --web-download 2>&1 | Out-String
   $uCode = $LASTEXITCODE
   $vOut = & wsl.exe --set-default-version 2 2>&1 | Out-String
@@ -951,7 +951,7 @@ exit $proc.ExitCode
         method,
         wslState: after.state,
         message:
-          'Free Factorio Linux runtime (WSL2) enabled! Click Start Server — ServerForge will now automatically download and boot Factorio.',
+          'Free Factorio Linux runtime (WSL2) enabled! Starting automatic download and boot now...',
         details: logOutput || undefined,
       };
     }
@@ -966,9 +966,9 @@ exit $proc.ExitCode
         ok: true,
         needsReboot: true,
         method,
-        wslState: after.state,
+        wslState: 'needs_reboot',
         message:
-          'Windows Linux runtime (WSL2) enabled! Restart your PC once to activate it — after reboot, clicking Start on Factorio will automatically download and launch the free official server (no login or Ubuntu setup needed).',
+          'Windows Linux runtime (WSL2) is now enabled! Click "Restart Server PC & Auto-Start Factorio" below — once your PC comes back up, ServerForge will automatically download and launch Factorio.',
         details: logOutput || undefined,
       };
     }

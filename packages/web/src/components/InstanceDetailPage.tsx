@@ -60,6 +60,7 @@ interface InstanceDetailPageProps {
   onReportBug?: (ctx: { instanceId: string; title: string; description: string }) => void;
   onConfirm?: (opts: ConfirmDialogOptions) => Promise<boolean>;
   onToast?: PushToastFn;
+  onStartReconnecting?: (label: string, expectedVersion?: string) => void;
 }
 
 const PROGRESS_LINE_RE = /\[(?:Download|Java)\][^\n]*?(\d{1,3})%/;
@@ -119,6 +120,7 @@ export function InstanceDetailPage({
   onReportBug,
   onConfirm,
   onToast,
+  onStartReconnecting,
 }: InstanceDetailPageProps) {
   const [detail, setDetail] = useState<InstanceDetail | null>(null);
   const [internalTab, setInternalTab] = useState<InstanceTabId>(activeTab ?? 'console');
@@ -1099,6 +1101,24 @@ export function InstanceDetailPage({
           onStartNow={() =>
             runAction(() => api.startInstance(detail.id, { temporary: false }), 'Factorio server started.')
           }
+          onRebootAndResume={async () => {
+            setBusy(true);
+            try {
+              await api.triggerPcReboot(
+                true,
+                `Activating Windows Linux runtime (WSL2) for ${detail.name}`,
+                [detail.id]
+              );
+              onStartReconnecting?.(
+                `Restarting server PC to activate WSL2 — ${detail.name} will auto-download and launch once back online...`
+              );
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : 'Failed to restart server PC';
+              setMessage({ kind: 'error', text: msg });
+              onToast?.('error', msg);
+              setBusy(false);
+            }
+          }}
         />
       )}
 

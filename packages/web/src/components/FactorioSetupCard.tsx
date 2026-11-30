@@ -13,6 +13,7 @@ import {
   Play,
   RefreshCw,
   Rocket,
+  RotateCw,
   XCircle,
 } from 'lucide-react';
 import {
@@ -43,6 +44,7 @@ export interface FactorioSetupCardProps {
   onRescan: (overrideValues?: Partial<FactorioConfigValues>) => Promise<unknown> | void;
   onSaveAndStart?: (values: FactorioConfigValues) => Promise<unknown> | void;
   onStartNow?: () => Promise<unknown> | void;
+  onRebootAndResume?: () => Promise<unknown> | void;
 }
 
 export function FactorioSetupCard({
@@ -57,9 +59,10 @@ export function FactorioSetupCard({
   onRescan,
   onSaveAndStart,
   onStartNow,
+  onRebootAndResume,
 }: FactorioSetupCardProps) {
   const [showAdvanced, setShowAdvanced] = useState(
-    () => Boolean(values.FACTORIO_SOURCE.trim() || values.FACTORIO_USERNAME.trim() || values.FACTORIO_TOKEN.trim())
+    () => Boolean(values.FACTORIO_SOURCE.trim() || values.FACTORIO_USERNAME.trim())
   );
   const [pickingFolder, setPickingFolder] = useState(false);
   const [pickerMessage, setPickerMessage] = useState<string | null>(null);
@@ -179,13 +182,14 @@ export function FactorioSetupCard({
   const hasCredentials =
     Boolean(values.FACTORIO_USERNAME.trim()) && Boolean(values.FACTORIO_TOKEN.trim());
   const canSaveCustom = Boolean(values.FACTORIO_SOURCE.trim()) || hasCredentials || Boolean(readiness?.ready);
+  const needsReboot = Boolean(installResult?.needsReboot || readiness?.wslState === 'needs_reboot');
 
   return (
     <section
       className="panel"
       style={{
         marginBottom: 18,
-        borderColor: 'hsla(38, 92%, 56%, 0.45)',
+        borderColor: needsReboot ? 'hsla(152, 74%, 52%, 0.45)' : 'hsla(38, 92%, 56%, 0.45)',
         background: 'var(--bg-surface)',
       }}
     >
@@ -194,34 +198,58 @@ export function FactorioSetupCard({
         style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-          <AlertTriangle size={18} style={{ color: 'var(--status-warn)', marginTop: 2, flexShrink: 0 }} />
+          {needsReboot ? (
+            <CheckCircle2 size={18} style={{ color: 'var(--status-online)', marginTop: 2, flexShrink: 0 }} />
+          ) : (
+            <AlertTriangle size={18} style={{ color: 'var(--status-warn)', marginTop: 2, flexShrink: 0 }} />
+          )}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, color: 'hsl(38, 95%, 74%)' }}>
-              One-Time Windows Linux Runtime Needed
+            <div
+              style={{
+                fontSize: 14,
+                fontWeight: 600,
+                color: needsReboot ? 'hsl(152, 74%, 72%)' : 'hsl(38, 95%, 74%)',
+              }}
+            >
+              {needsReboot ? 'Restart Server PC Once to Finish Setup' : 'One-Time Windows Linux Runtime Needed'}
             </div>
             <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Factorio&apos;s developers only publish the free dedicated server for Linux. Click once below to enable
-              Windows&apos; built-in Linux runtime (1 admin prompt on the server PC) — ServerForge will then
-              automatically download and start the free Factorio server with no Steam or account login.
+              {needsReboot
+                ? 'Windows’ built-in Linux runtime (WSL2) is now enabled and ready to activate. Click once below to restart the server PC — when it comes back online, ServerForge will automatically download and launch Factorio (and every future Factorio server will be instant 1-click).'
+                : 'Factorio’s developers only publish the free dedicated server for Linux. Click once below to enable Windows’ built-in Linux runtime (1 admin prompt on the server PC) — ServerForge will then automatically download and start the free Factorio server with no Steam or account login.'}
             </p>
           </div>
         </div>
 
         <div className="btn-row">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={installingRuntime || loading || busy}
-            onClick={() => void handleEnableAndAutoDownload()}
-          >
-            {installingRuntime ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-            {installingRuntime
-              ? 'Enabling Windows Linux Runtime (Approve Admin Prompt on Server PC)...'
-              : 'Enable & Auto-Download Factorio'}
-          </button>
+          {needsReboot ? (
+            onRebootAndResume ? (
+              <button
+                type="button"
+                className="btn btn-success"
+                disabled={busy}
+                onClick={() => void onRebootAndResume()}
+              >
+                {busy ? <Loader2 size={14} className="spin" /> : <RotateCw size={14} />}
+                {busy ? 'Restarting Server PC...' : 'Restart Server PC & Auto-Start Factorio'}
+              </button>
+            ) : null
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={installingRuntime || loading || busy}
+              onClick={() => void handleEnableAndAutoDownload()}
+            >
+              {installingRuntime ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+              {installingRuntime
+                ? 'Enabling Windows Linux Runtime (Approve Admin Prompt on Server PC)...'
+                : 'Enable & Auto-Download Factorio'}
+            </button>
+          )}
         </div>
 
-        {installResult && (
+        {installResult && !installResult.needsReboot && (
           <div
             style={{
               display: 'flex',

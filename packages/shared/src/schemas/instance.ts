@@ -931,7 +931,7 @@ export interface FactorioSourceValidation {
   message: string;
 }
 
-export type FactorioWslState = 'ready' | 'engine_ready_no_distro' | 'needs_enable' | 'unsupported';
+export type FactorioWslState = 'ready' | 'engine_ready_no_distro' | 'needs_enable' | 'needs_reboot' | 'unsupported';
 
 export interface FactorioReadinessResult {
   platform: string;
@@ -942,6 +942,7 @@ export interface FactorioReadinessResult {
   wslAvailable: boolean;
   wslState?: FactorioWslState;
   wslDistro?: string | null;
+  canAutoEnableSilently?: boolean;
   dockerAvailable: boolean;
   sourceValidation?: FactorioSourceValidation;
   summary: string;

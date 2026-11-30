@@ -605,6 +605,9 @@ export function App() {
             }
             onConfirm={requestConfirm}
             onToast={pushToast}
+            onStartReconnecting={(label, expectedVersion) =>
+              setReconnectingState({ label, expectedVersion })
+            }
           />
         )}
 
@@ -655,7 +658,7 @@ export function App() {
 
       <WhatsNewModal
         open={whatsNewOpen}
-        currentVersion={updaterStatus?.currentVersion ?? '1.5.3-rc.3'}
+        currentVersion={updaterStatus?.currentVersion ?? '1.5.3-rc.4'}
         onClose={dismissWhatsNew}
       />
 

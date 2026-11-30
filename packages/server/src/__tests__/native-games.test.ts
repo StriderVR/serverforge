@@ -1020,6 +1020,7 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     });
     expect(rebootRes.ok).toBe(true);
     expect(rebootRes.needsReboot).toBe(true);
+    expect(rebootRes.wslState).toBe('needs_reboot');
     expect(rebootRes.method).toBe('direct');
     expect(psCalls[0]).toContain('-WindowStyle');
     expect(psCalls[0]).toContain('Hidden');
@@ -1081,6 +1082,90 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
       expect(decodedLauncher).toContain('-WindowStyle Hidden');
     } finally {
       await sf.close();
+    }
+
+    // Case 3: When DISM returns 3010 (needs reboot), /readiness remembers wslState='needs_reboot'
+    // and POST /api/maintenance/reboot with extraInstanceIds queues Factorio to auto-boot after restart
+    const rebootReasons: string[] = [];
+    const rebootDataDir = makeTempDir('sf-wsl-reboot-api-');
+    const sfReboot = await createServerForgeApp({
+      dataDir: rebootDataDir,
+      runtimeMode: 'mock',
+      discordToken: '',
+      platformOverride: 'win32',
+      elevatedAdminOverride: false,
+      osRebootExecutor: async (reason) => {
+        rebootReasons.push(reason);
+      },
+      factorioProbeOptions: {
+        execWsl: execNeedsReboot,
+        findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+      },
+    });
+    try {
+      const setupRes = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: { username: 'admin', password: 'strong-password-123' },
+      });
+      const { token } = setupRes.json() as { token: string };
+      const headers = { authorization: `Bearer ${token}` };
+
+      const createRes = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/instances',
+        headers,
+        payload: {
+          name: 'Factorio Auto Resume',
+          gameId: 'factorio',
+          runtime: 'native',
+          startImmediately: false,
+          config: { SAVE_NAME: 'auto-factory', MAX_PLAYERS: 8 },
+        },
+      });
+      expect(createRes.statusCode).toBe(201);
+      const { id: factorioId } = createRes.json() as { id: string };
+
+      const installRes = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/install-runtime',
+        headers,
+        payload: {},
+      });
+      expect(installRes.statusCode).toBe(200);
+      expect(installRes.json()).toMatchObject({ ok: true, needsReboot: true, wslState: 'needs_reboot' });
+
+      const afterInstallReadiness = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: { instanceId: factorioId },
+      });
+      expect(afterInstallReadiness.statusCode).toBe(200);
+      expect(afterInstallReadiness.json()).toMatchObject({
+        ready: false,
+        wslState: 'needs_reboot',
+        canAutoEnableSilently: false,
+      });
+
+      const triggerRes = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/maintenance/reboot',
+        headers,
+        payload: {
+          resumeRunningServers: true,
+          reason: 'Activating WSL2 for Factorio',
+          extraInstanceIds: [factorioId],
+        },
+      });
+      expect(triggerRes.statusCode).toBe(200);
+      expect(triggerRes.json()).toMatchObject({ ok: true, rebooting: true, rememberedServers: 1 });
+      expect(rebootReasons).toContain('Activating WSL2 for Factorio');
+
+      const resumed = await sfReboot.updater.resumeServersOnStartup();
+      expect(resumed.resumedIds).toContain(factorioId);
+    } finally {
+      await sfReboot.close();
     }
   });
 });

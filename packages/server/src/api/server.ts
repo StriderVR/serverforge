@@ -1259,6 +1259,9 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     return { ok: true };
   });
 
+  // Resets automatically when Windows restarts and ServerForge boots fresh
+  let wslRebootPending = false;
+
   app.post('/api/games/factorio/readiness', { preHandler: requireAuth }, async (req, reply) => {
     const parsed = FactorioReadinessInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -1304,7 +1307,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       !isPathInsideDir(config.dataDir, normalizedSource);
 
     const runtimes = await runtimeManager.getAvailability();
-    const result = await probeFactorioReadiness({
+    const rawResult = await probeFactorioReadiness({
       serverDir,
       sourceOverride: lockdownBlockedSource ? '' : normalizedSource,
       username: effectiveUsername,
@@ -1314,6 +1317,22 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       dockerAvailable: runtimes.docker,
       ...factorioProbeOptions,
     });
+
+    if (rawResult.wslAvailable) {
+      wslRebootPending = false;
+    }
+
+    const result = {
+      ...rawResult,
+      canAutoEnableSilently: isElevatedAdmin,
+      ...(wslRebootPending && !rawResult.wslAvailable && rawResult.wslState === 'needs_enable'
+        ? {
+            wslState: 'needs_reboot' as const,
+            summary:
+              'Windows Linux runtime (WSL2) is enabled and waiting for a one-time PC restart — restart the server PC and Factorio will auto-download and boot.',
+          }
+        : {}),
+    };
 
     if (lockdownBlockedSource) {
       return {
@@ -1336,6 +1355,11 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       tmpDir: path.join(config.dataDir, 'tmp'),
       execWsl: factorioProbeOptions?.execWsl,
     });
+    if (result.ok && result.needsReboot) {
+      wslRebootPending = true;
+    } else if (result.ok && !result.needsReboot) {
+      wslRebootPending = false;
+    }
     db.addAuditLog({
       actor: req.authUser?.username || 'admin',
       source: 'web',
@@ -2356,10 +2380,16 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   });
 
   app.post('/api/maintenance/reboot', { preHandler: requireAuth }, async (req, reply) => {
-    const body = req.body as { resumeRunningServers?: boolean; reason?: string } | undefined;
+    const body = req.body as
+      | { resumeRunningServers?: boolean; reason?: string; extraInstanceIds?: unknown }
+      | undefined;
+    const extraInstanceIds = Array.isArray(body?.extraInstanceIds)
+      ? body.extraInstanceIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : undefined;
     try {
       const res = await maintenance.triggerRebootNow({
         resumeRunningServers: body?.resumeRunningServers ?? true,
+        extraInstanceIds,
         actor: req.authUser?.username || 'admin',
         source: 'web',
         reason: body?.reason?.trim() || 'Manual reboot from Web Dashboard',
