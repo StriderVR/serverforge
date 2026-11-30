@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-    Registers standalone ServerForge.exe to auto-start when Windows 11 boots
-    (no Remote Desktop login required) with Administrator privileges so
-    managed daily PC reboots and task inspection work seamlessly.
+    Registers standalone ServerForge.exe to auto-start when Windows 11 logs in
+    (works reliably after unattended reboots when Windows Auto-Logon is enabled)
+    with Administrator privileges so managed daily PC reboots and firewall rules work seamlessly.
 .EXAMPLE
     # Run in PowerShell as Administrator from the folder containing ServerForge.exe:
     .\register-autostart-exe.ps1
@@ -21,18 +21,31 @@ if (-not (Test-Path $ExePath)) {
 
 $ResolvedExe = (Resolve-Path $ExePath).Path
 $WorkDir = Split-Path -Parent $ResolvedExe
+$CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
 $Action = New-ScheduledTaskAction -Execute $ResolvedExe -WorkingDirectory $WorkDir
-$Trigger = New-ScheduledTaskTrigger -AtStartup
+$Trigger = New-ScheduledTaskTrigger -AtLogOn -User $CurrentUser
+$Principal = New-ScheduledTaskPrincipal -UserId $CurrentUser -LogonType Interactive -RunLevel Highest
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 
-Register-ScheduledTask -TaskName "ServerForge" -Action $Action -Trigger $Trigger -Settings $Settings -RunLevel Highest -Force | Out-Null
-Write-Host "[OK] Registered 'ServerForge' Windows Startup Task for $ResolvedExe" -ForegroundColor Green
+Register-ScheduledTask -TaskName "ServerForge" -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force | Out-Null
+Write-Host "[OK] Registered 'ServerForge' Windows Logon Task for $CurrentUser -> $ResolvedExe" -ForegroundColor Green
+
+# Remove any duplicate Startup-folder shortcut so ServerForge doesn't launch twice
+$ShortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'
+if (Test-Path $ShortcutPath) {
+    Remove-Item -Path $ShortcutPath -Force -ErrorAction SilentlyContinue
+}
 
 if ($OpenFirewallPort) {
     New-NetFirewallRule -DisplayName "ServerForge Dashboard" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -ErrorAction SilentlyContinue | Out-Null
     Write-Host "[OK] Opened Windows Firewall inbound TCP port 3000." -ForegroundColor Green
 }
 
-Write-Host ""
-Write-Host "ServerForge will now automatically start every time your Windows 11 PC boots!" -ForegroundColor Cyan
+# Check Windows Auto-Logon so unattended reboots sign in and fire the logon task
+$Winlogon = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
+if ($Winlogon -and ([string]$Winlogon.AutoAdminLogon -eq '1')) {
+    Write-Host "[OK] Windows Auto-Logon is enabled ($($Winlogon.DefaultUserName)). ServerForge will launch automatically after unattended reboots." -ForegroundColor Cyan
+} else {
+    Write-Host "[NOTE] Windows Auto-Logon is currently OFF. For ServerForge to start after an unattended PC reboot without manual sign-in, enable Auto-Logon (e.g. via Sysinternals Autologon or netplwiz)." -ForegroundColor Yellow
+}

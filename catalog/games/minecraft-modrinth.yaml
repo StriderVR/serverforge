@@ -75,6 +75,9 @@ lifecycle:
   saveMethod: rcon
   saveCommand: "save-all"
   stopCommand: "stop"
+maintenance:
+  broadcastCommand: "say {message}"
+  playerCount: query
 configFields:
   - key: MR_PROJECT_ID
     label: "Modrinth Modpack Slug or ID"

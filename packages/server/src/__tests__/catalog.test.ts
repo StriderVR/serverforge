@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
-import { groupCatalogTemplates } from '@serverforge/shared';
+import { GameTemplateSchema, groupCatalogTemplates } from '@serverforge/shared';
 import {
   buildTemplateVariables,
   CatalogService,
@@ -149,17 +149,55 @@ runtimes:
   preferred: docker
   docker:
     image: lloesche/valheim-server:latest
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 `;
     const imported = catalog.importCustomTemplate(valheimYaml);
     expect(imported.id).toBe('valheim');
     expect(imported.isCustom).toBe(true);
     expect(catalog.getTemplate('valheim')).not.toBeNull();
 
+    // Custom templates without maintenance block must fail validation
+    const missingMaintYaml = valheimYaml.replace(/maintenance:[\s\S]*$/, '');
+    expect(catalog.validateYaml(missingMaintYaml).valid).toBe(false);
+
     // Built-in templates cannot be deleted
     expect(catalog.deleteCustomTemplate('minecraft')).toBe(false);
     // Custom templates can be deleted
     expect(catalog.deleteCustomTemplate('valheim')).toBe(true);
     expect(catalog.getTemplate('valheim')).toBeNull();
+  });
+
+  it('enforces mandatory maintenance block on every raw catalog/games/*.yaml manifest (Issue #175)', () => {
+    const builtInDir = path.join(WORKSPACE_ROOT, 'catalog', 'games');
+    const yamlFiles = fs
+      .readdirSync(builtInDir)
+      .filter((f) => f.endsWith('.yaml') || f.endsWith('.yml'))
+      .sort();
+    expect(yamlFiles.length).toBeGreaterThanOrEqual(7);
+
+    for (const file of yamlFiles) {
+      const raw = fs.readFileSync(path.join(builtInDir, file), 'utf8');
+      const parsed = YAML.parse(raw) as Record<string, unknown>;
+      expect(parsed.maintenance, `${file} must declare a maintenance block`).toBeDefined();
+
+      const validated = GameTemplateSchema.parse(parsed);
+      if (validated.maintenance.broadcastCommand !== 'unsupported') {
+        expect(
+          validated.maintenance.broadcastCommand.includes('{message}'),
+          `${file} maintenance.broadcastCommand must include {message}`
+        ).toBe(true);
+      }
+
+      // Stripping maintenance must fail schema validation
+      const withoutMaintenance = { ...parsed };
+      delete withoutMaintenance.maintenance;
+      expect(
+        GameTemplateSchema.safeParse(withoutMaintenance).success,
+        `${file} without maintenance should fail validation`
+      ).toBe(false);
+    }
   });
 
   it('populates valid connectSteps for all 7 built-in game templates', () => {
@@ -255,6 +293,9 @@ runtimes:
   preferred: docker
   docker:
     image: lloesche/valheim-server:latest
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 `;
     const importedValheim = catalog.importCustomTemplate(valheimNoSteps);
     expect(importedValheim.connectSteps).toBeUndefined();
@@ -284,6 +325,9 @@ runtimes:
   preferred: docker
   docker:
     image: ryshe/terraria:latest
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 `;
     const importedTerraria = catalog.importCustomTemplate(terrariaWithSteps);
     expect(importedTerraria.connectSteps).toEqual([

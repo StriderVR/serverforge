@@ -32,6 +32,17 @@ body:
       required: true
 
   - type: textarea
+    id: maintenance_reset
+    attributes:
+      label: Maintenance Reset Rules (Required)
+      description: Every game template must declare its in-game broadcast command (with `{message}` placeholder, or `unsupported`) and whether player count queries are supported (`query` or `unsupported`).
+      placeholder: |
+        - Broadcast command: say {message} (or: unsupported)
+        - Player count: query (or: unsupported)
+    validations:
+      required: true
+
+  - type: textarea
     id: config_fields
     attributes:
       label: Key Config Options Needed

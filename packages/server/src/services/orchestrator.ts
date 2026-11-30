@@ -262,6 +262,10 @@ export class ServerOrchestrator extends EventEmitter {
     return inst ? this.enrichInstance(inst) : null;
   }
 
+  getTemplate(gameId: string): GameTemplate | null {
+    return this.catalog.getTemplate(gameId);
+  }
+
   getJoinAddressInfo(instance: ServerInstance): {
     joinAddress: string;
     localJoinAddress: string | null;

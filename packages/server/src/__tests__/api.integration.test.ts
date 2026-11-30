@@ -113,6 +113,9 @@ runtimes:
   preferred: docker
   docker:
     image: lloesche/valheim-server:latest
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 `,
       },
     });

@@ -75,6 +75,10 @@ lifecycle:
   saveMethod: palworld-rest
   saveCommand: "Save"
   stopCommand: "Shutdown 10 ServerForge_Auto_Shutdown"
+maintenance:
+  broadcastCommand: "Broadcast {message}"
+  escapeSpacesWith: "_"
+  playerCount: query
 configFields:
   - key: SERVER_NAME
     label: "Server Name"

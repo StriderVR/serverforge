@@ -2292,6 +2292,31 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
   });
 
+  app.get('/api/maintenance/autostart', { preHandler: requireAuth }, async () => {
+    return maintenance.getWindowsAutostartStatus();
+  });
+
+  app.post('/api/maintenance/autostart', { preHandler: requireAuth }, async (req, reply) => {
+    const body = req.body as
+      | { enabled?: boolean; method?: 'logon_task' | 'startup_shortcut' }
+      | undefined;
+    if (typeof body?.enabled !== 'boolean') {
+      return reply.status(400).send({ error: 'enabled (boolean) is required.' });
+    }
+    const method = body.method === 'startup_shortcut' ? 'startup_shortcut' : 'logon_task';
+    try {
+      return await maintenance.setWindowsAutostart(
+        body.enabled,
+        method,
+        req.authUser?.username || 'admin'
+      );
+    } catch (err) {
+      return reply
+        .status(400)
+        .send({ error: err instanceof Error ? err.message : 'Could not update Windows startup setting' });
+    }
+  });
+
   // --- CurseForge Modpack Search & Files Proxy Routes ---
 
   app.get('/api/curseforge/status', { preHandler: requireAuth }, async () => ({

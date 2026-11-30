@@ -86,15 +86,21 @@ if ($OpenFirewallPort) {
     Write-Host "[OK] Firewall rule created for TCP 3000." -ForegroundColor Green
 }
 
-# 7. Optional Startup Task (runs at boot without Remote Desktop login)
+# 7. Optional Startup Task (runs at user logon with Administrator privileges; pairs with Windows Auto-Logon)
 if ($RegisterStartupTask) {
     $NodeExe = (Get-Command node).Source
     $EntryPoint = Join-Path $RepoRoot "packages\server\dist\index.js"
+    $CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
     $Action = New-ScheduledTaskAction -Execute $NodeExe -Argument "`"$EntryPoint`"" -WorkingDirectory $RepoRoot
-    $Trigger = New-ScheduledTaskTrigger -AtStartup
+    $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $CurrentUser
+    $Principal = New-ScheduledTaskPrincipal -UserId $CurrentUser -LogonType Interactive -RunLevel Highest
     $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-    Register-ScheduledTask -TaskName "ServerForge" -Action $Action -Trigger $Trigger -Settings $Settings -RunLevel Highest -Force | Out-Null
-    Write-Host "[OK] Registered 'ServerForge' Windows Startup Scheduled Task." -ForegroundColor Green
+    Register-ScheduledTask -TaskName "ServerForge" -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force | Out-Null
+    Write-Host "[OK] Registered 'ServerForge' Windows Logon Scheduled Task for $CurrentUser." -ForegroundColor Green
+    $Winlogon = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
+    if (-not ($Winlogon -and ([string]$Winlogon.AutoAdminLogon -eq '1'))) {
+        Write-Host "[NOTE] Windows Auto-Logon is OFF. Enable Auto-Logon (e.g. via Sysinternals Autologon or netplwiz) so ServerForge starts after unattended reboots." -ForegroundColor Yellow
+    }
 }
 
 Write-Host ""

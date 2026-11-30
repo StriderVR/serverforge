@@ -48,6 +48,18 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
   ],
 };
 
+export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
+  Record<string, { broadcastCommand: string; playerCount: 'query' | 'unsupported'; escapeSpacesWith?: string }>
+> = {
+  'ark-survival-ascended': { broadcastCommand: 'ServerChat {message}', playerCount: 'query' },
+  factorio: { broadcastCommand: '{message}', playerCount: 'query' },
+  minecraft: { broadcastCommand: 'say {message}', playerCount: 'query' },
+  'minecraft-curseforge': { broadcastCommand: 'say {message}', playerCount: 'query' },
+  'minecraft-modrinth': { broadcastCommand: 'say {message}', playerCount: 'query' },
+  palworld: { broadcastCommand: 'Broadcast {message}', escapeSpacesWith: '_', playerCount: 'query' },
+  satisfactory: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
+};
+
 export class CatalogService {
   private templates = new Map<string, CatalogTemplateEntry>();
 
@@ -76,8 +88,16 @@ export class CatalogService {
       const filePath = path.join(dir, file);
       try {
         const rawYaml = fs.readFileSync(filePath, 'utf8');
-        const parsed = YAML.parse(rawYaml);
-        const template = GameTemplateSchema.parse({ ...parsed, isCustom });
+        const parsed = YAML.parse(rawYaml) as Record<string, unknown> | null;
+        const withLegacyMaintenance =
+          parsed &&
+          !isCustom &&
+          !parsed.maintenance &&
+          typeof parsed.id === 'string' &&
+          DEFAULT_BUILTIN_MAINTENANCE[parsed.id]
+            ? { ...parsed, maintenance: DEFAULT_BUILTIN_MAINTENANCE[parsed.id] }
+            : parsed;
+        const template = GameTemplateSchema.parse({ ...withLegacyMaintenance, isCustom });
         if (!isCustom && template.id === 'minecraft') {
           if (!template.group) {
             template.group = 'minecraft';

@@ -79,6 +79,9 @@ lifecycle:
   saveMethod: rcon
   saveCommand: "save-all"
   stopCommand: "stop"
+maintenance:
+  broadcastCommand: "say {message}"
+  playerCount: query
 configFields:
   - key: CF_SLUG
     label: "CurseForge Modpack Slug"

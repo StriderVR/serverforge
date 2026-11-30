@@ -53,6 +53,9 @@ lifecycle:
   bootGraceSeconds: 240
   gracefulStopTimeoutSeconds: 60
   saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 configFields:
   - key: MAX_PLAYERS
     label: "Max Players"

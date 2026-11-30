@@ -30,6 +30,7 @@ This checklist defines the manual verification gate required before promoting an
 | **In-Built Bug Reporter** | Click **Report a Bug**, select a server, preview redacted bundle, open pre-filled GitHub issue (and test direct submit if PAT configured). | Secrets redacted (`[REDACTED]`), pre-filled issue opens cleanly (or direct submit returns issue URL). | [ ] |
 | **Discord Bot** | Connect bot, sync slash commands, run `/server list`, `/server start`, `/server status`, `/server stop`, verify Live Status Panel & alerts. | Commands respond, temporary lease starts & stops cleanly, security/crash alerts post to channel. | [ ] |
 | **Backups & File Manager** | Create manual backup, edit config file, upload mod `.jar`, restore backup while server is running. | Pre-restore safety snapshot created, server stops, world restores, server boots cleanly. | [ ] |
+| **Start on Windows Boot & Maintenance Reset (#174, #175)** | Toggle **Start ServerForge when Windows starts** ON in Settings → Updates & Maintenance; configure daily reset warnings & custom message; run unattended `shutdown /r`. | Logon task (or Startup shortcut) registers cleanly, replaces legacy At-startup task, ServerForge boots automatically after auto-logon and resumes servers; in-game, Discord & dashboard warnings fire on schedule. | [ ] |
 
 ---
 
@@ -48,15 +49,15 @@ This checklist defines the manual verification gate required before promoting an
 
 Verify every template touched by a release (and spot-check core games before every major/minor release):
 
-| Game Template | Required Public Ports | Internal-Only Ports (Loopback / Never Forwarded) | Install / Update | Boot & Config / Custom Port | LAN Join | External WAN Join | Save Persist & Stop |
-| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Satisfactory 1.1+** | `7777` TCP+UDP, `8888` TCP (`ReliablePort`) | — | [ ] | [ ] | [ ] | [ ] | [ ] |
-| **Minecraft Vanilla** | `25565` TCP | `25575` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] |
-| **Minecraft CurseForge** | `25565` TCP | `25575` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] |
-| **Minecraft Modrinth** | `25565` TCP | `25575` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] |
-| **Palworld** | `8211` UDP, `27015` UDP (query) | `25575` TCP (RCON), `8212` TCP (REST) | [ ] | [ ] | [ ] | [ ] | [ ] |
-| **Factorio** | `34197` UDP | `27015` TCP (RCON `127.0.0.1`) | [ ] | [ ] | [ ] | [ ] | [ ] |
-| **ARK: Survival Ascended** | `7777` UDP, `7778` UDP | `27020` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] |
+| Game Template | Required Public Ports | Internal-Only Ports (Loopback / Never Forwarded) | Install / Update | Boot & Config / Custom Port | LAN Join | External WAN Join | Save Persist & Stop | Maintenance Reset (Warn → Save & Stop) |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Satisfactory 1.1+** | `7777` TCP+UDP, `8888` TCP (`ReliablePort`) | — | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **Minecraft Vanilla** | `25565` TCP | `25575` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **Minecraft CurseForge** | `25565` TCP | `25575` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **Minecraft Modrinth** | `25565` TCP | `25575` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **Palworld** | `8211` UDP, `27015` UDP (query) | `25575` TCP (RCON), `8212` TCP (REST) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **Factorio** | `34197` UDP | `27015` TCP (RCON `127.0.0.1`) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **ARK: Survival Ascended** | `7777` UDP, `7778` UDP | `27020` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
 
 ---
 

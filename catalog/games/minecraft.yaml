@@ -76,6 +76,9 @@ lifecycle:
   saveMethod: rcon
   saveCommand: "save-all"
   stopCommand: "stop"
+maintenance:
+  broadcastCommand: "say {message}"
+  playerCount: query
 configFields:
   - key: SERVER_TYPE
     label: "Server Flavor"
