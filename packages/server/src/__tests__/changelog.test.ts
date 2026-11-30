@@ -23,10 +23,12 @@ describe("What's New Splash Changelog & Seen-Version Persistence (v1.3.3)", () =
     const rootPkg = JSON.parse(fs.readFileSync(path.join(WORKSPACE_ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
+    const expectedNotesVersion = rootPkg.version.split('-')[0];
     const current = getReleaseNotesForVersion(rootPkg.version);
     expect(current).not.toBeNull();
-    expect(current?.version).toBe(rootPkg.version);
+    expect(current?.version).toBe(expectedNotesVersion);
     expect(getReleaseNotesForVersion(`v${rootPkg.version}`)).toEqual(current);
+    expect(getReleaseNotesForVersion(`v${expectedNotesVersion}-rc.1`)).toEqual(current);
     expect(getReleaseNotesForVersion('99.99.99')).toBeNull();
 
     for (const entry of RELEASE_NOTES) {

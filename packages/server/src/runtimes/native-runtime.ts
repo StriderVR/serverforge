@@ -13,15 +13,24 @@ import {
   parseMinecraftLoaderKind,
 } from '../services/minecraft-loader-service.js';
 import type { ModrinthService } from '../services/modrinth-service.js';
+import { detectProcessElevation } from '../security/host-security.js';
 import {
   buildFactorioWin64DownloadUrl,
+  enableWindowsWslRuntime,
+  ensureServerForgeWslDistro,
   FACTORIO_LINUX_HEADLESS_URL,
   findFactorioExecutableInRoot,
-  findLocalFactorioInstall,
+  findLocalFactorioInstallAsync,
   hasExistingFactorioSave,
-  probeWslAvailable,
+  normalizeFactorioSourceInput,
+  probeWslStatus,
+  syncFactorioHeadlessModList,
   toWslPath,
+  validateFactorioSource,
   writeFactorioConfigFiles,
+  type RegQueryFn,
+  type WslExecFn,
+  type WslProbeStatus,
 } from './factorio-helper.js';
 import {
   buildJavaEnv,
@@ -39,16 +48,28 @@ import {
   ensureSteamCmd,
   writePalworldSettingsIni,
 } from './steamcmd-helper.js';
+import {
+  pickInternalUdpPort,
+  resolveWslUdpTargetHost,
+  WslUdpBridge,
+} from './wsl-udp-bridge.js';
 
 interface ManagedProcess {
   child: ChildProcess;
   startedAt: number;
+  udpBridge?: WslUdpBridge;
 }
 
 export interface NativeLaunchPlan {
   exe: string;
   args: string[];
   extraEnv?: NodeJS.ProcessEnv;
+  wslUdpBridge?: {
+    publicPort: number;
+    internalPort: number;
+    distro: string | null;
+    lanBroadcastPort?: number;
+  };
 }
 
 const WIN_SCRIPT_PRIORITY = [
@@ -1383,13 +1404,56 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       platform?: NodeJS.Platform;
       searchDirs?: string[];
       steamVdfPaths?: string[];
+      regQuery?: RegQueryFn;
+      skipRegistry?: boolean;
+      skipDefaultWindowsScan?: boolean;
       wslAvailableOverride?: boolean;
+      wslStatusOverride?: WslProbeStatus;
+      execWsl?: WslExecFn;
+      wslConfigPath?: string;
       skipCreateSaveExec?: boolean;
     } = {}
   ): Promise<NativeLaunchPlan> {
     const platform = options.platform ?? process.platform;
+    const edition = String(instance.config.FACTORIO_EDITION ?? 'alpha').trim() === 'expansion' ? 'expansion' : 'alpha';
     let runViaWsl = false;
+    let wslDistro: string | null = null;
     let factorioExePath: string | null = null;
+
+    let cachedWslStatus: WslProbeStatus | null = null;
+    const getWslStatus = async (): Promise<WslProbeStatus> => {
+      if (cachedWslStatus) return cachedWslStatus;
+      if (platform !== 'win32') {
+        cachedWslStatus = { state: 'unsupported', distro: null, detail: 'Not Windows.' };
+      } else if (options.wslStatusOverride) {
+        cachedWslStatus = options.wslStatusOverride;
+      } else if (options.wslAvailableOverride !== undefined) {
+        cachedWslStatus = options.wslAvailableOverride
+          ? { state: 'ready', distro: null, detail: 'WSL2 available.' }
+          : { state: 'needs_enable', distro: null, detail: 'WSL2 unavailable.' };
+      } else {
+        cachedWslStatus = await probeWslStatus({ platform, execWsl: options.execWsl });
+      }
+      return cachedWslStatus;
+    };
+
+    const resolveReadyWslDistro = async (): Promise<string | null> => {
+      const status = await getWslStatus();
+      if (status.state === 'ready') {
+        return status.distro;
+      }
+      if (status.state === 'engine_ready_no_distro') {
+        onStatus?.('installing');
+        return ensureServerForgeWslDistro(this.toolsDir, onLog, {
+          execWsl: options.execWsl,
+          downloadFile: (url, dest, label) => this.streamDownloadToFile(url, dest, onLog, label),
+          fetchImpl: this.fetchImpl,
+          wslConfigPath: options.wslConfigPath,
+          platform,
+        });
+      }
+      return null;
+    };
 
     // 1. Check if already installed directly inside this instance's serverDir
     const existingInDir = findFactorioExecutableInRoot(serverDir, platform);
@@ -1398,40 +1462,41 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     } else if (platform === 'win32') {
       // Also check if a Linux headless build was already extracted for WSL2 in this instance
       const existingLinuxInDir = findFactorioExecutableInRoot(serverDir, 'linux');
-      if (existingLinuxInDir && (options.wslAvailableOverride ?? (await probeWslAvailable()))) {
-        factorioExePath = existingLinuxInDir;
-        runViaWsl = true;
+      if (existingLinuxInDir) {
+        const wslStatus = await getWslStatus();
+        if (wslStatus.state === 'ready' || wslStatus.state === 'engine_ready_no_distro') {
+          wslDistro = await resolveReadyWslDistro();
+          factorioExePath = existingLinuxInDir;
+          runViaWsl = true;
+        }
       }
     }
 
-    // 2. Optional user-provided FACTORIO_SOURCE (local directory, archive path, or URL)
-    const sourceOverride = String(instance.config.FACTORIO_SOURCE ?? '').trim();
+    // 2. Optional user-provided FACTORIO_SOURCE (local directory, direct executable, archive path, or URL)
+    const sourceOverride = normalizeFactorioSourceInput(String(instance.config.FACTORIO_SOURCE ?? ''));
     if (!factorioExePath && sourceOverride) {
-      if (fs.existsSync(sourceOverride) && fs.statSync(sourceOverride).isDirectory()) {
-        const exeInOverride = findFactorioExecutableInRoot(sourceOverride, platform);
-        if (!exeInOverride) {
-          throw new Error(
-            `FACTORIO_SOURCE folder "${sourceOverride}" does not contain a Factorio executable (expected bin/x64/${platform === 'win32' ? 'factorio.exe' : 'factorio'}).`
-          );
-        }
-        onLog(`[Factorio] Using Factorio installation from ${sourceOverride}.`);
-        factorioExePath = exeInOverride;
+      const validation = validateFactorioSource(sourceOverride, platform);
+      if (!validation.valid) {
+        throw new Error(`Invalid FACTORIO_SOURCE "${sourceOverride}": ${validation.message}`);
+      }
+      if ((validation.kind === 'directory' || validation.kind === 'executable') && validation.resolvedPath) {
+        onLog(`[Factorio] Using Factorio installation from ${validation.resolvedPath}.`);
+        factorioExePath = validation.resolvedPath;
       } else {
         onStatus?.('installing');
-        const ext = sourceOverride.toLowerCase().endsWith('.tar.xz')
+        const lowerSource = sourceOverride.toLowerCase();
+        const ext = lowerSource.endsWith('.tar.xz')
           ? '.tar.xz'
-          : sourceOverride.toLowerCase().endsWith('.tar.gz')
+          : lowerSource.endsWith('.tar.gz') || lowerSource.endsWith('.tgz')
             ? '.tar.gz'
             : '.zip';
         const archivePath = path.join(serverDir, `factorio-source${ext}`);
-        if (/^https?:\/\//i.test(sourceOverride)) {
+        if (validation.kind === 'url') {
           onLog('[Factorio] Downloading Factorio archive from FACTORIO_SOURCE URL...');
           await this.streamDownloadToFile(sourceOverride, archivePath, onLog, 'Factorio Server');
-        } else if (fs.existsSync(sourceOverride)) {
+        } else {
           onLog(`[Factorio] Copying local Factorio archive from ${sourceOverride}...`);
           fs.copyFileSync(sourceOverride, archivePath);
-        } else {
-          throw new Error(`FACTORIO_SOURCE path not found: ${sourceOverride}`);
         }
         onLog('[Factorio] Extracting Factorio archive...');
         await this.extractArchive(archivePath, serverDir);
@@ -1441,11 +1506,14 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
-    // 3. Auto-detect local Steam / standalone installation (Windows) or download free headless (Linux)
+    // 3. Auto-detect local Steam / GOG / Registry / standalone installation (Windows) or download free headless (Linux)
     if (!factorioExePath) {
-      const localDetected = findLocalFactorioInstall(serverDir, platform, {
+      const localDetected = await findLocalFactorioInstallAsync(serverDir, platform, {
         searchDirs: options.searchDirs,
         steamVdfPaths: options.steamVdfPaths,
+        regQuery: options.regQuery,
+        skipRegistry: options.skipRegistry,
+        skipDefaultWindowsScan: options.skipDefaultWindowsScan,
       });
       if (localDetected) {
         onLog(
@@ -1474,44 +1542,80 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       if (cfUser && cfToken) {
         onStatus?.('installing');
         const archivePath = path.join(serverDir, 'factorio-win64.zip');
-        onLog('[Factorio] Downloading official Factorio Windows 64-bit ZIP using Factorio.com credentials...');
+        const editionLabel = edition === 'expansion' ? 'Space Age' : 'Base Game';
+        onLog(
+          `[Factorio] Downloading official Factorio Windows 64-bit ZIP (${editionLabel}) using Factorio.com credentials...`
+        );
         await this.streamDownloadToFile(
-          buildFactorioWin64DownloadUrl(cfUser, cfToken),
+          buildFactorioWin64DownloadUrl(cfUser, cfToken, edition),
           archivePath,
           onLog,
-          'Factorio Windows ZIP'
+          `Factorio Windows ZIP (${editionLabel})`
         );
         onLog('[Factorio] Extracting Factorio Windows ZIP...');
         await this.extractArchive(archivePath, serverDir);
         fs.rmSync(archivePath, { force: true });
         flattenSingleRootSubdir(serverDir, 1);
         factorioExePath = findFactorioExecutableInRoot(serverDir, 'win32');
-      } else if (options.wslAvailableOverride ?? (await probeWslAvailable())) {
-        onStatus?.('installing');
-        const archivePath = path.join(serverDir, 'factorio-headless.tar.xz');
-        onLog(
-          '[Factorio] No local Windows Factorio install found — WSL2 detected! Auto-downloading official free Factorio Linux Headless server...'
-        );
-        await this.streamDownloadToFile(FACTORIO_LINUX_HEADLESS_URL, archivePath, onLog, 'Factorio Headless (WSL2)');
-        onLog('[Factorio] Extracting Factorio Headless archive...');
-        try {
-          await this.extractArchive(archivePath, serverDir);
-        } catch {
-          await new Promise<void>((resolve, reject) => {
-            const proc = spawn('wsl.exe', ['-e', 'tar', '-xJf', toWslPath(archivePath), '-C', toWslPath(serverDir)], {
-              windowsHide: true,
-            });
-            proc.on('error', reject);
-            proc.on('close', (code) =>
-              code === 0 ? resolve() : reject(new Error(`WSL tar extraction exited with code ${code}`))
-            );
+      } else {
+        let wslStatus = await getWslStatus();
+
+        // If running elevated as Administrator on Windows, autonomously enable WSL2 silently (no UAC popup)
+        if (
+          wslStatus.state === 'needs_enable' &&
+          options.wslAvailableOverride === undefined &&
+          !options.wslStatusOverride &&
+          detectProcessElevation({ platform })
+        ) {
+          onStatus?.('installing');
+          onLog('[Factorio] Enabling Windows Linux runtime (WSL2) silently...');
+          const installRes = await enableWindowsWslRuntime({
+            platform,
+            isAdmin: true,
+            tmpDir: path.join(this.toolsDir, 'tmp'),
+            execWsl: options.execWsl,
+            wslConfigPath: options.wslConfigPath,
           });
+          if (installRes.needsReboot) {
+            throw new Error(installRes.message);
+          }
+          if (installRes.ok) {
+            cachedWslStatus = null;
+            wslStatus = await getWslStatus();
+          }
         }
-        fs.rmSync(archivePath, { force: true });
-        flattenSingleRootSubdir(serverDir, 1);
-        factorioExePath = findFactorioExecutableInRoot(serverDir, 'linux');
-        if (factorioExePath) {
-          runViaWsl = true;
+
+        if (wslStatus.state === 'ready' || wslStatus.state === 'engine_ready_no_distro') {
+          onStatus?.('installing');
+          wslDistro = await resolveReadyWslDistro();
+          const wslTarPrefix = wslDistro ? ['-d', wslDistro, '-e'] : ['-e'];
+          const archivePath = path.join(serverDir, 'factorio-headless.tar.xz');
+          onLog(
+            '[Factorio] Auto-downloading free official Factorio dedicated server from factorio.com (via WSL2)...'
+          );
+          await this.streamDownloadToFile(FACTORIO_LINUX_HEADLESS_URL, archivePath, onLog, 'Factorio Server (WSL2)');
+          onLog('[Factorio] Extracting Factorio server archive...');
+          try {
+            await this.extractArchive(archivePath, serverDir);
+          } catch {
+            await new Promise<void>((resolve, reject) => {
+              const proc = spawn(
+                'wsl.exe',
+                [...wslTarPrefix, 'tar', '-xJf', toWslPath(archivePath), '-C', toWslPath(serverDir)],
+                { windowsHide: true }
+              );
+              proc.on('error', reject);
+              proc.on('close', (code) =>
+                code === 0 ? resolve() : reject(new Error(`WSL tar extraction exited with code ${code}`))
+              );
+            });
+          }
+          fs.rmSync(archivePath, { force: true });
+          flattenSingleRootSubdir(serverDir, 1);
+          factorioExePath = findFactorioExecutableInRoot(serverDir, 'linux');
+          if (factorioExePath) {
+            runViaWsl = true;
+          }
         }
       }
     }
@@ -1519,7 +1623,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (!factorioExePath) {
       throw new Error(
         platform === 'win32'
-          ? 'Factorio server binary was not found. Wube only distributes the free no-login headless server for Linux, so on Windows you have 3 easy options: (1) Install Factorio via Steam on this PC (ServerForge auto-detects it automatically), (2) Open Server Configuration and enter your Factorio.com Username + Auth Token (from factorio.com/profile) or a local Factorio ZIP/folder path in FACTORIO_SOURCE, or (3) Enable WSL2 (`wsl --install`) or switch Runtime to Docker to auto-download the free official Linux headless server.'
+          ? "Factorio server binary was not found. Factorio's developers only publish the free no-login dedicated server for Linux, so on Windows you can: (1) Click 'Enable & Auto-Download Factorio' on the server page to enable Windows' built-in Linux runtime (WSL2) once, (2) Install Factorio via Steam or GOG on this PC (auto-detected automatically), or (3) Enter a local Factorio folder/ZIP path in FACTORIO_SOURCE or your Factorio.com Username + Auth Token."
           : `Factorio server binary was not found in ${serverDir} after installation.`
       );
     }
@@ -1532,6 +1636,11 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
+    // Sync Base Game vs Space Age mod list when running the official Linux headless archive
+    if (runViaWsl || platform === 'linux') {
+      syncFactorioHeadlessModList(serverDir, edition);
+    }
+
     // Write isolated config.ini & server-settings.json inside serverDir
     const { configIniPath, serverSettingsPath, saveFilePath } = writeFactorioConfigFiles(serverDir, instance, {
       useWslPaths: runViaWsl,
@@ -1540,6 +1649,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const configArg = runViaWsl ? toWslPath(configIniPath) : configIniPath;
     const settingsArg = runViaWsl ? toWslPath(serverSettingsPath) : serverSettingsPath;
     const saveArg = runViaWsl ? toWslPath(saveFilePath) : saveFilePath;
+    const wslExecPrefix = wslDistro ? ['-d', wslDistro, '-e'] : ['-e'];
 
     // Create an initial save map if saves/ is empty so `--start-server-load-latest` succeeds on first boot
     if (!hasExistingFactorioSave(serverDir) && !options.skipCreateSaveExec) {
@@ -1547,7 +1657,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       onLog(`[Factorio] No world save found yet — creating initial map (${path.basename(saveFilePath)})...`);
       const createCmd = runViaWsl ? 'wsl.exe' : factorioExePath;
       const createArgs = runViaWsl
-        ? ['-e', toWslPath(factorioExePath), '--config', configArg, '--create', saveArg]
+        ? [...wslExecPrefix, toWslPath(factorioExePath), '--config', configArg, '--create', saveArg]
         : ['--config', configArg, '--create', saveArg];
 
       await new Promise<void>((resolve, reject) => {
@@ -1576,6 +1686,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const portGame = instance.ports.game ?? 34197;
     const portRcon = instance.ports.rcon ?? 27015;
     const rconPass = String(instance.config.RCON_PASSWORD ?? '').trim();
+    const internalGamePort = runViaWsl ? await pickInternalUdpPort(portGame) : portGame;
 
     const serverArgs = [
       '--config',
@@ -1584,7 +1695,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       '--server-settings',
       settingsArg,
       '--port',
-      String(portGame),
+      String(internalGamePort),
       '--rcon-bind',
       `127.0.0.1:${portRcon}`,
     ];
@@ -1596,7 +1707,13 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (runViaWsl) {
       return {
         exe: 'wsl.exe',
-        args: ['-e', toWslPath(factorioExePath), ...serverArgs],
+        args: [...wslExecPrefix, toWslPath(factorioExePath), ...serverArgs],
+        wslUdpBridge: {
+          publicPort: portGame,
+          internalPort: internalGamePort,
+          distro: wslDistro,
+          lanBroadcastPort: 34196,
+        },
       };
     }
     return {
@@ -1710,6 +1827,21 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const cwd = nativeSpec.workingSubdir ? path.join(serverDir, nativeSpec.workingSubdir) : serverDir;
     fs.mkdirSync(cwd, { recursive: true });
 
+    let udpBridge: WslUdpBridge | undefined;
+    if (customLaunch?.wslUdpBridge) {
+      const bridgeSpec = customLaunch.wslUdpBridge;
+      const { targetHost, mode } = await resolveWslUdpTargetHost(bridgeSpec.distro);
+      udpBridge = new WslUdpBridge({
+        publicPort: bridgeSpec.publicPort,
+        internalPort: bridgeSpec.internalPort,
+        targetHost,
+        mode,
+        lanBroadcastPort: bridgeSpec.lanBroadcastPort,
+        onLog,
+      });
+      await udpBridge.start();
+    }
+
     onLog(`[Native] Spawning: ${exePath} ${args.join(' ')}`);
     const child = spawn(exePath, args, {
       cwd,
@@ -1717,6 +1849,15 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+
+    let lanRelayStarted = false;
+    const handleLine = (line: string) => {
+      onLog(line);
+      if (udpBridge && !lanRelayStarted && /Opening socket for broadcast/i.test(line)) {
+        lanRelayStarted = true;
+        void udpBridge.startLanBroadcastRelay();
+      }
+    };
 
     const pipeLines = (stream: NodeJS.ReadableStream | null) => {
       if (!stream) return;
@@ -1726,12 +1867,12 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         const lines = combined.split(/\r?\n/);
         leftover = lines.pop() ?? '';
         for (const line of lines) {
-          if (line.trim()) onLog(line);
+          if (line.trim()) handleLine(line);
         }
       });
       stream.on('end', () => {
         if (leftover.trim()) {
-          onLog(leftover.trim());
+          handleLine(leftover.trim());
           leftover = '';
         }
       });
@@ -1741,31 +1882,37 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     pipeLines(child.stderr);
 
     // Wait for either successful OS process spawn or immediate spawn error (e.g., ENOENT)
-    await new Promise<void>((resolve, reject) => {
-      const onSpawn = () => {
-        child.off('error', onSpawnError);
-        resolve();
-      };
-      const onSpawnError = (err: Error) => {
-        child.off('spawn', onSpawn);
-        onLog(`[Native] Process error: ${err.message}`);
-        reject(new Error(`Failed to spawn native server binary (${exePath}): ${err.message}`));
-      };
-      child.once('spawn', onSpawn);
-      child.once('error', onSpawnError);
-    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onSpawn = () => {
+          child.off('error', onSpawnError);
+          resolve();
+        };
+        const onSpawnError = (err: Error) => {
+          child.off('spawn', onSpawn);
+          onLog(`[Native] Process error: ${err.message}`);
+          reject(new Error(`Failed to spawn native server binary (${exePath}): ${err.message}`));
+        };
+        child.once('spawn', onSpawn);
+        child.once('error', onSpawnError);
+      });
 
-    if (!child.pid) {
-      throw new Error(`Failed to spawn native server binary: ${exePath}`);
+      if (!child.pid) {
+        throw new Error(`Failed to spawn native server binary: ${exePath}`);
+      }
+    } catch (err) {
+      udpBridge?.close();
+      throw err;
     }
 
-    this.processes.set(instance.id, { child, startedAt: Date.now() });
+    this.processes.set(instance.id, { child, startedAt: Date.now(), udpBridge });
 
     child.on('error', (err) => {
       onLog(`[Native] Process error: ${err.message}`);
     });
 
     child.on('exit', (code) => {
+      udpBridge?.close();
       this.processes.delete(instance.id);
       onLog(`[Native] Process exited with code ${code ?? 'unknown'}.`);
       onExit(code);
@@ -1810,6 +1957,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
+    managed.udpBridge?.close();
     this.processes.delete(instance.id);
   }
 
@@ -1851,13 +1999,16 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
 
   async remove(instance: ServerInstance): Promise<void> {
     const managed = this.processes.get(instance.id);
-    if (managed && managed.child.exitCode === null) {
-      if (process.platform === 'win32' && managed.child.pid) {
-        await new Promise<void>((resolve) => {
-          execFile('taskkill', ['/PID', String(managed.child.pid), '/T', '/F'], () => resolve());
-        });
-      } else {
-        managed.child.kill('SIGKILL');
+    if (managed) {
+      managed.udpBridge?.close();
+      if (managed.child.exitCode === null) {
+        if (process.platform === 'win32' && managed.child.pid) {
+          await new Promise<void>((resolve) => {
+            execFile('taskkill', ['/PID', String(managed.child.pid), '/T', '/F'], () => resolve());
+          });
+        } else {
+          managed.child.kill('SIGKILL');
+        }
       }
       this.processes.delete(instance.id);
     }

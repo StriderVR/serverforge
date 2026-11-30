@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Layers, Play, Rocket } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Layers, Play, Rocket } from 'lucide-react';
 import {
   groupCatalogTemplates,
+  type FactorioEdition,
+  type FactorioReadinessResult,
   type GameTemplate,
   type HostMetrics,
   type RuntimeKind,
@@ -18,6 +20,17 @@ interface DeployPageProps {
 }
 
 const DOCKER_ONLY_FIELDS = new Set(['CF_FORCE_SYNCHRONIZE']);
+const FACTORIO_HIDDEN_FROM_MAIN_GRID = new Set([
+  'FACTORIO_EDITION',
+  'FACTORIO_SOURCE',
+  'FACTORIO_USERNAME',
+  'FACTORIO_TOKEN',
+]);
+const FACTORIO_ADVANCED_FIELDS = new Set([
+  'FACTORIO_SOURCE',
+  'FACTORIO_USERNAME',
+  'FACTORIO_TOKEN',
+]);
 
 function buildTemplateDefaults(tpl: GameTemplate): Record<string, string | number | boolean> {
   const defaults: Record<string, string | number | boolean> = {};
@@ -50,11 +63,47 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [ports, setPorts] = useState<Record<string, number>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [factorioReadiness, setFactorioReadiness] = useState<FactorioReadinessResult | null>(null);
 
   const lastTileKeyRef = useRef<string | null>(null);
   const lastTemplateRef = useRef<GameTemplate | null>(null);
   const lastAutoNameRef = useRef<string>('');
   const lastRecommendedRamRef = useRef<number>(4);
+  const factorioProbeSeqRef = useRef<number>(0);
+
+  const isFactorioNative = selected?.id === 'factorio' && runtime === 'native';
+  const factorioEdition: FactorioEdition =
+    String(config.FACTORIO_EDITION ?? 'alpha') === 'expansion' ? 'expansion' : 'alpha';
+
+  const runFactorioProbe = useCallback(async () => {
+    const seq = ++factorioProbeSeqRef.current;
+    try {
+      const res = await api.checkFactorioReadiness({
+        sourceOverride: String(config.FACTORIO_SOURCE ?? ''),
+        username: String(config.FACTORIO_USERNAME ?? ''),
+        token: String(config.FACTORIO_TOKEN ?? ''),
+        edition: factorioEdition,
+      });
+      if (seq === factorioProbeSeqRef.current) {
+        setFactorioReadiness(res);
+      }
+    } catch {
+      if (seq === factorioProbeSeqRef.current) {
+        setFactorioReadiness(null);
+      }
+    }
+  }, [config.FACTORIO_SOURCE, config.FACTORIO_USERNAME, config.FACTORIO_TOKEN, factorioEdition]);
+
+  useEffect(() => {
+    if (!isFactorioNative) {
+      setFactorioReadiness(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void runFactorioProbe();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [isFactorioNative, runFactorioProbe]);
 
   useEffect(() => {
     if (!selected || !activeTile) return;
@@ -150,9 +199,19 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
     setError(null);
     setSubmitting(true);
     try {
+      // If Factorio needs a one-time Windows WSL2 enablement (or reboot) and ServerForge is not elevated,
+      // open the server page cleanly in STOPPED state with the single-click setup card instead of flashing ERROR.
+      const factorioWaitingForOneTimeSetup = Boolean(
+        isFactorioNative &&
+          factorioReadiness &&
+          !factorioReadiness.ready &&
+          !factorioReadiness.canAutoEnableSilently
+      );
+      const effectiveStart = startImmediately && !factorioWaitingForOneTimeSetup;
+
       // For Native deployments (which may download large CurseForge packs, SteamCMD apps, or portable Java),
       // navigate straight to the Live Console and start immediately so progress streams in real time.
-      const deferStartToConsole = startImmediately && runtime === 'native';
+      const deferStartToConsole = effectiveStart && runtime === 'native';
       const created = await api.createInstance({
         name: name.trim(),
         gameId: selected.id,
@@ -162,7 +221,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
         config,
         autoStart,
         discordEnabled,
-        startImmediately: deferStartToConsole ? false : startImmediately,
+        startImmediately: deferStartToConsole ? false : effectiveStart,
       });
       onDeployed(created.id, deferStartToConsole);
     } catch (err) {
@@ -178,6 +237,13 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
     }
     return true;
   });
+
+  const mainConfigFields = isFactorioNative
+    ? visibleConfigFields.filter((field) => !FACTORIO_HIDDEN_FROM_MAIN_GRID.has(field.key))
+    : visibleConfigFields;
+  const factorioAdvancedFields = isFactorioNative
+    ? visibleConfigFields.filter((field) => FACTORIO_ADVANCED_FIELDS.has(field.key))
+    : [];
 
   const showDockerOption = Boolean(selected?.runtimes.docker && (dockerAvailable || !selected?.runtimes.native));
 
@@ -346,6 +412,74 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               </div>
             )}
 
+            {isFactorioNative && (
+              <>
+                <div
+                  style={{
+                    marginBottom: 12,
+                    padding: 12,
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <strong style={{ fontSize: 13 }}>Game Edition</strong>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Free official Factorio dedicated server downloads automatically on first boot
+                    </span>
+                  </div>
+                  <div className="btn-row">
+                    {([
+                      ['alpha', 'Base Game (2.0)'],
+                      ['expansion', 'Space Age DLC'],
+                    ] as const).map(([edId, label]) => {
+                      const active = factorioEdition === edId;
+                      return (
+                        <button
+                          key={edId}
+                          type="button"
+                          className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                          onClick={() =>
+                            setConfig((prev) => ({
+                              ...prev,
+                              FACTORIO_EDITION: edId,
+                            }))
+                          }
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {factorioReadiness && (
+                  <div
+                    className={`alert ${factorioReadiness.ready ? 'alert-success' : 'alert-info'}`}
+                    style={{
+                      marginBottom: 16,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    {factorioReadiness.ready && <CheckCircle2 size={15} style={{ flexShrink: 0 }} />}
+                    <span style={{ wordBreak: 'break-word' }}>{factorioReadiness.summary}</span>
+                  </div>
+                )}
+              </>
+            )}
+
             <div className="form-grid">
               <div className="field">
                 <label htmlFor="deploy-name">Instance Display Name</label>
@@ -443,7 +577,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                 </div>
               ))}
 
-              {visibleConfigFields.map((field) => (
+              {mainConfigFields.map((field) => (
                 <div key={field.key} className="field">
                   <label htmlFor={`cfg-${field.key}`}>
                     {field.label} {field.autoGenerate ? '(auto-generated if blank)' : ''}
@@ -458,7 +592,11 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                     >
                       {field.options.map((opt) => (
                         <option key={opt} value={opt}>
-                          {opt}
+                          {field.key === 'FACTORIO_EDITION'
+                            ? opt === 'expansion'
+                              ? 'Space Age DLC (expansion)'
+                              : 'Base Game (alpha)'
+                            : opt}
                         </option>
                       ))}
                     </select>
@@ -497,6 +635,44 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                 </div>
               ))}
             </div>
+
+            {factorioAdvancedFields.length > 0 && (
+              <details
+                style={{
+                  marginTop: 16,
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <summary
+                  style={{
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                    color: 'var(--text-secondary)',
+                    userSelect: 'none',
+                  }}
+                >
+                  Advanced: Custom Local Factorio Folder / ZIP or Factorio.com Login (Optional)
+                </summary>
+                <div className="form-grid" style={{ marginTop: 12 }}>
+                  {factorioAdvancedFields.map((field) => (
+                    <div key={field.key} className="field">
+                      <label htmlFor={`cfg-${field.key}`}>{field.label}</label>
+                      <input
+                        id={`cfg-${field.key}`}
+                        type={field.type === 'secret' ? 'password' : 'text'}
+                        className="input"
+                        value={String(config[field.key] ?? '')}
+                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                      />
+                      {field.description && <span className="field-hint">{field.description}</span>}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
 
             <div className="btn-row" style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--border-subtle)' }}>
               <button

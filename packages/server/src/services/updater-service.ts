@@ -214,10 +214,11 @@ export class UpdaterService {
    */
   saveResumeState(
     reason: 'update' | 'reboot',
-    options: { includeRunning?: boolean; postRebootNotify?: boolean } = {}
+    options: { includeRunning?: boolean; postRebootNotify?: boolean; extraInstanceIds?: string[] } = {}
   ): ResumeStateSnapshot {
     const includeRunning = options.includeRunning ?? true;
     const servers: ResumeServerEntry[] = [];
+    const seenIds = new Set<string>();
 
     if (includeRunning) {
       const nowMs = Date.now();
@@ -226,6 +227,7 @@ export class UpdaterService {
         const remainingMinutes = lease
           ? Math.max(15, Math.ceil((new Date(lease.expiresAt).getTime() - nowMs) / 60_000))
           : undefined;
+        seenIds.add(inst.id);
         servers.push({
           instanceId: inst.id,
           name: inst.name,
@@ -238,6 +240,21 @@ export class UpdaterService {
           channelId: lease?.channelId,
         });
       }
+    }
+
+    for (const rawId of options.extraInstanceIds ?? []) {
+      const id = String(rawId ?? '').trim();
+      if (!id || seenIds.has(id)) continue;
+      const inst = this.orchestrator.getInstance(id);
+      if (!inst) continue;
+      seenIds.add(inst.id);
+      servers.push({
+        instanceId: inst.id,
+        name: inst.name,
+        temporary: false,
+        requestedBy: 'ResumeAfterRestart',
+        source: 'web',
+      });
     }
 
     const snapshot: ResumeStateSnapshot = {

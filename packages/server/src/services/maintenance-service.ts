@@ -423,6 +423,7 @@ export class MaintenanceService extends EventEmitter {
 
   async triggerRebootNow(options: {
     resumeRunningServers: boolean;
+    extraInstanceIds?: string[];
     actor: string;
     source: 'web' | 'discord' | 'system';
     reason: string;
@@ -449,6 +450,7 @@ export class MaintenanceService extends EventEmitter {
 
       const snapshot = this.updater.saveResumeState('reboot', {
         includeRunning: options.resumeRunningServers,
+        extraInstanceIds: options.extraInstanceIds,
         postRebootNotify: true,
       });
 

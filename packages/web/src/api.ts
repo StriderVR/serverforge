@@ -15,6 +15,9 @@ import type {
   CurseForgeModpackSummary,
   DiagnosticLevel,
   DiscoveredProcess,
+  FactorioReadinessInput,
+  FactorioReadinessResult,
+  FactorioRuntimeInstallResult,
   FirewallApplyResult,
   FirewallRemoveResult,
   FirewallStatus,
@@ -259,12 +262,12 @@ export const api = {
 
   // Maintenance & Daily Reboot
   getMaintenanceStatus: () => request<MaintenanceStatus>('/api/maintenance/status'),
-  triggerPcReboot: (resumeRunningServers = true, reason?: string) =>
+  triggerPcReboot: (resumeRunningServers = true, reason?: string, extraInstanceIds?: string[]) =>
     request<{ ok: boolean; rebooting: boolean; stoppedServers: number; rememberedServers: number }>(
       '/api/maintenance/reboot',
       {
         method: 'POST',
-        body: JSON.stringify({ resumeRunningServers, reason }),
+        body: JSON.stringify({ resumeRunningServers, reason, extraInstanceIds }),
       }
     ),
   inspectWindowsReboots: () => request<WindowsRebootInspection>('/api/maintenance/inspect-reboots'),
@@ -660,6 +663,18 @@ export const api = {
     request<SwitchMinecraftLoaderResult>(`/api/instances/${encodeURIComponent(id)}/minecraft/loader/switch`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  checkFactorioReadiness: (payload: FactorioReadinessInput = {}) =>
+    request<FactorioReadinessResult>('/api/games/factorio/readiness', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  installFactorioRuntime: () =>
+    request<FactorioRuntimeInstallResult>('/api/games/factorio/install-runtime', {
+      method: 'POST',
+      body: '{}',
     }),
 
   deleteInstance: (id: string) =>

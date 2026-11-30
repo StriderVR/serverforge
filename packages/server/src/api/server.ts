@@ -8,8 +8,10 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BackupPolicySchema,
   CreateInstanceInputSchema,
+  FactorioReadinessInputSchema,
   FirewallApplyInputSchema,
   ImportServerInputSchema,
+  SECRET_MASK_SENTINEL,
   StartInstanceInputSchema,
   SystemSettingsSchema,
   UpdateInstanceConfigInputSchema,
@@ -29,6 +31,12 @@ import { AppDatabase } from '../db/database.js';
 import { DiscordBotService } from '../discord/bot.js';
 import { EMBEDDED_WEB_ASSETS } from '../embedded-assets.js';
 import { QueryService } from '../query/query-service.js';
+import {
+  enableWindowsWslRuntime,
+  normalizeFactorioSourceInput,
+  probeFactorioReadiness,
+  type ProbeFactorioReadinessOptions,
+} from '../runtimes/factorio-helper.js';
 import { RuntimeManager } from '../runtimes/runtime-manager.js';
 import { BackupSchedulerService } from '../services/backup-scheduler.js';
 import { ConnectivityService } from '../services/connectivity-service.js';
@@ -104,6 +112,10 @@ export interface CreateAppOptions extends Partial<AppConfig> {
   dpapiUnprotectImpl?: (protectedBase64: string) => string;
   elevatedAdminOverride?: boolean;
   updaterInstallModeOverride?: 'exe' | 'source';
+  factorioProbeOptions?: Pick<
+    ProbeFactorioReadinessOptions,
+    'wslAvailableOverride' | 'wslStatusOverride' | 'execWsl' | 'findOptions'
+  >;
 }
 
 export interface ServerForgeApp {
@@ -151,6 +163,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     dpapiUnprotectImpl,
     elevatedAdminOverride,
     updaterInstallModeOverride,
+    factorioProbeOptions,
     ...configOverrides
   } = overrides;
   const config = loadConfig(configOverrides);
@@ -1246,6 +1259,116 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     return { ok: true };
   });
 
+  // Resets automatically when Windows restarts and ServerForge boots fresh
+  let wslRebootPending = false;
+
+  app.post('/api/games/factorio/readiness', { preHandler: requireAuth }, async (req, reply) => {
+    const parsed = FactorioReadinessInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: formatZodIssues('Invalid readiness check input', parsed.error.issues), issues: parsed.error.issues });
+    }
+
+    let serverDir = '';
+    let effectiveSource = parsed.data.sourceOverride ?? '';
+    let effectiveUsername = parsed.data.username ?? '';
+    let effectiveToken = parsed.data.token ?? '';
+    let effectiveEdition: 'alpha' | 'expansion' = parsed.data.edition ?? 'alpha';
+
+    if (parsed.data.instanceId) {
+      const inst = orchestrator.getInstance(parsed.data.instanceId);
+      if (!inst) {
+        return reply.status(404).send({ error: 'Instance not found' });
+      }
+      serverDir = inst.externalDir
+        ? path.resolve(inst.externalDir)
+        : path.join(orchestrator.getInstanceDir(inst.id), 'server');
+      if (parsed.data.sourceOverride === undefined) {
+        effectiveSource = String(inst.config.FACTORIO_SOURCE ?? '');
+      }
+      if (parsed.data.username === undefined) {
+        effectiveUsername = String(inst.config.FACTORIO_USERNAME ?? '');
+      }
+      if (parsed.data.token === undefined || parsed.data.token === SECRET_MASK_SENTINEL) {
+        effectiveToken = String(inst.config.FACTORIO_TOKEN ?? '');
+      }
+      if (parsed.data.edition === undefined) {
+        effectiveEdition = inst.config.FACTORIO_EDITION === 'expansion' ? 'expansion' : 'alpha';
+      }
+    }
+
+    const settings = db.getSettings(config.publicHost);
+    const normalizedSource = normalizeFactorioSourceInput(effectiveSource);
+    const lockdownBlockedSource =
+      Boolean(settings.lockHostFsBrowsing) &&
+      Boolean(normalizedSource) &&
+      !/^https?:\/\//i.test(normalizedSource) &&
+      !isPathInsideDir(config.dataDir, normalizedSource);
+
+    const runtimes = await runtimeManager.getAvailability();
+    const rawResult = await probeFactorioReadiness({
+      serverDir,
+      sourceOverride: lockdownBlockedSource ? '' : normalizedSource,
+      username: effectiveUsername,
+      token: effectiveToken,
+      edition: effectiveEdition,
+      platform: platformOverride,
+      dockerAvailable: runtimes.docker,
+      ...factorioProbeOptions,
+    });
+
+    if (rawResult.wslAvailable) {
+      wslRebootPending = false;
+    }
+
+    const result = {
+      ...rawResult,
+      canAutoEnableSilently: isElevatedAdmin,
+      ...(wslRebootPending && !rawResult.wslAvailable && rawResult.wslState === 'needs_enable'
+        ? {
+            wslState: 'needs_reboot' as const,
+            summary:
+              'Windows Linux runtime (WSL2) is enabled and waiting for a one-time PC restart — restart the server PC and Factorio will auto-download and boot.',
+          }
+        : {}),
+    };
+
+    if (lockdownBlockedSource) {
+      return {
+        ...result,
+        sourceValidation: {
+          valid: false,
+          message:
+            'Host filesystem lockdown is enabled. Disable Lock Host Filesystem Browsing in Settings -> Security & Audit to validate arbitrary local paths.',
+        },
+      };
+    }
+
+    return result;
+  });
+
+  app.post('/api/games/factorio/install-runtime', { preHandler: requireAuth }, async (req) => {
+    const result = await enableWindowsWslRuntime({
+      platform: platformOverride,
+      isAdmin: isElevatedAdmin,
+      tmpDir: path.join(config.dataDir, 'tmp'),
+      execWsl: factorioProbeOptions?.execWsl,
+    });
+    if (result.ok && result.needsReboot) {
+      wslRebootPending = true;
+    } else if (result.ok && !result.needsReboot) {
+      wslRebootPending = false;
+    }
+    db.addAuditLog({
+      actor: req.authUser?.username || 'admin',
+      source: 'web',
+      action: 'factorio:install_runtime',
+      details: `ok=${result.ok}, needsReboot=${result.needsReboot}, method=${result.method}, wslState=${result.wslState}`,
+    });
+    return result;
+  });
+
   // --- Server Instances ---
 
   const withJoinInfo = <T extends import('@serverforge/shared').ServerInstance>(inst: T) => ({
@@ -2257,10 +2380,16 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   });
 
   app.post('/api/maintenance/reboot', { preHandler: requireAuth }, async (req, reply) => {
-    const body = req.body as { resumeRunningServers?: boolean; reason?: string } | undefined;
+    const body = req.body as
+      | { resumeRunningServers?: boolean; reason?: string; extraInstanceIds?: unknown }
+      | undefined;
+    const extraInstanceIds = Array.isArray(body?.extraInstanceIds)
+      ? body.extraInstanceIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : undefined;
     try {
       const res = await maintenance.triggerRebootNow({
         resumeRunningServers: body?.resumeRunningServers ?? true,
+        extraInstanceIds,
         actor: req.authUser?.username || 'admin',
         source: 'web',
         reason: body?.reason?.trim() || 'Manual reboot from Web Dashboard',

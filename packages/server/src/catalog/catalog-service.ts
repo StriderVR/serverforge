@@ -168,6 +168,19 @@ export class CatalogService {
               autoGenerate: false,
             });
           }
+          if (!existingKeys.has('FACTORIO_EDITION')) {
+            template.configFields.push({
+              key: 'FACTORIO_EDITION',
+              label: 'Factorio.com Download Edition (Windows ZIP)',
+              description:
+                "Choose 'alpha' for Base Game or 'expansion' for Space Age DLC when auto-downloading the official Windows ZIP via Factorio.com credentials.",
+              type: 'select',
+              options: ['alpha', 'expansion'],
+              default: 'alpha',
+              required: false,
+              autoGenerate: false,
+            });
+          }
         }
         if (!isCustom && template.id === 'satisfactory') {
           if (!template.ports.some((p) => p.key === 'reliable')) {

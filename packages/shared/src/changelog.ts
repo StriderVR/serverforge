@@ -14,6 +14,23 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.5.3',
+    title: 'Autonomous Factorio Auto-Download on Windows, Space Age Support & Cleaner Deploy',
+    summary:
+      'Makes Factorio automatically download and run the free official dedicated server on Windows 11 via a silent lightweight WSL2 runtime, simplifies deployment to a single autonomous flow, broadens Steam/GOG/Registry detection, and adds Base Game vs Space Age support.',
+    added: [
+      'Automatic lightweight ServerForge-Linux WSL2 runtime bootstrap (~29 MB Ubuntu Base + root CA certs) plus a built-in native Windows UDP bridge (with LAN broadcast port rewriting and Hyper-V Firewall rule support) so Windows 11 PCs auto-download, boot, and accept LAN/WAN players immediately without Hyper-V Firewall blocks (#181).',
+      'Single-click "Enable & Auto-Download Factorio" setup with 1-click "Restart Server PC & Auto-Start Factorio" resume (POST /api/games/factorio/install-runtime) using silent hidden DISM/WSL2 enablement (#181).',
+      'Windows Registry auto-detection for custom Steam install paths (and all libraryfolders.vdf libraries), Steam App 427520, GOG Galaxy, and standalone Factorio installs, plus multi-drive C:–G: scanning (#181).',
+      'Base Game (2.0) vs Space Age DLC selector (FACTORIO_EDITION) for both free headless servers and Factorio.com Windows ZIP downloads, plus pre-flight readiness & path validation API (#181).',
+    ],
+    changed: [
+      'Streamlined Factorio on One-Click Deploy with a clean Game Edition picker, quiet 1-line readiness status, collapsed Advanced manual overrides, and a standard Deploy & Boot Now flow (#181).',
+      'Fixed WSL2 detection on Windows 11 when 0 distributions are installed (and when Docker Desktop owns the default distro), and automatically enable WSL2 silently during Start when ServerForge runs as Administrator (#181).',
+      'FACTORIO_SOURCE now automatically strips surrounding quotes (from Windows Explorer "Copy as path") and accepts direct factorio.exe paths as well as extracted wrapper folders (#181).',
+    ],
+  },
+  {
     version: '1.5.2',
     title: 'Reliable OS Startup Folder Support, Grace Period Sync & Sliding Switches',
     summary:
@@ -244,5 +261,11 @@ export function normalizeReleaseVersion(version: string): string {
 export function getReleaseNotesForVersion(version: string): ReleaseNoteEntry | null {
   const clean = normalizeReleaseVersion(version);
   if (!clean) return null;
-  return RELEASE_NOTES.find((entry) => entry.version === clean) ?? null;
+  const exact = RELEASE_NOTES.find((entry) => entry.version === clean);
+  if (exact) return exact;
+  const baseVersion = clean.split('-')[0];
+  if (baseVersion && baseVersion !== clean) {
+    return RELEASE_NOTES.find((entry) => entry.version === baseVersion) ?? null;
+  }
+  return null;
 }

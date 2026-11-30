@@ -1,17 +1,34 @@
 import { execFile } from 'node:child_process';
+import dgram from 'node:dgram';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import archiver from 'archiver';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ServerInstance } from '@serverforge/shared';
+import { SECRET_MASK_SENTINEL, type ServerInstance } from '@serverforge/shared';
+import { createServerForgeApp } from '../api/server.js';
 import { CatalogService } from '../catalog/catalog-service.js';
 import { QueryService } from '../query/query-service.js';
 import {
   buildFactorioWin64DownloadUrl,
+  cleanWslOutput,
+  discoverWindowsFactorioAndSteamPaths,
+  enableWindowsWslRuntime,
+  ensureServerForgeWslDistro,
+  ensureWslMirroredNetworkingConfig,
+  findLocalFactorioInstallAsync,
+  normalizeFactorioSourceInput,
+  parseRegQueryValue,
   parseSteamLibraryFoldersVdf,
+  probeFactorioReadiness,
+  probeWslStatus,
+  resolveUbuntuBaseRootfsUrl,
+  SERVERFORGE_WSL_DISTRO,
+  syncFactorioHeadlessModList,
   toWslPath,
+  validateFactorioSource,
   writeFactorioConfigFiles,
+  type WslExecFn,
 } from '../runtimes/factorio-helper.js';
 import { NativeProcessRuntimeAdapter } from '../runtimes/native-runtime.js';
 import {
@@ -22,6 +39,12 @@ import {
   ensureSteamCmd,
   writePalworldSettingsIni,
 } from '../runtimes/steamcmd-helper.js';
+import {
+  pickInternalUdpPort,
+  resolveWslUdpTargetHost,
+  rewritePortBytesInPayload,
+  WslUdpBridge,
+} from '../runtimes/wsl-udp-bridge.js';
 
 async function createZipBuffer(files: Record<string, string>): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -449,7 +472,7 @@ describe('Native SteamCMD & Factorio Auto-Provisioning (Issues #38, #39, #40, #4
     expect(fs.existsSync(plan.exe)).toBe(true);
   }, 30_000);
 
-  it('normalizes legacy factorio.yaml on disk to expose FACTORIO_SOURCE, FACTORIO_USERNAME, and FACTORIO_TOKEN (Issue #39)', () => {
+  it('normalizes legacy factorio.yaml on disk to expose FACTORIO_SOURCE, FACTORIO_USERNAME, FACTORIO_TOKEN, and FACTORIO_EDITION (Issues #39, #181)', () => {
     const builtInDir = makeTempDir('sf-cat-fac-builtin-');
     const customDir = makeTempDir('sf-cat-fac-custom-');
     const fullYaml = fs.readFileSync(path.resolve(process.cwd(), '../../catalog/games/factorio.yaml'), 'utf8');
@@ -462,5 +485,775 @@ describe('Native SteamCMD & Factorio Auto-Provisioning (Issues #38, #39, #40, #4
     expect(keys).toContain('FACTORIO_SOURCE');
     expect(keys).toContain('FACTORIO_USERNAME');
     expect(keys).toContain('FACTORIO_TOKEN');
+    expect(keys).toContain('FACTORIO_EDITION');
+    const editionField = tpl.configFields.find((f) => f.key === 'FACTORIO_EDITION')!;
+    expect(editionField.type).toBe('select');
+    expect(editionField.options).toEqual(['alpha', 'expansion']);
+    expect(editionField.default).toBe('alpha');
+  });
+
+  it('parses reg.exe output and discovers custom Steam library & GOG Factorio installs via Windows Registry (Issue #181)', async () => {
+    const regOutSteam = `
+HKEY_CURRENT_USER\\Software\\Valve\\Steam
+    SteamPath    REG_SZ    d:/games/steam
+`;
+    expect(parseRegQueryValue(regOutSteam, 'SteamPath')).toBe('d:\\games\\steam');
+
+    const regOutGog = `
+HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
+    path    REG_EXPAND_SZ    F:\\GOG Games\\Factorio
+`;
+    expect(parseRegQueryValue(regOutGog, 'path')).toBe('F:\\GOG Games\\Factorio');
+    expect(parseRegQueryValue('ERROR: The system was unable to find the specified registry key.', 'path')).toBeNull();
+
+    // Custom Steam install discovered from Registry -> libraryfolders.vdf -> external library -> Factorio
+    const customSteamRoot = makeTempDir('sf-reg-steam-root-');
+    const externalLibraryRoot = makeTempDir('sf-reg-steam-lib-');
+    fs.mkdirSync(path.join(customSteamRoot, 'steamapps'), { recursive: true });
+    fs.writeFileSync(
+      path.join(customSteamRoot, 'steamapps', 'libraryfolders.vdf'),
+      `"libraryfolders"\n{\n  "0"\n  {\n    "path"\t\t"${externalLibraryRoot.replace(/\\/g, '\\\\')}"\n  }\n}\n`,
+      'utf8'
+    );
+    const externalFactorioExe = path.join(
+      externalLibraryRoot,
+      'steamapps',
+      'common',
+      'Factorio',
+      'bin',
+      'x64',
+      'factorio.exe'
+    );
+    fs.mkdirSync(path.dirname(externalFactorioExe), { recursive: true });
+    fs.writeFileSync(externalFactorioExe, 'fake-steam-exe');
+
+    const mockRegSteam = async (key: string, valueName: string): Promise<string | null> => {
+      if (key === 'HKCU\\Software\\Valve\\Steam' && valueName === 'SteamPath') {
+        return customSteamRoot;
+      }
+      return null;
+    };
+
+    const discovery = await discoverWindowsFactorioAndSteamPaths({ regQuery: mockRegSteam });
+    expect(discovery.steamRoots).toEqual([customSteamRoot]);
+
+    const detectedSteam = await findLocalFactorioInstallAsync('', 'win32', {
+      regQuery: mockRegSteam,
+      skipDefaultWindowsScan: true,
+    });
+    expect(detectedSteam).not.toBeNull();
+    expect(detectedSteam!.exePath).toBe(externalFactorioExe);
+    expect(detectedSteam!.origin).toBe('steam');
+
+    // GOG Galaxy install discovered via Registry
+    const gogRoot = makeTempDir('sf-reg-gog-');
+    const gogExe = path.join(gogRoot, 'bin', 'x64', 'factorio.exe');
+    fs.mkdirSync(path.dirname(gogExe), { recursive: true });
+    fs.writeFileSync(gogExe, 'fake-gog-exe');
+
+    const mockRegGog = async (key: string, valueName: string): Promise<string | null> => {
+      if (key === 'HKLM\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645' && valueName === 'path') {
+        return gogRoot;
+      }
+      return null;
+    };
+
+    const detectedGog = await findLocalFactorioInstallAsync('', 'win32', {
+      regQuery: mockRegGog,
+      skipDefaultWindowsScan: true,
+    });
+    expect(detectedGog).not.toBeNull();
+    expect(detectedGog!.exePath).toBe(gogExe);
+    expect(detectedGog!.origin).toBe('gog');
+  });
+
+  it('supports Space Age (expansion) Windows ZIP downloads and quoted/direct FACTORIO_SOURCE validation (Issue #181)', async () => {
+    expect(buildFactorioWin64DownloadUrl('engineer', 'tok', 'alpha')).toBe(
+      'https://www.factorio.com/get-download/stable/alpha/win64-manual?username=engineer&token=tok'
+    );
+    expect(buildFactorioWin64DownloadUrl('engineer', 'tok', 'expansion')).toBe(
+      'https://www.factorio.com/get-download/stable/expansion/win64-manual?username=engineer&token=tok'
+    );
+    expect(normalizeFactorioSourceInput('  "D:\\Games\\Factorio"  ')).toBe('D:\\Games\\Factorio');
+
+    // Validate folder, nested wrapper folder, quoted direct factorio.exe, archive, URL, and invalid paths
+    const directRoot = makeTempDir('sf-fac-src-direct-');
+    const directExe = path.join(directRoot, 'bin', 'x64', 'factorio.exe');
+    fs.mkdirSync(path.dirname(directExe), { recursive: true });
+    fs.writeFileSync(directExe, 'fake-exe');
+
+    const nestedWrapper = makeTempDir('sf-fac-src-nested-');
+    const nestedExe = path.join(nestedWrapper, 'Factorio_2.0.28', 'bin', 'x64', 'factorio.exe');
+    fs.mkdirSync(path.dirname(nestedExe), { recursive: true });
+    fs.writeFileSync(nestedExe, 'fake-exe');
+
+    const emptyFolder = makeTempDir('sf-fac-src-empty-');
+    const fakeZip = path.join(emptyFolder, 'Factorio_2.0.zip');
+    fs.writeFileSync(fakeZip, 'PK');
+
+    expect(validateFactorioSource(directRoot, 'win32')).toMatchObject({
+      valid: true,
+      kind: 'directory',
+      resolvedPath: directExe,
+    });
+    expect(validateFactorioSource(nestedWrapper, 'win32')).toMatchObject({
+      valid: true,
+      kind: 'directory',
+      resolvedPath: nestedExe,
+    });
+    expect(validateFactorioSource(`"${directExe}"`, 'win32')).toMatchObject({
+      valid: true,
+      kind: 'executable',
+      resolvedPath: directExe,
+    });
+    expect(validateFactorioSource(fakeZip, 'win32')).toMatchObject({
+      valid: true,
+      kind: 'archive',
+      resolvedPath: fakeZip,
+    });
+    expect(validateFactorioSource('https://example.com/factorio.zip', 'win32')).toMatchObject({
+      valid: true,
+      kind: 'url',
+    });
+    expect(validateFactorioSource(emptyFolder, 'win32').valid).toBe(false);
+    expect(validateFactorioSource(path.join(emptyFolder, 'missing.zip'), 'win32').valid).toBe(false);
+
+    // prepareFactorioServer accepts a quoted direct factorio.exe path
+    const toolsDir = makeTempDir('sf-fac-ed-tools-');
+    const serverDirDirect = makeTempDir('sf-fac-ed-direct-');
+    const directAdapter = new NativeProcessRuntimeAdapter(toolsDir, new QueryService());
+    const directPlan = await directAdapter.prepareFactorioServer(
+      makeInstance({
+        gameId: 'factorio',
+        ports: { game: 34197, rcon: 27015 },
+        config: {
+          SAVE_NAME: 'factory',
+          RCON_PASSWORD: 'rcon',
+          FACTORIO_SOURCE: `"${directExe}"`,
+        },
+      }),
+      serverDirDirect,
+      () => {},
+      undefined,
+      { platform: 'win32', skipRegistry: true, skipDefaultWindowsScan: true, wslAvailableOverride: false, skipCreateSaveExec: true }
+    );
+    expect(directPlan.exe).toBe(directExe);
+
+    // prepareFactorioServer uses Space Age (expansion) URL when FACTORIO_EDITION === 'expansion'
+    const zipBuf = await createZipBuffer({
+      'Factorio_2.0/bin/x64/factorio.exe': 'fake-space-age-exe',
+    });
+    let downloadedUrl = '';
+    const mockFetch = (async (url: string | URL) => {
+      downloadedUrl = String(url);
+      return new Response(new Uint8Array(zipBuf), {
+        status: 200,
+        headers: { 'content-length': String(zipBuf.length) },
+      });
+    }) as unknown as typeof fetch;
+
+    const serverDirExp = makeTempDir('sf-fac-ed-exp-');
+    const expAdapter = new NativeProcessRuntimeAdapter(toolsDir, new QueryService(), undefined, () => ({}), mockFetch);
+    await expAdapter.prepareFactorioServer(
+      makeInstance({
+        gameId: 'factorio',
+        ports: { game: 34197, rcon: 27015 },
+        config: {
+          SAVE_NAME: 'space-age',
+          RCON_PASSWORD: 'rcon',
+          FACTORIO_USERNAME: 'astronaut',
+          FACTORIO_TOKEN: 'space-tok',
+          FACTORIO_EDITION: 'expansion',
+        },
+      }),
+      serverDirExp,
+      () => {},
+      undefined,
+      { platform: 'win32', skipRegistry: true, skipDefaultWindowsScan: true, wslAvailableOverride: false, skipCreateSaveExec: true }
+    );
+    expect(downloadedUrl).toBe(
+      'https://www.factorio.com/get-download/stable/expansion/win64-manual?username=astronaut&token=space-tok'
+    );
+  }, 30_000);
+
+  it('probes Factorio readiness accurately across all platforms and setup states (Issue #181)', async () => {
+    const emptyDir = makeTempDir('sf-probe-empty-');
+    const winNone = await probeFactorioReadiness({
+      serverDir: emptyDir,
+      platform: 'win32',
+      wslAvailableOverride: false,
+      dockerAvailable: false,
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(winNone.ready).toBe(false);
+    expect(winNone.source).toBe('none');
+
+    const winWsl = await probeFactorioReadiness({
+      serverDir: emptyDir,
+      platform: 'win32',
+      wslAvailableOverride: true,
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(winWsl.ready).toBe(true);
+    expect(winWsl.source).toBe('wsl');
+    expect(winWsl.wslAvailable).toBe(true);
+
+    const winCreds = await probeFactorioReadiness({
+      serverDir: emptyDir,
+      platform: 'win32',
+      username: 'engineer',
+      token: 'secret-token',
+      edition: 'expansion',
+      wslAvailableOverride: false,
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(winCreds.ready).toBe(true);
+    expect(winCreds.source).toBe('credentials');
+    expect(winCreds.summary).toContain('Space Age');
+
+    const linuxAuto = await probeFactorioReadiness({
+      serverDir: emptyDir,
+      platform: 'linux',
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(linuxAuto.ready).toBe(true);
+    expect(linuxAuto.source).toBe('linux_headless');
+  });
+
+  it('serves POST /api/games/factorio/readiness with secret mask resolution and host lockdown enforcement (Issue #181)', async () => {
+    const tmpDataDir = makeTempDir('sf-fac-api-data-');
+    const externalFactorioDir = makeTempDir('sf-fac-api-ext-');
+    const extExe = path.join(externalFactorioDir, 'bin', 'x64', 'factorio.exe');
+    fs.mkdirSync(path.dirname(extExe), { recursive: true });
+    fs.writeFileSync(extExe, 'fake-exe');
+
+    const sf = await createServerForgeApp({
+      dataDir: tmpDataDir,
+      runtimeMode: 'mock',
+      discordToken: '',
+      platformOverride: 'win32',
+      factorioProbeOptions: {
+        wslAvailableOverride: false,
+        findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+      },
+    });
+    try {
+      const setupRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: { username: 'admin', password: 'strong-password-123' },
+      });
+      expect(setupRes.statusCode).toBe(200);
+      const { token } = setupRes.json() as { token: string };
+      const headers = { authorization: `Bearer ${token}` };
+
+      // 1. Unconfigured Windows host returns ready: false
+      const noneRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: {},
+      });
+      expect(noneRes.statusCode).toBe(200);
+      expect(noneRes.json()).toMatchObject({ ready: false, source: 'none', wslAvailable: false });
+
+      // 2. Valid sourceOverride returns ready: true with resolved executable
+      const overrideRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: { sourceOverride: externalFactorioDir },
+      });
+      expect(overrideRes.statusCode).toBe(200);
+      expect(overrideRes.json()).toMatchObject({
+        ready: true,
+        source: 'override',
+        detectedPath: extExe,
+        sourceValidation: { valid: true, kind: 'directory' },
+      });
+
+      // 3. Instance with stored secret FACTORIO_TOKEN resolves SECRET_MASK_SENTINEL without leaking token
+      const createRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/instances',
+        headers,
+        payload: {
+          name: 'Factorio Space Age',
+          gameId: 'factorio',
+          runtime: 'native',
+          startImmediately: false,
+          config: {
+            SAVE_NAME: 'space-factory',
+            MAX_PLAYERS: 8,
+            FACTORIO_USERNAME: 'engineer',
+            FACTORIO_TOKEN: 'super-secret-factorio-token',
+            FACTORIO_EDITION: 'expansion',
+          },
+        },
+      });
+      expect(createRes.statusCode).toBe(201);
+      const created = createRes.json() as { id: string; config: Record<string, unknown> };
+      expect(created.config.FACTORIO_TOKEN).toBe(SECRET_MASK_SENTINEL);
+
+      const instRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: { instanceId: created.id, token: SECRET_MASK_SENTINEL },
+      });
+      expect(instRes.statusCode).toBe(200);
+      expect(instRes.body).not.toContain('super-secret-factorio-token');
+      expect(instRes.json()).toMatchObject({
+        ready: true,
+        source: 'credentials',
+      });
+      expect((instRes.json() as { summary: string }).summary).toContain('Space Age');
+
+      // 4. Host lockdown blocks probing arbitrary local paths outside dataDir
+      const lockRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/security/lockdown',
+        headers,
+        payload: { currentPassword: 'strong-password-123', lockHostFsBrowsing: true },
+      });
+      expect(lockRes.statusCode).toBe(200);
+
+      const lockedProbe = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: { sourceOverride: externalFactorioDir },
+      });
+      expect(lockedProbe.statusCode).toBe(200);
+      expect(lockedProbe.json()).toMatchObject({
+        ready: false,
+        source: 'none',
+        sourceValidation: { valid: false },
+      });
+      expect((lockedProbe.json() as { sourceValidation: { message: string } }).sourceValidation.message).toMatch(
+        /lockdown/i
+      );
+    } finally {
+      await sf.close();
+    }
+  });
+
+  it('detects WSL2 states, configures mirrored .wslconfig, auto-imports ServerForge-Linux, and syncs headless mod-list (Issue #181)', async () => {
+    expect(cleanWslOutput('\uFEFFD\u0000e\u0000f\u0000a\u0000u\u0000l\u0000t\u0000')).toBe('Default');
+
+    // 1. probeWslStatus detects engine_ready_no_distro when WSL2 is enabled with 0 distros
+    // (including Windows 11's normal hint mentioning "wsl --install <Distro>", which must NOT trip WSL_DISABLED_RE)
+    const execNoDistro: WslExecFn = async (_cmd, args) => {
+      if (args.includes('-e')) return { exitCode: 1, stdout: '', stderr: 'Windows Subsystem for Linux has no installed distributions.' };
+      if (args.includes('--status')) {
+        return {
+          exitCode: 0,
+          stdout:
+            "Default Version: 2\nWindows Subsystem for Linux has no installed distributions.\nDistributions can be installed by running 'wsl --install <Distro>'.",
+          stderr: '',
+        };
+      }
+      if (args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      return { exitCode: 1, stdout: '', stderr: '' };
+    };
+    const noDistroStatus = await probeWslStatus({ platform: 'win32', execWsl: execNoDistro });
+    expect(noDistroStatus.state).toBe('engine_ready_no_distro');
+
+    // Also works on inbox Windows 11 WSL where `wsl --version` exits non-zero but `wsl --status` confirms Default Version: 2
+    const execInboxWsl2NoDistro: WslExecFn = async (_cmd, args) => {
+      if (args.includes('--status')) {
+        return {
+          exitCode: 0,
+          stdout:
+            "Default Version: 2\nWindows Subsystem for Linux has no installed distributions.\nDistributions can be installed by visiting the Microsoft Store or running 'wsl.exe --install <Distro>'.",
+          stderr: '',
+        };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'Invalid command line option: --version' };
+    };
+    expect((await probeWslStatus({ platform: 'win32', execWsl: execInboxWsl2NoDistro })).state).toBe(
+      'engine_ready_no_distro'
+    );
+
+    // 1b. Default Version: 1 without a WSL2 kernel still requires enabling WSL2
+    const execWsl1Only: WslExecFn = async (_cmd, args) => {
+      if (args.includes('--status')) {
+        return { exitCode: 0, stdout: 'Default Version: 1\nWindows Subsystem for Linux has no installed distributions.', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: '' };
+    };
+    expect((await probeWslStatus({ platform: 'win32', execWsl: execWsl1Only })).state).toBe('needs_enable');
+
+    // 1c. When default distro fails (e.g. Docker Desktop set docker-desktop-data as default),
+    // probeWslStatus checks wsl --list --quiet, skips docker-desktop*, and finds working Ubuntu
+    const execDockerDefault: WslExecFn = async (_cmd, args) => {
+      if (args[0] === '--list' && args[1] === '--quiet') {
+        return { exitCode: 0, stdout: 'docker-desktop-data\ndocker-desktop\nUbuntu\n', stderr: '' };
+      }
+      if (args[0] === '-d' && args[1] === 'Ubuntu' && args[2] === '-e' && args[3] === 'true') {
+        return { exitCode: 0, stdout: '', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: '' };
+    };
+    const dockerFallbackStatus = await probeWslStatus({ platform: 'win32', execWsl: execDockerDefault });
+    expect(dockerFallbackStatus.state).toBe('ready');
+    expect(dockerFallbackStatus.distro).toBe('Ubuntu');
+
+    // Readiness treats engine_ready_no_distro as ready: true so Start auto-downloads everything
+    const readinessAuto = await probeFactorioReadiness({
+      platform: 'win32',
+      execWsl: execNoDistro,
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(readinessAuto.ready).toBe(true);
+    expect(readinessAuto.source).toBe('wsl');
+    expect(readinessAuto.wslState).toBe('engine_ready_no_distro');
+
+    // 2. probeWslStatus detects needs_enable when Virtual Machine Platform is disabled
+    const execDisabled: WslExecFn = async (_cmd, args) => {
+      if (args.includes('--status')) {
+        return { exitCode: 1, stdout: 'Please enable the Virtual Machine Platform Windows feature (0x80370102).', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'not enabled' };
+    };
+    expect((await probeWslStatus({ platform: 'win32', execWsl: execDisabled })).state).toBe('needs_enable');
+
+    // 3. ensureWslMirroredNetworkingConfig preserves existing settings and never overwrites explicit networkingMode
+    const cfgDir = makeTempDir('sf-wslcfg-');
+    const cfgPath = path.join(cfgDir, '.wslconfig');
+    expect(ensureWslMirroredNetworkingConfig(cfgPath).updated).toBe(true);
+    expect(fs.readFileSync(cfgPath, 'utf8')).toBe('[wsl2]\nnetworkingMode=mirrored\n');
+    expect(ensureWslMirroredNetworkingConfig(cfgPath).updated).toBe(false);
+
+    fs.writeFileSync(cfgPath, '[wsl2]\nmemory=8GB\n', 'utf8');
+    expect(ensureWslMirroredNetworkingConfig(cfgPath).updated).toBe(true);
+    expect(fs.readFileSync(cfgPath, 'utf8')).toContain('networkingMode=mirrored');
+    expect(fs.readFileSync(cfgPath, 'utf8')).toContain('memory=8GB');
+
+    fs.writeFileSync(cfgPath, '[wsl2]\nnetworkingMode=nat\n', 'utf8');
+    expect(ensureWslMirroredNetworkingConfig(cfgPath).updated).toBe(false);
+    expect(fs.readFileSync(cfgPath, 'utf8')).toContain('networkingMode=nat');
+
+    // 4. resolveUbuntuBaseRootfsUrl picks newest 24.04.x release from SHA256SUMS
+    const mockShaFetch = (async () =>
+      new Response(
+        'aaa  ubuntu-base-24.04.3-base-amd64.tar.gz\nbbb  ubuntu-base-24.04.5-base-amd64.tar.gz\nccc  ubuntu-base-24.04.5-base-arm64.tar.gz\n',
+        { status: 200 }
+      )) as unknown as typeof fetch;
+    expect(await resolveUbuntuBaseRootfsUrl(mockShaFetch)).toContain('ubuntu-base-24.04.5-base-amd64.tar.gz');
+
+    // 5. ensureServerForgeWslDistro silently imports ServerForge-Linux & installs CA certs
+    const toolsDir = makeTempDir('sf-wsl-tools-');
+    let imported = false;
+    const wslCalls: string[][] = [];
+    const mockExecImport: WslExecFn = async (_cmd, args) => {
+      wslCalls.push(args);
+      if (args[0] === '-d' && args[1] === SERVERFORGE_WSL_DISTRO && args[2] === '-e' && args[3] === 'true') {
+        return imported ? { exitCode: 0, stdout: '', stderr: '' } : { exitCode: 1, stdout: '', stderr: 'no distro' };
+      }
+      if (args[0] === '--import' && args[1] === SERVERFORGE_WSL_DISTRO) {
+        imported = true;
+        return { exitCode: 0, stdout: 'Import in progress, this may take a few minutes.', stderr: '' };
+      }
+      if (args[0] === '-d' && args[1] === SERVERFORGE_WSL_DISTRO) {
+        return { exitCode: 0, stdout: '', stderr: '' };
+      }
+      if (args.includes('--status')) return { exitCode: 0, stdout: 'Default Version: 2', stderr: '' };
+      if (args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      return { exitCode: 1, stdout: '', stderr: 'no distro' };
+    };
+
+    const downloadedUrls: string[] = [];
+    const logs: string[] = [];
+    const distro = await ensureServerForgeWslDistro(toolsDir, (l) => logs.push(l), {
+      execWsl: mockExecImport,
+      fetchImpl: mockShaFetch,
+      wslConfigPath: path.join(cfgDir, 'new.wslconfig'),
+      downloadFile: async (url, dest) => {
+        downloadedUrls.push(url);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, 'fake-data');
+      },
+    });
+    expect(distro).toBe(SERVERFORGE_WSL_DISTRO);
+    expect(downloadedUrls.some((u) => u.includes('ubuntu-base-24.04.5-base-amd64.tar.gz'))).toBe(true);
+    expect(downloadedUrls.some((u) => u.includes('cacert.pem'))).toBe(true);
+    expect(wslCalls.some((c) => c[0] === '--import' && c[1] === SERVERFORGE_WSL_DISTRO && c.includes('2'))).toBe(true);
+
+    // 6. syncFactorioHeadlessModList toggles Space Age DLC mods while preserving custom user mods
+    const facDir = makeTempDir('sf-fac-mods-');
+    fs.mkdirSync(path.join(facDir, 'data', 'space-age'), { recursive: true });
+    fs.mkdirSync(path.join(facDir, 'mods'), { recursive: true });
+    fs.writeFileSync(
+      path.join(facDir, 'mods', 'mod-list.json'),
+      JSON.stringify({ mods: [{ name: 'base', enabled: true }, { name: 'my-custom-mod', enabled: true }] }),
+      'utf8'
+    );
+    syncFactorioHeadlessModList(facDir, 'alpha');
+    const alphaMods = (JSON.parse(fs.readFileSync(path.join(facDir, 'mods', 'mod-list.json'), 'utf8')) as {
+      mods: Array<{ name: string; enabled: boolean }>;
+    }).mods;
+    expect(alphaMods.find((m) => m.name === 'space-age')?.enabled).toBe(false);
+    expect(alphaMods.find((m) => m.name === 'my-custom-mod')?.enabled).toBe(true);
+
+    syncFactorioHeadlessModList(facDir, 'expansion');
+    const expMods = (JSON.parse(fs.readFileSync(path.join(facDir, 'mods', 'mod-list.json'), 'utf8')) as {
+      mods: Array<{ name: string; enabled: boolean }>;
+    }).mods;
+    expect(expMods.find((m) => m.name === 'space-age')?.enabled).toBe(true);
+    expect(expMods.find((m) => m.name === 'quality')?.enabled).toBe(true);
+    expect(expMods.find((m) => m.name === 'my-custom-mod')?.enabled).toBe(true);
+  });
+
+  it('supports 1-click WSL2 runtime enablement via enableWindowsWslRuntime and POST /api/games/factorio/install-runtime (Issue #181)', async () => {
+    const tmpDir = makeTempDir('sf-wsl-enable-');
+    const wslCfg = path.join(tmpDir, '.wslconfig');
+
+    // Case 1: Reboot required (exit 3010) — PowerShell runs hidden with zero console window flashes
+    const psCalls: string[][] = [];
+    const execNeedsReboot: WslExecFn = async (cmd, args) => {
+      if (cmd === 'powershell.exe') {
+        psCalls.push(args);
+        return { exitCode: 3010, stdout: 'Changes will not be effective until the system is rebooted.', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'not enabled' };
+    };
+    const rebootRes = await enableWindowsWslRuntime({
+      platform: 'win32',
+      isAdmin: true,
+      tmpDir,
+      execWsl: execNeedsReboot,
+      wslConfigPath: wslCfg,
+    });
+    expect(rebootRes.ok).toBe(true);
+    expect(rebootRes.needsReboot).toBe(true);
+    expect(rebootRes.wslState).toBe('needs_reboot');
+    expect(rebootRes.method).toBe('direct');
+    expect(psCalls[0]).toContain('-WindowStyle');
+    expect(psCalls[0]).toContain('Hidden');
+    expect(fs.readFileSync(wslCfg, 'utf8')).toContain('networkingMode=mirrored');
+
+    // Case 2: API endpoint enables immediately without reboot when WSL engine becomes active
+    let enabled = false;
+    const uacPsCalls: string[][] = [];
+    const execBecomesReady: WslExecFn = async (cmd, args) => {
+      if (cmd === 'powershell.exe') {
+        uacPsCalls.push(args);
+        enabled = true;
+        return { exitCode: 0, stdout: 'Windows Subsystem for Linux installed.', stderr: '' };
+      }
+      if (enabled && args.includes('--status')) return { exitCode: 0, stdout: 'Default Version: 2', stderr: '' };
+      if (enabled && args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      return { exitCode: 1, stdout: '', stderr: 'not enabled' };
+    };
+
+    const apiDataDir = makeTempDir('sf-wsl-api-');
+    const sf = await createServerForgeApp({
+      dataDir: apiDataDir,
+      runtimeMode: 'mock',
+      discordToken: '',
+      platformOverride: 'win32',
+      elevatedAdminOverride: false,
+      factorioProbeOptions: {
+        execWsl: execBecomesReady,
+        findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+      },
+    });
+    try {
+      const setupRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: { username: 'admin', password: 'strong-password-123' },
+      });
+      const { token } = setupRes.json() as { token: string };
+      const headers = { authorization: `Bearer ${token}` };
+
+      const installRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/install-runtime',
+        headers,
+        payload: {},
+      });
+      expect(installRes.statusCode).toBe(200);
+      expect(installRes.json()).toMatchObject({
+        ok: true,
+        needsReboot: false,
+        method: 'uac',
+        wslState: 'engine_ready_no_distro',
+      });
+      expect(uacPsCalls[0]).toContain('-WindowStyle');
+      expect(uacPsCalls[0]).toContain('Hidden');
+      const encodedIdx = uacPsCalls[0].indexOf('-EncodedCommand');
+      expect(encodedIdx).toBeGreaterThan(-1);
+      const decodedLauncher = Buffer.from(uacPsCalls[0][encodedIdx + 1], 'base64').toString('utf16le');
+      expect(decodedLauncher).toContain('-WindowStyle Hidden');
+    } finally {
+      await sf.close();
+    }
+
+    // Case 3: When DISM returns 3010 (needs reboot), /readiness remembers wslState='needs_reboot'
+    // and POST /api/maintenance/reboot with extraInstanceIds queues Factorio to auto-boot after restart
+    const rebootReasons: string[] = [];
+    const rebootDataDir = makeTempDir('sf-wsl-reboot-api-');
+    const sfReboot = await createServerForgeApp({
+      dataDir: rebootDataDir,
+      runtimeMode: 'mock',
+      discordToken: '',
+      platformOverride: 'win32',
+      elevatedAdminOverride: false,
+      osRebootExecutor: async (reason) => {
+        rebootReasons.push(reason);
+      },
+      factorioProbeOptions: {
+        execWsl: execNeedsReboot,
+        findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+      },
+    });
+    try {
+      const setupRes = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: { username: 'admin', password: 'strong-password-123' },
+      });
+      const { token } = setupRes.json() as { token: string };
+      const headers = { authorization: `Bearer ${token}` };
+
+      const createRes = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/instances',
+        headers,
+        payload: {
+          name: 'Factorio Auto Resume',
+          gameId: 'factorio',
+          runtime: 'native',
+          startImmediately: false,
+          config: { SAVE_NAME: 'auto-factory', MAX_PLAYERS: 8 },
+        },
+      });
+      expect(createRes.statusCode).toBe(201);
+      const { id: factorioId } = createRes.json() as { id: string };
+
+      const installRes = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/install-runtime',
+        headers,
+        payload: {},
+      });
+      expect(installRes.statusCode).toBe(200);
+      expect(installRes.json()).toMatchObject({ ok: true, needsReboot: true, wslState: 'needs_reboot' });
+
+      const afterInstallReadiness = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: { instanceId: factorioId },
+      });
+      expect(afterInstallReadiness.statusCode).toBe(200);
+      expect(afterInstallReadiness.json()).toMatchObject({
+        ready: false,
+        wslState: 'needs_reboot',
+        canAutoEnableSilently: false,
+      });
+
+      const triggerRes = await sfReboot.app.inject({
+        method: 'POST',
+        url: '/api/maintenance/reboot',
+        headers,
+        payload: {
+          resumeRunningServers: true,
+          reason: 'Activating WSL2 for Factorio',
+          extraInstanceIds: [factorioId],
+        },
+      });
+      expect(triggerRes.statusCode).toBe(200);
+      expect(triggerRes.json()).toMatchObject({ ok: true, rebooting: true, rememberedServers: 1 });
+      expect(rebootReasons).toContain('Activating WSL2 for Factorio');
+
+      const resumed = await sfReboot.updater.resumeServersOnStartup();
+      expect(resumed.resumedIds).toContain(factorioId);
+    } finally {
+      await sfReboot.close();
+    }
+  });
+
+  it('bridges Windows host UDP packets to WSL2 with per-peer isolation, mirrored/NAT detection, and LAN broadcast port rewriting (Issue #181)', async () => {
+    // 1. Target host resolution: mirrored mode uses 127.0.0.1, NAT mode uses WSL private IP
+    const hostIps = new Set(['192.168.1.96']);
+    const mirroredRes = await resolveWslUdpTargetHost('ServerForge-Linux', {
+      hostIps,
+      execWsl: async () => ({ exitCode: 0, stdout: '192.168.1.96 fe80::1', stderr: '' }),
+    });
+    expect(mirroredRes).toEqual({ targetHost: '127.0.0.1', mode: 'mirrored' });
+
+    const natRes = await resolveWslUdpTargetHost('ServerForge-Linux', {
+      hostIps,
+      execWsl: async () => ({ exitCode: 0, stdout: '172.24.160.12', stderr: '' }),
+    });
+    expect(natRes).toEqual({ targetHost: '172.24.160.12', mode: 'nat' });
+
+    // 2. Internal port selection never collides with publicPort
+    const picked = await pickInternalUdpPort(34197);
+    expect(picked).toBeGreaterThan(1024);
+    expect(picked).not.toBe(34197);
+
+    // 3. LAN broadcast port rewriter replaces LE or BE internalPort with publicPort and returns null on non-matching buffers
+    const lePacket = Buffer.from([0x10, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    lePacket.writeUInt16LE(44197, 2);
+    const rewrittenLe = rewritePortBytesInPayload(lePacket, 44197, 34197);
+    expect(rewrittenLe).not.toBeNull();
+    expect(rewrittenLe!.readUInt16LE(2)).toBe(34197);
+    // Re-running on already-rewritten packet returns null (prevents self-relay loop)
+    expect(rewritePortBytesInPayload(rewrittenLe!, 44197, 34197)).toBeNull();
+
+    // 4. Real end-to-end bidirectional UDP relay with 2 concurrent peers
+    const backend = dgram.createSocket('udp4');
+    const seenBackendPeerPorts = new Set<number>();
+    await new Promise<void>((resolve) => {
+      backend.on('message', (msg, rinfo) => {
+        seenBackendPeerPorts.add(rinfo.port);
+        backend.send(Buffer.from(`echo:${msg.toString('utf8')}`), rinfo.port, rinfo.address);
+      });
+      backend.bind(0, '127.0.0.1', () => resolve());
+    });
+    const backendPort = backend.address().port;
+
+    const bridge = new WslUdpBridge({
+      publicPort: 0,
+      internalPort: backendPort,
+      targetHost: '127.0.0.1',
+      mode: 'mirrored',
+      bindHost: '127.0.0.1',
+    });
+
+    const clientA = dgram.createSocket('udp4');
+    const clientB = dgram.createSocket('udp4');
+    try {
+      const started = await bridge.start();
+      expect(started.publicPort).toBeGreaterThan(0);
+
+      const sendAndRecv = (sock: dgram.Socket, text: string): Promise<string> =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('UDP relay timeout')), 3000);
+          sock.once('message', (reply) => {
+            clearTimeout(timer);
+            resolve(reply.toString('utf8'));
+          });
+          sock.send(Buffer.from(text), started.publicPort, '127.0.0.1');
+        });
+
+      const [replyA, replyB] = await Promise.all([
+        sendAndRecv(clientA, 'hello-player-1'),
+        sendAndRecv(clientB, 'hello-player-2'),
+      ]);
+      expect(replyA).toBe('echo:hello-player-1');
+      expect(replyB).toBe('echo:hello-player-2');
+      // Each multiplayer client gets its own isolated ephemeral peer port on the backend
+      expect(seenBackendPeerPorts.size).toBe(2);
+    } finally {
+      bridge.close();
+      clientA.close();
+      clientB.close();
+      backend.close();
+    }
   });
 });

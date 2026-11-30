@@ -912,6 +912,51 @@ export interface InstanceUpdateResult {
   newVersionId?: string | null;
 }
 
+export const FactorioEditionSchema = z.enum(['alpha', 'expansion']);
+export type FactorioEdition = z.infer<typeof FactorioEditionSchema>;
+
+export const FactorioReadinessInputSchema = z.object({
+  instanceId: z.string().optional(),
+  sourceOverride: z.string().optional(),
+  username: z.string().optional(),
+  token: z.string().optional(),
+  edition: FactorioEditionSchema.optional(),
+});
+export type FactorioReadinessInput = z.input<typeof FactorioReadinessInputSchema>;
+
+export interface FactorioSourceValidation {
+  valid: boolean;
+  kind?: 'directory' | 'executable' | 'archive' | 'url';
+  resolvedPath?: string;
+  message: string;
+}
+
+export type FactorioWslState = 'ready' | 'engine_ready_no_distro' | 'needs_enable' | 'needs_reboot' | 'unsupported';
+
+export interface FactorioReadinessResult {
+  platform: string;
+  ready: boolean;
+  source: 'instance' | 'local' | 'override' | 'credentials' | 'wsl' | 'linux_headless' | 'none';
+  detectedPath?: string;
+  detectedOrigin?: 'instance' | 'steam' | 'registry' | 'gog' | 'standalone' | 'override';
+  wslAvailable: boolean;
+  wslState?: FactorioWslState;
+  wslDistro?: string | null;
+  canAutoEnableSilently?: boolean;
+  dockerAvailable: boolean;
+  sourceValidation?: FactorioSourceValidation;
+  summary: string;
+}
+
+export interface FactorioRuntimeInstallResult {
+  ok: boolean;
+  needsReboot: boolean;
+  method: 'already_ready' | 'direct' | 'uac' | 'manual';
+  wslState: FactorioWslState;
+  message: string;
+  details?: string;
+}
+
 export type WsServerEvent =
   | { type: 'console:line'; instanceId: string; line: string; timestamp: string }
   | { type: 'instance:update'; instance: ServerInstance }
