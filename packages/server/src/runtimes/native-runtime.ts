@@ -13,8 +13,10 @@ import {
   parseMinecraftLoaderKind,
 } from '../services/minecraft-loader-service.js';
 import type { ModrinthService } from '../services/modrinth-service.js';
+import { detectProcessElevation } from '../security/host-security.js';
 import {
   buildFactorioWin64DownloadUrl,
+  enableWindowsWslRuntime,
   ensureServerForgeWslDistro,
   FACTORIO_LINUX_HEADLESS_URL,
   findFactorioExecutableInRoot,
@@ -1544,7 +1546,33 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         flattenSingleRootSubdir(serverDir, 1);
         factorioExePath = findFactorioExecutableInRoot(serverDir, 'win32');
       } else {
-        const wslStatus = await getWslStatus();
+        let wslStatus = await getWslStatus();
+
+        // If running elevated as Administrator on Windows, autonomously enable WSL2 silently (no UAC popup)
+        if (
+          wslStatus.state === 'needs_enable' &&
+          options.wslAvailableOverride === undefined &&
+          !options.wslStatusOverride &&
+          detectProcessElevation({ platform })
+        ) {
+          onStatus?.('installing');
+          onLog('[Factorio] Enabling Windows Linux runtime (WSL2) silently...');
+          const installRes = await enableWindowsWslRuntime({
+            platform,
+            isAdmin: true,
+            tmpDir: path.join(this.toolsDir, 'tmp'),
+            execWsl: options.execWsl,
+            wslConfigPath: options.wslConfigPath,
+          });
+          if (installRes.needsReboot) {
+            throw new Error(installRes.message);
+          }
+          if (installRes.ok) {
+            cachedWslStatus = null;
+            wslStatus = await getWslStatus();
+          }
+        }
+
         if (wslStatus.state === 'ready' || wslStatus.state === 'engine_ready_no_distro') {
           onStatus?.('installing');
           wslDistro = await resolveReadyWslDistro();
@@ -1583,7 +1611,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (!factorioExePath) {
       throw new Error(
         platform === 'win32'
-          ? "Factorio server binary was not found. Factorio's developers only publish the free no-login dedicated server for Linux, so on Windows you can: (1) Click 'Auto-Install Free Factorio Runtime' on the Factorio page to enable Windows' built-in Linux runtime (WSL2) once, (2) Install Factorio via Steam or GOG on this PC (auto-detected automatically), or (3) Enter a local Factorio folder/ZIP path in FACTORIO_SOURCE or your Factorio.com Username + Auth Token."
+          ? "Factorio server binary was not found. Factorio's developers only publish the free no-login dedicated server for Linux, so on Windows you can: (1) Click 'Enable & Auto-Download Factorio' on the server page to enable Windows' built-in Linux runtime (WSL2) once, (2) Install Factorio via Steam or GOG on this PC (auto-detected automatically), or (3) Enter a local Factorio folder/ZIP path in FACTORIO_SOURCE or your Factorio.com Username + Auth Token."
           : `Factorio server binary was not found in ${serverDir} after installation.`
       );
     }

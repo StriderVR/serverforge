@@ -560,7 +560,7 @@ export function defaultWslExec(
 }
 
 const WSL_DISABLED_RE =
-  /(0x80370102|0x800701bc|virtual machine platform|optional component is not enabled|not enabled|not installed|not supported|kernel file is not found|class not registered|please enable|wsl --update|wsl --install)/i;
+  /(0x80370102|0x800701bc|0x8007019e|virtual machine platform|optional component is not enabled|feature is not enabled|wsl\s*2\s*(?:is not supported|requires an update)|must be updated|kernel component|kernel file is not found|class not registered|windows subsystem for linux has not been enabled|windows subsystem for linux is not installed)/i;
 
 /**
  * Inspects Windows Subsystem for Linux (WSL2) readiness in detail, distinguishing:
@@ -588,7 +588,7 @@ export async function probeWslStatus(options: {
     };
   }
 
-  // 2. Check whether any existing default WSL distro already works
+  // 2. Check whether the default WSL distro already works
   const defaultDistro = await execWsl('wsl.exe', ['-e', 'true'], 6000);
   if (defaultDistro.exitCode === 0) {
     return {
@@ -596,6 +596,26 @@ export async function probeWslStatus(options: {
       distro: null,
       detail: 'An existing WSL2 Linux distribution is installed and ready.',
     };
+  }
+
+  // 2b. If default distro failed (e.g. Docker Desktop set docker-desktop-data as default),
+  // check any other installed non-Docker distro.
+  const listRes = await execWsl('wsl.exe', ['--list', '--quiet'], 5000);
+  if (listRes.exitCode === 0 && listRes.stdout) {
+    const candidates = listRes.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((name) => name && !/^docker-desktop/i.test(name) && name !== SERVERFORGE_WSL_DISTRO);
+    for (const candidate of candidates) {
+      const check = await execWsl('wsl.exe', ['-d', candidate, '-e', 'true'], 6000);
+      if (check.exitCode === 0) {
+        return {
+          state: 'ready',
+          distro: candidate,
+          detail: `Existing WSL2 Linux distribution (${candidate}) is installed and ready.`,
+        };
+      }
+    }
   }
 
   // 3. Check if the WSL2 engine & kernel are enabled on Windows (even with 0 distros installed)
@@ -609,17 +629,20 @@ export async function probeWslStatus(options: {
 
   const hasDisabledError = WSL_DISABLED_RE.test(combinedStatus) || WSL_DISABLED_RE.test(combinedVersion);
   const hasKernel =
-    versionRes.exitCode === 0 && /kernel version\s*:/i.test(combinedVersion);
+    (versionRes.exitCode === 0 && /kernel version\s*:/i.test(combinedVersion)) ||
+    (statusRes.exitCode === 0 && /kernel version\s*:/i.test(combinedStatus));
+  const explicitlyV1 = /default version\s*:\s*1\b/i.test(combinedStatus);
   const statusIndicatesWsl2 =
-    statusRes.exitCode === 0 ||
-    /default version\s*:\s*2/i.test(combinedStatus) ||
-    /no installed distributions/i.test(combinedStatus);
+    !explicitlyV1 &&
+    (/default version\s*:\s*2/i.test(combinedStatus) ||
+      /no installed distributions/i.test(combinedStatus));
 
   if (!hasDisabledError && (hasKernel || (statusRes.exitCode === 0 && statusIndicatesWsl2))) {
     return {
       state: 'engine_ready_no_distro',
       distro: null,
-      detail: 'WSL2 is enabled on Windows with no Linux distribution installed yet — ServerForge can auto-install its lightweight Linux runtime automatically.',
+      detail:
+        'WSL2 is enabled on Windows with no Linux distribution installed yet — ServerForge will auto-install its lightweight Linux runtime automatically.',
     };
   }
 
@@ -736,7 +759,7 @@ export async function ensureServerForgeWslDistro(
 
   if (status.state !== 'engine_ready_no_distro') {
     throw new Error(
-      'Windows Linux runtime (WSL2) is not enabled yet. Click "Auto-Install Free Factorio Runtime" on the Factorio page to enable it with one click.'
+      'Windows Linux runtime (WSL2) is not enabled yet. Click "Enable & Auto-Download Factorio" on the server page to enable it once.'
     );
   }
 
@@ -768,7 +791,7 @@ export async function ensureServerForgeWslDistro(
     const errText = `${importRes.stderr}\n${importRes.stdout}`.trim();
     if (WSL_DISABLED_RE.test(errText)) {
       throw new Error(
-        'Windows Virtual Machine Platform is not active yet. Click "Auto-Install Free Factorio Runtime" on the Factorio page and restart Windows once to activate WSL2.'
+        'Windows Virtual Machine Platform is not active yet. Click "Enable & Auto-Download Factorio" on the server page and restart Windows once to activate WSL2.'
       );
     }
     throw new Error(
@@ -869,17 +892,24 @@ export async function enableWindowsWslRuntime(options: {
 $ErrorActionPreference = 'Continue'
 $env:WSL_UTF8 = '1'
 $logFile = '${escapePsSingleQuoted(logPath)}'
-$out = & wsl.exe --install --no-distribution 2>&1 | Out-String
-$code = $LASTEXITCODE
-if ($code -ne 0 -and $code -ne 3010) {
-  $d1 = & dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart 2>&1 | Out-String
-  $c1 = $LASTEXITCODE
-  $d2 = & dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart 2>&1 | Out-String
-  $c2 = $LASTEXITCODE
-  $out = "$out\`n--- DISM WSL ($c1) ---\`n$d1\`n--- DISM VMP ($c2) ---\`n$d2"
-  if (($c1 -eq 0 -or $c1 -eq 3010) -and ($c2 -eq 0 -or $c2 -eq 3010)) {
-    $code = if ($c1 -eq 3010 -or $c2 -eq 3010) { 3010 } else { 0 }
-  }
+$d1 = & dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart 2>&1 | Out-String
+$c1 = $LASTEXITCODE
+$d2 = & dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart 2>&1 | Out-String
+$c2 = $LASTEXITCODE
+$uOut = ''
+$uCode = -1
+$vOut = ''
+if ($c1 -eq 0 -and $c2 -eq 0) {
+  $uOut = & wsl.exe --update --web-download 2>&1 | Out-String
+  $uCode = $LASTEXITCODE
+  $vOut = & wsl.exe --set-default-version 2 2>&1 | Out-String
+}
+$out = "--- DISM WSL ($c1) ---\`n$d1\`n--- DISM VMP ($c2) ---\`n$d2\`n--- WSL Update ($uCode) ---\`n$uOut\`n$vOut"
+$code = 1
+if (($c1 -eq 0 -or $c1 -eq 3010) -and ($c2 -eq 0 -or $c2 -eq 3010)) {
+  $code = if ($c1 -eq 3010 -or $c2 -eq 3010) { 3010 } else { 0 }
+} elseif ($uCode -eq 0) {
+  $code = 0
 }
 Set-Content -Path $logFile -Value $out -Encoding UTF8
 exit $code
@@ -893,18 +923,18 @@ exit $code
     if (options.isAdmin) {
       res = await execWsl(
         'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
         180_000
       );
     } else {
       const launcherScript = `
 $ErrorActionPreference = 'Stop'
-$proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','${escapePsSingleQuoted(scriptPath)}') -Verb RunAs -Wait -PassThru
+$proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File','${escapePsSingleQuoted(scriptPath)}') -Verb RunAs -WindowStyle Hidden -Wait -PassThru
 exit $proc.ExitCode
 `;
       res = await execWsl(
         'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellCommand(launcherScript)],
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePowerShellCommand(launcherScript)],
         180_000
       );
     }
@@ -1201,7 +1231,7 @@ export async function probeFactorioReadiness(
     dockerAvailable,
     sourceValidation,
     summary:
-      "Factorio's developers only publish the free no-login dedicated server for Linux. Click Auto-Install Free Factorio Runtime to enable Windows' built-in Linux runtime (WSL2) once, or use a local Steam/GOG install or Factorio.com login.",
+      "Windows' built-in Linux runtime (WSL2) isn't enabled yet — after clicking Deploy & Boot Now, ServerForge will prompt once to enable it and automatically download the free official Factorio server.",
   };
 }
 

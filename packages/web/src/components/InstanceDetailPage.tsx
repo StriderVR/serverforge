@@ -447,7 +447,10 @@ export function InstanceDetailPage({
   const isStopped = detail.status === 'stopped' || detail.status === 'error';
 
   const hasFactorioBinaryError = Boolean(
-    detail.lastError && /factorio server binary was not found|invalid factorio_source/i.test(detail.lastError)
+    detail.lastError &&
+      /factorio server binary was not found|invalid factorio_source|windows linux runtime \(wsl2\)/i.test(
+        detail.lastError
+      )
   );
   const showFactorioSetupCard =
     isFactorioNativeStopped &&
@@ -456,20 +459,15 @@ export function InstanceDetailPage({
       (factorioReadiness !== null && !factorioReadiness.ready) ||
       Boolean(factorioError));
 
-  const handleFactorioSaveOnly = async (values: FactorioConfigValues) => {
-    const nextConfig = {
-      ...detail.config,
-      ...values,
-    };
-    const ok = await runAction(
-      () => api.updateInstanceConfig(detail.id, { config: nextConfig }),
-      'Factorio setup saved.'
+  const shouldSuppressFactorioErrorAlert = (text: string | null | undefined): boolean =>
+    Boolean(
+      showFactorioSetupCard &&
+        factorioReadiness &&
+        !factorioReadiness.ready &&
+        !factorioReadiness.sourceValidation &&
+        text &&
+        /factorio server binary was not found/i.test(text)
     );
-    if (ok) {
-      setFactorioDirty(false);
-      void runFactorioProbe(values);
-    }
-  };
 
   const handleFactorioSaveAndStart = async (values: FactorioConfigValues) => {
     const nextConfig = {
@@ -1004,7 +1002,7 @@ export function InstanceDetailPage({
         </div>
       )}
 
-      {message && (
+      {message && !(message.kind === 'error' && shouldSuppressFactorioErrorAlert(message.text)) && (
         <div
           className={`alert ${message.kind === 'error' ? 'alert-error alert-with-actions' : 'alert-success'}`}
         >
@@ -1044,6 +1042,7 @@ export function InstanceDetailPage({
       )}
 
       {detail.lastError &&
+        !shouldSuppressFactorioErrorAlert(detail.lastError) &&
         (!message || message.text !== detail.lastError) &&
         (!detail.lastCrash || detail.lastCrash.reason !== detail.lastError) && (
           <div className="alert alert-error alert-with-actions">
@@ -1096,7 +1095,6 @@ export function InstanceDetailPage({
             setFactorioDirty(true);
           }}
           onRescan={runFactorioProbe}
-          onSaveOnly={handleFactorioSaveOnly}
           onSaveAndStart={handleFactorioSaveAndStart}
           onStartNow={() =>
             runAction(() => api.startInstance(detail.id, { temporary: false }), 'Factorio server started.')

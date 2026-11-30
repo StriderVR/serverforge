@@ -834,15 +834,63 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
   it('detects WSL2 states, configures mirrored .wslconfig, auto-imports ServerForge-Linux, and syncs headless mod-list (Issue #181)', async () => {
     expect(cleanWslOutput('\uFEFFD\u0000e\u0000f\u0000a\u0000u\u0000l\u0000t\u0000')).toBe('Default');
 
-    // 1. probeWslStatus detects engine_ready_no_distro when WSL2 kernel is ready but 0 distros installed
+    // 1. probeWslStatus detects engine_ready_no_distro when WSL2 is enabled with 0 distros
+    // (including Windows 11's normal hint mentioning "wsl --install <Distro>", which must NOT trip WSL_DISABLED_RE)
     const execNoDistro: WslExecFn = async (_cmd, args) => {
       if (args.includes('-e')) return { exitCode: 1, stdout: '', stderr: 'Windows Subsystem for Linux has no installed distributions.' };
-      if (args.includes('--status')) return { exitCode: 0, stdout: 'Default Version: 2\nWindows Subsystem for Linux has no installed distributions.', stderr: '' };
+      if (args.includes('--status')) {
+        return {
+          exitCode: 0,
+          stdout:
+            "Default Version: 2\nWindows Subsystem for Linux has no installed distributions.\nDistributions can be installed by running 'wsl --install <Distro>'.",
+          stderr: '',
+        };
+      }
       if (args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
       return { exitCode: 1, stdout: '', stderr: '' };
     };
     const noDistroStatus = await probeWslStatus({ platform: 'win32', execWsl: execNoDistro });
     expect(noDistroStatus.state).toBe('engine_ready_no_distro');
+
+    // Also works on inbox Windows 11 WSL where `wsl --version` exits non-zero but `wsl --status` confirms Default Version: 2
+    const execInboxWsl2NoDistro: WslExecFn = async (_cmd, args) => {
+      if (args.includes('--status')) {
+        return {
+          exitCode: 0,
+          stdout:
+            "Default Version: 2\nWindows Subsystem for Linux has no installed distributions.\nDistributions can be installed by visiting the Microsoft Store or running 'wsl.exe --install <Distro>'.",
+          stderr: '',
+        };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'Invalid command line option: --version' };
+    };
+    expect((await probeWslStatus({ platform: 'win32', execWsl: execInboxWsl2NoDistro })).state).toBe(
+      'engine_ready_no_distro'
+    );
+
+    // 1b. Default Version: 1 without a WSL2 kernel still requires enabling WSL2
+    const execWsl1Only: WslExecFn = async (_cmd, args) => {
+      if (args.includes('--status')) {
+        return { exitCode: 0, stdout: 'Default Version: 1\nWindows Subsystem for Linux has no installed distributions.', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: '' };
+    };
+    expect((await probeWslStatus({ platform: 'win32', execWsl: execWsl1Only })).state).toBe('needs_enable');
+
+    // 1c. When default distro fails (e.g. Docker Desktop set docker-desktop-data as default),
+    // probeWslStatus checks wsl --list --quiet, skips docker-desktop*, and finds working Ubuntu
+    const execDockerDefault: WslExecFn = async (_cmd, args) => {
+      if (args[0] === '--list' && args[1] === '--quiet') {
+        return { exitCode: 0, stdout: 'docker-desktop-data\ndocker-desktop\nUbuntu\n', stderr: '' };
+      }
+      if (args[0] === '-d' && args[1] === 'Ubuntu' && args[2] === '-e' && args[3] === 'true') {
+        return { exitCode: 0, stdout: '', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: '' };
+    };
+    const dockerFallbackStatus = await probeWslStatus({ platform: 'win32', execWsl: execDockerDefault });
+    expect(dockerFallbackStatus.state).toBe('ready');
+    expect(dockerFallbackStatus.distro).toBe('Ubuntu');
 
     // Readiness treats engine_ready_no_distro as ready: true so Start auto-downloads everything
     const readinessAuto = await probeFactorioReadiness({
@@ -954,9 +1002,11 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     const tmpDir = makeTempDir('sf-wsl-enable-');
     const wslCfg = path.join(tmpDir, '.wslconfig');
 
-    // Case 1: Reboot required (exit 3010)
-    const execNeedsReboot: WslExecFn = async (cmd) => {
+    // Case 1: Reboot required (exit 3010) — PowerShell runs hidden with zero console window flashes
+    const psCalls: string[][] = [];
+    const execNeedsReboot: WslExecFn = async (cmd, args) => {
       if (cmd === 'powershell.exe') {
+        psCalls.push(args);
         return { exitCode: 3010, stdout: 'Changes will not be effective until the system is rebooted.', stderr: '' };
       }
       return { exitCode: 1, stdout: '', stderr: 'not enabled' };
@@ -971,12 +1021,16 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     expect(rebootRes.ok).toBe(true);
     expect(rebootRes.needsReboot).toBe(true);
     expect(rebootRes.method).toBe('direct');
+    expect(psCalls[0]).toContain('-WindowStyle');
+    expect(psCalls[0]).toContain('Hidden');
     expect(fs.readFileSync(wslCfg, 'utf8')).toContain('networkingMode=mirrored');
 
     // Case 2: API endpoint enables immediately without reboot when WSL engine becomes active
     let enabled = false;
+    const uacPsCalls: string[][] = [];
     const execBecomesReady: WslExecFn = async (cmd, args) => {
       if (cmd === 'powershell.exe') {
+        uacPsCalls.push(args);
         enabled = true;
         return { exitCode: 0, stdout: 'Windows Subsystem for Linux installed.', stderr: '' };
       }
@@ -1019,6 +1073,12 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
         method: 'uac',
         wslState: 'engine_ready_no_distro',
       });
+      expect(uacPsCalls[0]).toContain('-WindowStyle');
+      expect(uacPsCalls[0]).toContain('Hidden');
+      const encodedIdx = uacPsCalls[0].indexOf('-EncodedCommand');
+      expect(encodedIdx).toBeGreaterThan(-1);
+      const decodedLauncher = Buffer.from(uacPsCalls[0][encodedIdx + 1], 'base64').toString('utf16le');
+      expect(decodedLauncher).toContain('-WindowStyle Hidden');
     } finally {
       await sf.close();
     }
