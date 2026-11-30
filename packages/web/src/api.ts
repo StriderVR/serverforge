@@ -17,6 +17,7 @@ import type {
   DiscoveredProcess,
   FactorioReadinessInput,
   FactorioReadinessResult,
+  FactorioRuntimeInstallResult,
   FirewallApplyResult,
   FirewallRemoveResult,
   FirewallStatus,
@@ -668,6 +669,12 @@ export const api = {
     request<FactorioReadinessResult>('/api/games/factorio/readiness', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  installFactorioRuntime: () =>
+    request<FactorioRuntimeInstallResult>('/api/games/factorio/install-runtime', {
+      method: 'POST',
+      body: '{}',
     }),
 
   deleteInstance: (id: string) =>

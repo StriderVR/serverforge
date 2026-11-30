@@ -12,13 +12,14 @@ import {
   Play,
   RefreshCw,
   Rocket,
-  Terminal,
+  Sparkles,
   XCircle,
 } from 'lucide-react';
 import {
   SECRET_MASK_SENTINEL,
   type FactorioEdition,
   type FactorioReadinessResult,
+  type FactorioRuntimeInstallResult,
 } from '@serverforge/shared';
 import { api } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
@@ -45,7 +46,7 @@ export interface FactorioSetupCardProps {
   onStartNow?: () => Promise<unknown> | void;
 }
 
-type SetupTabId = 'autodetect' | 'local' | 'account' | 'wsl';
+type SetupTabId = 'auto' | 'autodetect' | 'local' | 'account';
 
 export function FactorioSetupCard({
   mode,
@@ -64,11 +65,33 @@ export function FactorioSetupCard({
   const [activeTab, setActiveTab] = useState<SetupTabId>(() => {
     if (values.FACTORIO_SOURCE.trim()) return 'local';
     if (values.FACTORIO_USERNAME.trim() || values.FACTORIO_TOKEN.trim()) return 'account';
-    return 'autodetect';
+    return 'auto';
   });
   const [pickingFolder, setPickingFolder] = useState(false);
   const [pickerMessage, setPickerMessage] = useState<string | null>(null);
+  const [installingRuntime, setInstallingRuntime] = useState(false);
+  const [installResult, setInstallResult] = useState<FactorioRuntimeInstallResult | null>(null);
   const [copiedWslCmd, setCopiedWslCmd] = useState(false);
+
+  const handleInstallFreeRuntime = async () => {
+    setInstallingRuntime(true);
+    setInstallResult(null);
+    try {
+      const res = await api.installFactorioRuntime();
+      setInstallResult(res);
+      await onRescan();
+    } catch (err) {
+      setInstallResult({
+        ok: false,
+        needsReboot: false,
+        method: 'manual',
+        wslState: readiness?.wslState ?? 'needs_enable',
+        message: err instanceof Error ? err.message : 'Failed to enable Windows Linux runtime (WSL2).',
+      });
+    } finally {
+      setInstallingRuntime(false);
+    }
+  };
 
   const handleBrowseFolder = async () => {
     setPickerMessage(null);
@@ -89,7 +112,7 @@ export function FactorioSetupCard({
   };
 
   const handleCopyWsl = async () => {
-    const ok = await copyTextToClipboard('wsl --install');
+    const ok = await copyTextToClipboard('wsl --install --no-distribution');
     if (ok) {
       setCopiedWslCmd(true);
       setTimeout(() => setCopiedWslCmd(false), 1800);
@@ -103,7 +126,7 @@ export function FactorioSetupCard({
         style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}
       >
         <Loader2 size={15} className="spin" />
-        <span>Checking Factorio installation &amp; WSL2 availability on this PC...</span>
+        <span>Checking Factorio server readiness on this PC...</span>
       </div>
     );
   }
@@ -172,7 +195,7 @@ export function FactorioSetupCard({
         {readiness.sourceValidation && !readiness.sourceValidation.valid && (
           <div style={{ fontSize: 12, color: 'hsl(38, 95%, 72%)', paddingLeft: 24 }}>
             Note: Custom <code>FACTORIO_SOURCE</code> was not valid ({readiness.sourceValidation.message}), so
-            ServerForge will use the detected fallback above unless you update it.
+            ServerForge will use the automatic setup above unless you update it.
           </div>
         )}
       </div>
@@ -185,10 +208,10 @@ export function FactorioSetupCard({
   const canSaveAndStart = Boolean(readiness?.ready) || hasCredentials || Boolean(values.FACTORIO_SOURCE.trim());
 
   const tabs: Array<{ id: SetupTabId; label: string; icon: React.ReactNode }> = [
+    { id: 'auto', label: 'Auto-Install Free Server', icon: <Sparkles size={13} /> },
     { id: 'autodetect', label: 'Steam / GOG Auto-Detect', icon: <HardDrive size={13} /> },
     { id: 'local', label: 'Local Folder / ZIP', icon: <FolderOpen size={13} /> },
-    { id: 'account', label: 'Factorio.com Download', icon: <Download size={13} /> },
-    { id: 'wsl', label: 'WSL2 Free Headless', icon: <Terminal size={13} /> },
+    { id: 'account', label: 'Factorio.com Login', icon: <Download size={13} /> },
   ];
 
   return (
@@ -224,19 +247,19 @@ export function FactorioSetupCard({
                 color: readiness?.ready ? 'hsl(152, 74%, 72%)' : 'hsl(38, 95%, 72%)',
               }}
             >
-              {readiness?.ready ? 'Factorio Setup Ready to Save & Boot' : 'Factorio Windows Setup Required'}
+              {readiness?.ready ? 'Factorio Setup Ready to Save & Boot' : 'One-Time Factorio Server Runtime Setup'}
             </h3>
             <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
               {readiness?.ready
                 ? readiness.summary
-                : 'Wube only distributes the free no-login headless server for Linux. Choose any option below to run Factorio natively on Windows.'}
+                : "Factorio's developers only publish the free no-login dedicated server for Linux. Enable Windows' built-in Linux runtime once below so ServerForge can auto-download Factorio automatically, or use an existing install."}
             </p>
           </div>
         </div>
         <button
           type="button"
           className="btn btn-sm"
-          disabled={loading || busy}
+          disabled={loading || busy || installingRuntime}
           onClick={() => void onRescan()}
         >
           <RefreshCw size={12} className={loading ? 'spin' : ''} />
@@ -264,6 +287,154 @@ export function FactorioSetupCard({
           })}
         </div>
 
+        {activeTab === 'auto' && (
+          <div
+            style={{
+              padding: 14,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ fontSize: 13.5, color: 'var(--text-primary)', fontWeight: 600 }}>
+                Auto-Download Free Official Factorio Server (No Steam or Login Needed)
+              </div>
+              <span
+                className={`badge ${readiness?.wslAvailable ? 'badge-running' : 'badge-stopped'}`}
+                style={{ fontSize: 11 }}
+              >
+                <span className="badge-dot" />
+                {readiness?.wslState === 'ready'
+                  ? 'LINUX RUNTIME READY'
+                  : readiness?.wslState === 'engine_ready_no_distro'
+                    ? 'WSL2 READY (AUTO-DOWNLOAD ON START)'
+                    : 'WSL2 NOT ENABLED YET'}
+              </span>
+            </div>
+
+            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              Click below to enable Windows&apos; built-in Linux runtime (WSL2) once. ServerForge will then
+              automatically download a lightweight 29 MB Linux runtime plus the free official Factorio server (Base
+              Game &amp; Space Age) with zero Microsoft Store or Ubuntu account prompts.
+            </p>
+
+            <div className="field" style={{ margin: 0 }}>
+              <label>Game Edition</label>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${values.FACTORIO_EDITION === 'alpha' ? 'btn-primary' : ''}`}
+                  onClick={() => onChangeValues({ FACTORIO_EDITION: 'alpha' })}
+                >
+                  Base Game (2.0)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${values.FACTORIO_EDITION === 'expansion' ? 'btn-primary' : ''}`}
+                  onClick={() => onChangeValues({ FACTORIO_EDITION: 'expansion' })}
+                >
+                  Space Age DLC
+                </button>
+              </div>
+            </div>
+
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={installingRuntime || loading || busy}
+                onClick={() => void handleInstallFreeRuntime()}
+              >
+                {installingRuntime ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                {installingRuntime
+                  ? 'Enabling Windows Linux Runtime (Approve UAC Prompt)...'
+                  : 'Auto-Install Free Factorio Runtime'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={loading || installingRuntime || busy}
+                onClick={() => void onRescan()}
+              >
+                <RefreshCw size={12} className={loading ? 'spin' : ''} />
+                Re-check Status
+              </button>
+            </div>
+
+            {installResult && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: 12.5,
+                  background: installResult.ok
+                    ? installResult.needsReboot
+                      ? 'var(--status-warn-soft)'
+                      : 'var(--status-online-soft)'
+                    : 'var(--status-danger-soft)',
+                  color: installResult.ok
+                    ? installResult.needsReboot
+                      ? 'hsl(38, 95%, 74%)'
+                      : 'hsl(152, 74%, 72%)'
+                    : 'hsl(0, 86%, 78%)',
+                }}
+              >
+                {installResult.ok ? (
+                  <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                ) : (
+                  <XCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+                  <span>{installResult.message}</span>
+                  {!installResult.ok && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '6px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-terminal)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <code className="mono" style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+                        wsl --install --no-distribution
+                      </code>
+                      <button type="button" className="btn btn-sm" onClick={() => void handleCopyWsl()}>
+                        {copiedWslCmd ? <Check size={12} color="var(--status-online)" /> : <Copy size={12} />}
+                        {copiedWslCmd ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {readiness?.dockerAvailable && (
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Docker is also running on this PC — you can switch Execution Runtime to Docker instead.
+              </div>
+            )}
+          </div>
+        )}
+
         {activeTab === 'autodetect' && (
           <div
             style={{
@@ -277,7 +448,7 @@ export function FactorioSetupCard({
             }}
           >
             <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>
-              Option 1: Install Factorio via Steam or GOG on this PC
+              Use an Existing Steam or GOG Factorio Install on This PC
             </div>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
               ServerForge automatically scans the Windows Registry, all Steam libraries (
@@ -312,7 +483,7 @@ export function FactorioSetupCard({
             }}
           >
             <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>
-              Option 2: Point to a Local Factorio Folder, <code>factorio.exe</code>, or Official ZIP
+              Point to a Local Factorio Folder, <code>factorio.exe</code>, or Official ZIP
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor={`factorio-setup-source-${mode}`}>
@@ -404,7 +575,7 @@ export function FactorioSetupCard({
               }}
             >
               <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>
-                Option 3: Auto-Download Official Windows 64-bit ZIP via Factorio.com
+                Auto-Download Native Windows 64-bit ZIP via Factorio.com
               </div>
               <a
                 href="https://factorio.com/profile"
@@ -417,8 +588,9 @@ export function FactorioSetupCard({
               </a>
             </div>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Enter your Factorio.com Username and Auth Token (click <em>Reveal</em> next to Token on your profile
-              page). Your token is encrypted at rest and never printed in debug reports.
+              If you prefer running native Windows <code>factorio.exe</code> without WSL2, enter your Factorio.com
+              Username and Auth Token (click <em>Reveal</em> next to Token on your profile page). Your token is
+              encrypted at rest and never printed in debug reports.
             </p>
             <div className="form-grid" style={{ gap: 12 }}>
               <div className="field" style={{ margin: 0 }}>
@@ -472,85 +644,10 @@ export function FactorioSetupCard({
           </div>
         )}
 
-        {activeTab === 'wsl' && (
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>
-                Option 4: Enable WSL2 to Auto-Download Free Official Linux Headless Server
-              </div>
-              <span
-                className={`badge ${readiness?.wslAvailable ? 'badge-running' : 'badge-stopped'}`}
-                style={{ fontSize: 11 }}
-              >
-                <span className="badge-dot" />
-                {readiness?.wslAvailable ? 'WSL2 DETECTED' : 'WSL2 NOT DETECTED'}
-              </span>
-            </div>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              No Steam or Factorio.com account needed. Open PowerShell as Administrator on this PC, run the command
-              below, reboot once to finish Ubuntu initialization, then click <strong>Re-check WSL2</strong>:
-            </p>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                padding: '8px 12px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-terminal)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <code className="mono" style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-                wsl --install
-              </code>
-              <button type="button" className="btn btn-sm" onClick={() => void handleCopyWsl()}>
-                {copiedWslCmd ? <Check size={12} color="var(--status-online)" /> : <Copy size={12} />}
-                {copiedWslCmd ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                disabled={loading || busy}
-                onClick={() => void onRescan()}
-              >
-                <RefreshCw size={13} className={loading ? 'spin' : ''} />
-                {loading ? 'Checking WSL2...' : 'Re-check WSL2'}
-              </button>
-              {readiness?.dockerAvailable && (
-                <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Docker is also available — you can switch Execution Runtime to Docker instead.
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
         {mode === 'deploy' ? (
           <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            You can still create this server now (without starting it yet) and finish Factorio setup on the next
-            screen, or configure any option above to enable <strong>Deploy &amp; Boot Now</strong>.
+            You can still create this server now (without starting it yet) and finish runtime setup on the next
+            screen, or click <strong>Auto-Install Free Factorio Runtime</strong> above.
           </div>
         ) : (
           <div
@@ -565,7 +662,7 @@ export function FactorioSetupCard({
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               {dirty
                 ? 'Unsaved Factorio setup changes — save to apply and boot.'
-                : 'Once configured or detected above, start your Factorio server directly.'}
+                : 'Once the free runtime is enabled or an install is configured above, start your Factorio server directly.'}
             </span>
             <div className="btn-row">
               {dirty && onSaveOnly && (

@@ -15,16 +15,20 @@ import {
 import type { ModrinthService } from '../services/modrinth-service.js';
 import {
   buildFactorioWin64DownloadUrl,
+  ensureServerForgeWslDistro,
   FACTORIO_LINUX_HEADLESS_URL,
   findFactorioExecutableInRoot,
   findLocalFactorioInstallAsync,
   hasExistingFactorioSave,
   normalizeFactorioSourceInput,
-  probeWslAvailable,
+  probeWslStatus,
+  syncFactorioHeadlessModList,
   toWslPath,
   validateFactorioSource,
   writeFactorioConfigFiles,
   type RegQueryFn,
+  type WslExecFn,
+  type WslProbeStatus,
 } from './factorio-helper.js';
 import {
   buildJavaEnv,
@@ -1390,12 +1394,52 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       skipRegistry?: boolean;
       skipDefaultWindowsScan?: boolean;
       wslAvailableOverride?: boolean;
+      wslStatusOverride?: WslProbeStatus;
+      execWsl?: WslExecFn;
+      wslConfigPath?: string;
       skipCreateSaveExec?: boolean;
     } = {}
   ): Promise<NativeLaunchPlan> {
     const platform = options.platform ?? process.platform;
+    const edition = String(instance.config.FACTORIO_EDITION ?? 'alpha').trim() === 'expansion' ? 'expansion' : 'alpha';
     let runViaWsl = false;
+    let wslDistro: string | null = null;
     let factorioExePath: string | null = null;
+
+    let cachedWslStatus: WslProbeStatus | null = null;
+    const getWslStatus = async (): Promise<WslProbeStatus> => {
+      if (cachedWslStatus) return cachedWslStatus;
+      if (platform !== 'win32') {
+        cachedWslStatus = { state: 'unsupported', distro: null, detail: 'Not Windows.' };
+      } else if (options.wslStatusOverride) {
+        cachedWslStatus = options.wslStatusOverride;
+      } else if (options.wslAvailableOverride !== undefined) {
+        cachedWslStatus = options.wslAvailableOverride
+          ? { state: 'ready', distro: null, detail: 'WSL2 available.' }
+          : { state: 'needs_enable', distro: null, detail: 'WSL2 unavailable.' };
+      } else {
+        cachedWslStatus = await probeWslStatus({ platform, execWsl: options.execWsl });
+      }
+      return cachedWslStatus;
+    };
+
+    const resolveReadyWslDistro = async (): Promise<string | null> => {
+      const status = await getWslStatus();
+      if (status.state === 'ready') {
+        return status.distro;
+      }
+      if (status.state === 'engine_ready_no_distro') {
+        onStatus?.('installing');
+        return ensureServerForgeWslDistro(this.toolsDir, onLog, {
+          execWsl: options.execWsl,
+          downloadFile: (url, dest, label) => this.streamDownloadToFile(url, dest, onLog, label),
+          fetchImpl: this.fetchImpl,
+          wslConfigPath: options.wslConfigPath,
+          platform,
+        });
+      }
+      return null;
+    };
 
     // 1. Check if already installed directly inside this instance's serverDir
     const existingInDir = findFactorioExecutableInRoot(serverDir, platform);
@@ -1404,9 +1448,13 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     } else if (platform === 'win32') {
       // Also check if a Linux headless build was already extracted for WSL2 in this instance
       const existingLinuxInDir = findFactorioExecutableInRoot(serverDir, 'linux');
-      if (existingLinuxInDir && (options.wslAvailableOverride ?? (await probeWslAvailable()))) {
-        factorioExePath = existingLinuxInDir;
-        runViaWsl = true;
+      if (existingLinuxInDir) {
+        const wslStatus = await getWslStatus();
+        if (wslStatus.state === 'ready' || wslStatus.state === 'engine_ready_no_distro') {
+          wslDistro = await resolveReadyWslDistro();
+          factorioExePath = existingLinuxInDir;
+          runViaWsl = true;
+        }
       }
     }
 
@@ -1476,7 +1524,6 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (!factorioExePath && platform === 'win32') {
       const cfUser = String(instance.config.FACTORIO_USERNAME ?? '').trim();
       const cfToken = String(instance.config.FACTORIO_TOKEN ?? '').trim();
-      const edition = String(instance.config.FACTORIO_EDITION ?? 'alpha').trim() === 'expansion' ? 'expansion' : 'alpha';
 
       if (cfUser && cfToken) {
         onStatus?.('installing');
@@ -1496,32 +1543,39 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         fs.rmSync(archivePath, { force: true });
         flattenSingleRootSubdir(serverDir, 1);
         factorioExePath = findFactorioExecutableInRoot(serverDir, 'win32');
-      } else if (options.wslAvailableOverride ?? (await probeWslAvailable())) {
-        onStatus?.('installing');
-        const archivePath = path.join(serverDir, 'factorio-headless.tar.xz');
-        onLog(
-          '[Factorio] No local Windows Factorio install found — WSL2 detected! Auto-downloading official free Factorio Linux Headless server...'
-        );
-        await this.streamDownloadToFile(FACTORIO_LINUX_HEADLESS_URL, archivePath, onLog, 'Factorio Headless (WSL2)');
-        onLog('[Factorio] Extracting Factorio Headless archive...');
-        try {
-          await this.extractArchive(archivePath, serverDir);
-        } catch {
-          await new Promise<void>((resolve, reject) => {
-            const proc = spawn('wsl.exe', ['-e', 'tar', '-xJf', toWslPath(archivePath), '-C', toWslPath(serverDir)], {
-              windowsHide: true,
+      } else {
+        const wslStatus = await getWslStatus();
+        if (wslStatus.state === 'ready' || wslStatus.state === 'engine_ready_no_distro') {
+          onStatus?.('installing');
+          wslDistro = await resolveReadyWslDistro();
+          const wslTarPrefix = wslDistro ? ['-d', wslDistro, '-e'] : ['-e'];
+          const archivePath = path.join(serverDir, 'factorio-headless.tar.xz');
+          onLog(
+            '[Factorio] Auto-downloading free official Factorio dedicated server from factorio.com (via WSL2)...'
+          );
+          await this.streamDownloadToFile(FACTORIO_LINUX_HEADLESS_URL, archivePath, onLog, 'Factorio Server (WSL2)');
+          onLog('[Factorio] Extracting Factorio server archive...');
+          try {
+            await this.extractArchive(archivePath, serverDir);
+          } catch {
+            await new Promise<void>((resolve, reject) => {
+              const proc = spawn(
+                'wsl.exe',
+                [...wslTarPrefix, 'tar', '-xJf', toWslPath(archivePath), '-C', toWslPath(serverDir)],
+                { windowsHide: true }
+              );
+              proc.on('error', reject);
+              proc.on('close', (code) =>
+                code === 0 ? resolve() : reject(new Error(`WSL tar extraction exited with code ${code}`))
+              );
             });
-            proc.on('error', reject);
-            proc.on('close', (code) =>
-              code === 0 ? resolve() : reject(new Error(`WSL tar extraction exited with code ${code}`))
-            );
-          });
-        }
-        fs.rmSync(archivePath, { force: true });
-        flattenSingleRootSubdir(serverDir, 1);
-        factorioExePath = findFactorioExecutableInRoot(serverDir, 'linux');
-        if (factorioExePath) {
-          runViaWsl = true;
+          }
+          fs.rmSync(archivePath, { force: true });
+          flattenSingleRootSubdir(serverDir, 1);
+          factorioExePath = findFactorioExecutableInRoot(serverDir, 'linux');
+          if (factorioExePath) {
+            runViaWsl = true;
+          }
         }
       }
     }
@@ -1529,7 +1583,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (!factorioExePath) {
       throw new Error(
         platform === 'win32'
-          ? 'Factorio server binary was not found. Wube only distributes the free no-login headless server for Linux, so on Windows you have 3 easy options: (1) Install Factorio via Steam or GOG on this PC (ServerForge auto-detects it automatically), (2) Enter a local Factorio folder/ZIP path in FACTORIO_SOURCE or your Factorio.com Username + Auth Token (from factorio.com/profile), or (3) Enable WSL2 (`wsl --install`) or switch Runtime to Docker to auto-download the free official Linux headless server.'
+          ? "Factorio server binary was not found. Factorio's developers only publish the free no-login dedicated server for Linux, so on Windows you can: (1) Click 'Auto-Install Free Factorio Runtime' on the Factorio page to enable Windows' built-in Linux runtime (WSL2) once, (2) Install Factorio via Steam or GOG on this PC (auto-detected automatically), or (3) Enter a local Factorio folder/ZIP path in FACTORIO_SOURCE or your Factorio.com Username + Auth Token."
           : `Factorio server binary was not found in ${serverDir} after installation.`
       );
     }
@@ -1542,6 +1596,11 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
+    // Sync Base Game vs Space Age mod list when running the official Linux headless archive
+    if (runViaWsl || platform === 'linux') {
+      syncFactorioHeadlessModList(serverDir, edition);
+    }
+
     // Write isolated config.ini & server-settings.json inside serverDir
     const { configIniPath, serverSettingsPath, saveFilePath } = writeFactorioConfigFiles(serverDir, instance, {
       useWslPaths: runViaWsl,
@@ -1550,6 +1609,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const configArg = runViaWsl ? toWslPath(configIniPath) : configIniPath;
     const settingsArg = runViaWsl ? toWslPath(serverSettingsPath) : serverSettingsPath;
     const saveArg = runViaWsl ? toWslPath(saveFilePath) : saveFilePath;
+    const wslExecPrefix = wslDistro ? ['-d', wslDistro, '-e'] : ['-e'];
 
     // Create an initial save map if saves/ is empty so `--start-server-load-latest` succeeds on first boot
     if (!hasExistingFactorioSave(serverDir) && !options.skipCreateSaveExec) {
@@ -1557,7 +1617,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       onLog(`[Factorio] No world save found yet — creating initial map (${path.basename(saveFilePath)})...`);
       const createCmd = runViaWsl ? 'wsl.exe' : factorioExePath;
       const createArgs = runViaWsl
-        ? ['-e', toWslPath(factorioExePath), '--config', configArg, '--create', saveArg]
+        ? [...wslExecPrefix, toWslPath(factorioExePath), '--config', configArg, '--create', saveArg]
         : ['--config', configArg, '--create', saveArg];
 
       await new Promise<void>((resolve, reject) => {
@@ -1606,7 +1666,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (runViaWsl) {
       return {
         exe: 'wsl.exe',
-        args: ['-e', toWslPath(factorioExePath), ...serverArgs],
+        args: [...wslExecPrefix, toWslPath(factorioExePath), ...serverArgs],
       };
     }
     return {

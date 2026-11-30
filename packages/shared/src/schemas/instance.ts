@@ -931,6 +931,8 @@ export interface FactorioSourceValidation {
   message: string;
 }
 
+export type FactorioWslState = 'ready' | 'engine_ready_no_distro' | 'needs_enable' | 'unsupported';
+
 export interface FactorioReadinessResult {
   platform: string;
   ready: boolean;
@@ -938,9 +940,20 @@ export interface FactorioReadinessResult {
   detectedPath?: string;
   detectedOrigin?: 'instance' | 'steam' | 'registry' | 'gog' | 'standalone' | 'override';
   wslAvailable: boolean;
+  wslState?: FactorioWslState;
+  wslDistro?: string | null;
   dockerAvailable: boolean;
   sourceValidation?: FactorioSourceValidation;
   summary: string;
+}
+
+export interface FactorioRuntimeInstallResult {
+  ok: boolean;
+  needsReboot: boolean;
+  method: 'already_ready' | 'direct' | 'uac' | 'manual';
+  wslState: FactorioWslState;
+  message: string;
+  details?: string;
 }
 
 export type WsServerEvent =

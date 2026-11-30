@@ -15,16 +15,17 @@ export interface ReleaseNoteEntry {
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
     version: '1.5.3',
-    title: 'Windows Factorio Auto-Detection, Space Age Downloads & Guided Setup',
+    title: 'Auto-Download Free Factorio Runtime on Windows, Space Age Support & Guided Setup',
     summary:
-      'Broadens Windows Factorio binary discovery across the Windows Registry, custom Steam libraries, GOG Galaxy, and multiple drives, adds Base Game vs Space Age Windows ZIP download support, and introduces pre-flight readiness detection with an interactive setup card.',
+      'Makes Factorio auto-download the free official dedicated server on Windows 11 via an automatic lightweight WSL2 runtime (with 1-click WSL2 enablement), broadens Steam/GOG/Registry detection, and adds Base Game vs Space Age support.',
     added: [
-      'Windows Registry auto-detection for custom Steam install paths (and all libraryfolders.vdf libraries), Steam App 427520, GOG Galaxy, and Wube standalone Factorio installs, plus multi-drive C:–G: scanning (#181).',
-      'Base Game (alpha) vs Space Age DLC (expansion) selector (FACTORIO_EDITION) for Factorio.com Windows 64-bit ZIP auto-downloads (#181).',
-      'Pre-flight readiness API (POST /api/games/factorio/readiness) and interactive Factorio Setup Card on One-Click Deploy and Instance views with Rescan, live path/folder/ZIP validation, Browse picker, Factorio.com token setup, and WSL2 headless guide (#181).',
+      'Automatic lightweight ServerForge-Linux WSL2 runtime bootstrap (~29 MB Ubuntu Base + root CA certs + mirrored UDP networking) so Windows 11 PCs with WSL2 enabled auto-download and boot the free official Factorio dedicated server on Start with zero login or Ubuntu wizard (#181).',
+      'One-click "Auto-Install Free Factorio Runtime" button (POST /api/games/factorio/install-runtime) to enable WSL2 via Windows UAC without typing PowerShell commands (#181).',
+      'Windows Registry auto-detection for custom Steam install paths (and all libraryfolders.vdf libraries), Steam App 427520, GOG Galaxy, and standalone Factorio installs, plus multi-drive C:–G: scanning (#181).',
+      'Base Game (alpha) vs Space Age DLC (expansion) selector (FACTORIO_EDITION) for both free headless servers and Factorio.com Windows ZIP downloads, plus pre-flight readiness & path validation API (#181).',
     ],
     changed: [
-      'One-Click Deploy now soft-guards Factorio on Windows when no binary or WSL2 is detected yet, letting you create the server cleanly and finish setup on the next screen instead of failing with an immediate start error (#181).',
+      'One-Click Deploy now soft-guards Factorio on Windows when WSL2 is not enabled yet, letting you create the server cleanly and complete one-click runtime setup without an immediate start error (#181).',
       'FACTORIO_SOURCE now automatically strips surrounding quotes (from Windows Explorer "Copy as path") and accepts direct factorio.exe paths as well as extracted wrapper folders (#181).',
     ],
   },

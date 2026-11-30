@@ -10,15 +10,24 @@ import { CatalogService } from '../catalog/catalog-service.js';
 import { QueryService } from '../query/query-service.js';
 import {
   buildFactorioWin64DownloadUrl,
+  cleanWslOutput,
   discoverWindowsFactorioAndSteamPaths,
+  enableWindowsWslRuntime,
+  ensureServerForgeWslDistro,
+  ensureWslMirroredNetworkingConfig,
   findLocalFactorioInstallAsync,
   normalizeFactorioSourceInput,
   parseRegQueryValue,
   parseSteamLibraryFoldersVdf,
   probeFactorioReadiness,
+  probeWslStatus,
+  resolveUbuntuBaseRootfsUrl,
+  SERVERFORGE_WSL_DISTRO,
+  syncFactorioHeadlessModList,
   toWslPath,
   validateFactorioSource,
   writeFactorioConfigFiles,
+  type WslExecFn,
 } from '../runtimes/factorio-helper.js';
 import { NativeProcessRuntimeAdapter } from '../runtimes/native-runtime.js';
 import {
@@ -817,6 +826,199 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
       expect((lockedProbe.json() as { sourceValidation: { message: string } }).sourceValidation.message).toMatch(
         /lockdown/i
       );
+    } finally {
+      await sf.close();
+    }
+  });
+
+  it('detects WSL2 states, configures mirrored .wslconfig, auto-imports ServerForge-Linux, and syncs headless mod-list (Issue #181)', async () => {
+    expect(cleanWslOutput('\uFEFFD\u0000e\u0000f\u0000a\u0000u\u0000l\u0000t\u0000')).toBe('Default');
+
+    // 1. probeWslStatus detects engine_ready_no_distro when WSL2 kernel is ready but 0 distros installed
+    const execNoDistro: WslExecFn = async (_cmd, args) => {
+      if (args.includes('-e')) return { exitCode: 1, stdout: '', stderr: 'Windows Subsystem for Linux has no installed distributions.' };
+      if (args.includes('--status')) return { exitCode: 0, stdout: 'Default Version: 2\nWindows Subsystem for Linux has no installed distributions.', stderr: '' };
+      if (args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      return { exitCode: 1, stdout: '', stderr: '' };
+    };
+    const noDistroStatus = await probeWslStatus({ platform: 'win32', execWsl: execNoDistro });
+    expect(noDistroStatus.state).toBe('engine_ready_no_distro');
+
+    // Readiness treats engine_ready_no_distro as ready: true so Start auto-downloads everything
+    const readinessAuto = await probeFactorioReadiness({
+      platform: 'win32',
+      execWsl: execNoDistro,
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(readinessAuto.ready).toBe(true);
+    expect(readinessAuto.source).toBe('wsl');
+    expect(readinessAuto.wslState).toBe('engine_ready_no_distro');
+
+    // 2. probeWslStatus detects needs_enable when Virtual Machine Platform is disabled
+    const execDisabled: WslExecFn = async (_cmd, args) => {
+      if (args.includes('--status')) {
+        return { exitCode: 1, stdout: 'Please enable the Virtual Machine Platform Windows feature (0x80370102).', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'not enabled' };
+    };
+    expect((await probeWslStatus({ platform: 'win32', execWsl: execDisabled })).state).toBe('needs_enable');
+
+    // 3. ensureWslMirroredNetworkingConfig preserves existing settings and never overwrites explicit networkingMode
+    const cfgDir = makeTempDir('sf-wslcfg-');
+    const cfgPath = path.join(cfgDir, '.wslconfig');
+    expect(ensureWslMirroredNetworkingConfig(cfgPath).updated).toBe(true);
+    expect(fs.readFileSync(cfgPath, 'utf8')).toBe('[wsl2]\nnetworkingMode=mirrored\n');
+    expect(ensureWslMirroredNetworkingConfig(cfgPath).updated).toBe(false);
+
+    fs.writeFileSync(cfgPath, '[wsl2]\nmemory=8GB\n', 'utf8');
+    expect(ensureWslMirroredNetworkingConfig(cfgPath).updated).toBe(true);
+    expect(fs.readFileSync(cfgPath, 'utf8')).toContain('networkingMode=mirrored');
+    expect(fs.readFileSync(cfgPath, 'utf8')).toContain('memory=8GB');
+
+    fs.writeFileSync(cfgPath, '[wsl2]\nnetworkingMode=nat\n', 'utf8');
+    expect(ensureWslMirroredNetworkingConfig(cfgPath).updated).toBe(false);
+    expect(fs.readFileSync(cfgPath, 'utf8')).toContain('networkingMode=nat');
+
+    // 4. resolveUbuntuBaseRootfsUrl picks newest 24.04.x release from SHA256SUMS
+    const mockShaFetch = (async () =>
+      new Response(
+        'aaa  ubuntu-base-24.04.3-base-amd64.tar.gz\nbbb  ubuntu-base-24.04.5-base-amd64.tar.gz\nccc  ubuntu-base-24.04.5-base-arm64.tar.gz\n',
+        { status: 200 }
+      )) as unknown as typeof fetch;
+    expect(await resolveUbuntuBaseRootfsUrl(mockShaFetch)).toContain('ubuntu-base-24.04.5-base-amd64.tar.gz');
+
+    // 5. ensureServerForgeWslDistro silently imports ServerForge-Linux & installs CA certs
+    const toolsDir = makeTempDir('sf-wsl-tools-');
+    let imported = false;
+    const wslCalls: string[][] = [];
+    const mockExecImport: WslExecFn = async (_cmd, args) => {
+      wslCalls.push(args);
+      if (args[0] === '-d' && args[1] === SERVERFORGE_WSL_DISTRO && args[2] === '-e' && args[3] === 'true') {
+        return imported ? { exitCode: 0, stdout: '', stderr: '' } : { exitCode: 1, stdout: '', stderr: 'no distro' };
+      }
+      if (args[0] === '--import' && args[1] === SERVERFORGE_WSL_DISTRO) {
+        imported = true;
+        return { exitCode: 0, stdout: 'Import in progress, this may take a few minutes.', stderr: '' };
+      }
+      if (args[0] === '-d' && args[1] === SERVERFORGE_WSL_DISTRO) {
+        return { exitCode: 0, stdout: '', stderr: '' };
+      }
+      if (args.includes('--status')) return { exitCode: 0, stdout: 'Default Version: 2', stderr: '' };
+      if (args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      return { exitCode: 1, stdout: '', stderr: 'no distro' };
+    };
+
+    const downloadedUrls: string[] = [];
+    const logs: string[] = [];
+    const distro = await ensureServerForgeWslDistro(toolsDir, (l) => logs.push(l), {
+      execWsl: mockExecImport,
+      fetchImpl: mockShaFetch,
+      wslConfigPath: path.join(cfgDir, 'new.wslconfig'),
+      downloadFile: async (url, dest) => {
+        downloadedUrls.push(url);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, 'fake-data');
+      },
+    });
+    expect(distro).toBe(SERVERFORGE_WSL_DISTRO);
+    expect(downloadedUrls.some((u) => u.includes('ubuntu-base-24.04.5-base-amd64.tar.gz'))).toBe(true);
+    expect(downloadedUrls.some((u) => u.includes('cacert.pem'))).toBe(true);
+    expect(wslCalls.some((c) => c[0] === '--import' && c[1] === SERVERFORGE_WSL_DISTRO && c.includes('2'))).toBe(true);
+
+    // 6. syncFactorioHeadlessModList toggles Space Age DLC mods while preserving custom user mods
+    const facDir = makeTempDir('sf-fac-mods-');
+    fs.mkdirSync(path.join(facDir, 'data', 'space-age'), { recursive: true });
+    fs.mkdirSync(path.join(facDir, 'mods'), { recursive: true });
+    fs.writeFileSync(
+      path.join(facDir, 'mods', 'mod-list.json'),
+      JSON.stringify({ mods: [{ name: 'base', enabled: true }, { name: 'my-custom-mod', enabled: true }] }),
+      'utf8'
+    );
+    syncFactorioHeadlessModList(facDir, 'alpha');
+    const alphaMods = (JSON.parse(fs.readFileSync(path.join(facDir, 'mods', 'mod-list.json'), 'utf8')) as {
+      mods: Array<{ name: string; enabled: boolean }>;
+    }).mods;
+    expect(alphaMods.find((m) => m.name === 'space-age')?.enabled).toBe(false);
+    expect(alphaMods.find((m) => m.name === 'my-custom-mod')?.enabled).toBe(true);
+
+    syncFactorioHeadlessModList(facDir, 'expansion');
+    const expMods = (JSON.parse(fs.readFileSync(path.join(facDir, 'mods', 'mod-list.json'), 'utf8')) as {
+      mods: Array<{ name: string; enabled: boolean }>;
+    }).mods;
+    expect(expMods.find((m) => m.name === 'space-age')?.enabled).toBe(true);
+    expect(expMods.find((m) => m.name === 'quality')?.enabled).toBe(true);
+    expect(expMods.find((m) => m.name === 'my-custom-mod')?.enabled).toBe(true);
+  });
+
+  it('supports 1-click WSL2 runtime enablement via enableWindowsWslRuntime and POST /api/games/factorio/install-runtime (Issue #181)', async () => {
+    const tmpDir = makeTempDir('sf-wsl-enable-');
+    const wslCfg = path.join(tmpDir, '.wslconfig');
+
+    // Case 1: Reboot required (exit 3010)
+    const execNeedsReboot: WslExecFn = async (cmd) => {
+      if (cmd === 'powershell.exe') {
+        return { exitCode: 3010, stdout: 'Changes will not be effective until the system is rebooted.', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'not enabled' };
+    };
+    const rebootRes = await enableWindowsWslRuntime({
+      platform: 'win32',
+      isAdmin: true,
+      tmpDir,
+      execWsl: execNeedsReboot,
+      wslConfigPath: wslCfg,
+    });
+    expect(rebootRes.ok).toBe(true);
+    expect(rebootRes.needsReboot).toBe(true);
+    expect(rebootRes.method).toBe('direct');
+    expect(fs.readFileSync(wslCfg, 'utf8')).toContain('networkingMode=mirrored');
+
+    // Case 2: API endpoint enables immediately without reboot when WSL engine becomes active
+    let enabled = false;
+    const execBecomesReady: WslExecFn = async (cmd, args) => {
+      if (cmd === 'powershell.exe') {
+        enabled = true;
+        return { exitCode: 0, stdout: 'Windows Subsystem for Linux installed.', stderr: '' };
+      }
+      if (enabled && args.includes('--status')) return { exitCode: 0, stdout: 'Default Version: 2', stderr: '' };
+      if (enabled && args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      return { exitCode: 1, stdout: '', stderr: 'not enabled' };
+    };
+
+    const apiDataDir = makeTempDir('sf-wsl-api-');
+    const sf = await createServerForgeApp({
+      dataDir: apiDataDir,
+      runtimeMode: 'mock',
+      discordToken: '',
+      platformOverride: 'win32',
+      elevatedAdminOverride: false,
+      factorioProbeOptions: {
+        execWsl: execBecomesReady,
+        findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+      },
+    });
+    try {
+      const setupRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: { username: 'admin', password: 'strong-password-123' },
+      });
+      const { token } = setupRes.json() as { token: string };
+      const headers = { authorization: `Bearer ${token}` };
+
+      const installRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/install-runtime',
+        headers,
+        payload: {},
+      });
+      expect(installRes.statusCode).toBe(200);
+      expect(installRes.json()).toMatchObject({
+        ok: true,
+        needsReboot: false,
+        method: 'uac',
+        wslState: 'engine_ready_no_distro',
+      });
     } finally {
       await sf.close();
     }

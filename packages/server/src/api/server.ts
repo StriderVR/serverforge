@@ -32,6 +32,7 @@ import { DiscordBotService } from '../discord/bot.js';
 import { EMBEDDED_WEB_ASSETS } from '../embedded-assets.js';
 import { QueryService } from '../query/query-service.js';
 import {
+  enableWindowsWslRuntime,
   normalizeFactorioSourceInput,
   probeFactorioReadiness,
   type ProbeFactorioReadinessOptions,
@@ -111,7 +112,10 @@ export interface CreateAppOptions extends Partial<AppConfig> {
   dpapiUnprotectImpl?: (protectedBase64: string) => string;
   elevatedAdminOverride?: boolean;
   updaterInstallModeOverride?: 'exe' | 'source';
-  factorioProbeOptions?: Pick<ProbeFactorioReadinessOptions, 'wslAvailableOverride' | 'findOptions'>;
+  factorioProbeOptions?: Pick<
+    ProbeFactorioReadinessOptions,
+    'wslAvailableOverride' | 'wslStatusOverride' | 'execWsl' | 'findOptions'
+  >;
 }
 
 export interface ServerForgeApp {
@@ -1322,6 +1326,22 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       };
     }
 
+    return result;
+  });
+
+  app.post('/api/games/factorio/install-runtime', { preHandler: requireAuth }, async (req) => {
+    const result = await enableWindowsWslRuntime({
+      platform: platformOverride,
+      isAdmin: isElevatedAdmin,
+      tmpDir: path.join(config.dataDir, 'tmp'),
+      execWsl: factorioProbeOptions?.execWsl,
+    });
+    db.addAuditLog({
+      actor: req.authUser?.username || 'admin',
+      source: 'web',
+      action: 'factorio:install_runtime',
+      details: `ok=${result.ok}, needsReboot=${result.needsReboot}, method=${result.method}, wslState=${result.wslState}`,
+    });
     return result;
   });
 
