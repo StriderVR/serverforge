@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import type {
   BackupPolicy,
+  FactorioReadinessResult,
   GameTemplate,
   HostMetrics,
   InstanceUpdateCheckResult,
@@ -33,6 +34,7 @@ import type {
 import { api, formatHostSourceLabel, formatRemaining, type InstanceDetail, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ConfirmDialogOptions } from './ConfirmModal';
+import { FactorioSetupCard, type FactorioConfigValues } from './FactorioSetupCard';
 import { FilesTab } from './instance/FilesTab';
 import { MinecraftPropertiesTab } from './instance/MinecraftPropertiesTab';
 import { MinecraftVersionTab } from './instance/MinecraftVersionTab';
@@ -153,8 +155,19 @@ export function InstanceDetailPage({
   const [updateRestart, setUpdateRestart] = useState(true);
   const [updateTargetVersion, setUpdateTargetVersion] = useState('');
   const [updatingServer, setUpdatingServer] = useState(false);
+  const [factorioReadiness, setFactorioReadiness] = useState<FactorioReadinessResult | null>(null);
+  const [factorioLoading, setFactorioLoading] = useState(false);
+  const [factorioError, setFactorioError] = useState<string | null>(null);
+  const [factorioDraft, setFactorioDraft] = useState<FactorioConfigValues>({
+    FACTORIO_SOURCE: '',
+    FACTORIO_USERNAME: '',
+    FACTORIO_TOKEN: '',
+    FACTORIO_EDITION: 'alpha',
+  });
+  const [factorioDirty, setFactorioDirty] = useState(false);
   const logEndRef = useRef<HTMLDivElement | null>(null);
   const autoBootTriggeredRef = useRef(false);
+  const factorioProbeSeqRef = useRef(0);
 
   const loadDetail = async (syncForm = true) => {
     try {
@@ -162,6 +175,14 @@ export function InstanceDetailPage({
       setDetail(data);
       if (syncForm) {
         setEditConfig(data.config);
+        setFactorioDraft({
+          FACTORIO_SOURCE: String(data.config.FACTORIO_SOURCE ?? ''),
+          FACTORIO_USERNAME: String(data.config.FACTORIO_USERNAME ?? ''),
+          FACTORIO_TOKEN: String(data.config.FACTORIO_TOKEN ?? ''),
+          FACTORIO_EDITION:
+            String(data.config.FACTORIO_EDITION ?? 'alpha') === 'expansion' ? 'expansion' : 'alpha',
+        });
+        setFactorioDirty(false);
         const mergedPorts: Record<string, number> = {};
         const tpl = catalog.find((t) => t.id === data.gameId);
         for (const p of tpl?.ports ?? []) {
@@ -190,6 +211,9 @@ export function InstanceDetailPage({
     autoBootTriggeredRef.current = false;
     setShowUpdatePanel(false);
     setUpdateCheck(null);
+    setFactorioReadiness(null);
+    setFactorioError(null);
+    setFactorioDirty(false);
     void api
       .checkInstanceUpdate(instanceId)
       .then((res) => {
@@ -354,6 +378,57 @@ export function InstanceDetailPage({
     }
   }, [autoBoot, detail?.id, detail?.status]);
 
+  const isFactorioNativeStopped = Boolean(
+    detail &&
+      detail.gameId === 'factorio' &&
+      detail.runtime === 'native' &&
+      (detail.status === 'stopped' || detail.status === 'error')
+  );
+
+  const runFactorioProbe = useCallback(
+    async (override?: Partial<FactorioConfigValues>) => {
+      if (!detail) return;
+      const seq = ++factorioProbeSeqRef.current;
+      const merged: FactorioConfigValues = {
+        ...factorioDraft,
+        ...override,
+      };
+      setFactorioLoading(true);
+      setFactorioError(null);
+      try {
+        const res = await api.checkFactorioReadiness({
+          instanceId: detail.id,
+          sourceOverride: merged.FACTORIO_SOURCE,
+          username: merged.FACTORIO_USERNAME,
+          token: merged.FACTORIO_TOKEN,
+          edition: merged.FACTORIO_EDITION,
+        });
+        if (seq === factorioProbeSeqRef.current) {
+          setFactorioReadiness(res);
+        }
+      } catch (err) {
+        if (seq === factorioProbeSeqRef.current) {
+          setFactorioError(err instanceof Error ? err.message : 'Factorio readiness check failed');
+        }
+      } finally {
+        if (seq === factorioProbeSeqRef.current) {
+          setFactorioLoading(false);
+        }
+      }
+    },
+    [detail?.id, factorioDraft]
+  );
+
+  useEffect(() => {
+    if (!isFactorioNativeStopped) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void runFactorioProbe();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [isFactorioNativeStopped, runFactorioProbe]);
+
   if (!detail) {
     return (
       <div className="panel panel-body">
@@ -370,6 +445,48 @@ export function InstanceDetailPage({
   const template = catalog.find((t) => t.id === detail.gameId);
   const isRunning = detail.status === 'running';
   const isStopped = detail.status === 'stopped' || detail.status === 'error';
+
+  const hasFactorioBinaryError = Boolean(
+    detail.lastError && /factorio server binary was not found|invalid factorio_source/i.test(detail.lastError)
+  );
+  const showFactorioSetupCard =
+    isFactorioNativeStopped &&
+    (factorioDirty ||
+      hasFactorioBinaryError ||
+      (factorioReadiness !== null && !factorioReadiness.ready) ||
+      Boolean(factorioError));
+
+  const handleFactorioSaveOnly = async (values: FactorioConfigValues) => {
+    const nextConfig = {
+      ...detail.config,
+      ...values,
+    };
+    const ok = await runAction(
+      () => api.updateInstanceConfig(detail.id, { config: nextConfig }),
+      'Factorio setup saved.'
+    );
+    if (ok) {
+      setFactorioDirty(false);
+      void runFactorioProbe(values);
+    }
+  };
+
+  const handleFactorioSaveAndStart = async (values: FactorioConfigValues) => {
+    const nextConfig = {
+      ...detail.config,
+      ...values,
+    };
+    const ok = await runAction(async () => {
+      if (factorioDirty) {
+        await api.updateInstanceConfig(detail.id, { config: nextConfig });
+        setFactorioDirty(false);
+      }
+      await api.startInstance(detail.id, { temporary: false });
+    }, 'Factorio server started.');
+    if (ok) {
+      setFactorioDirty(false);
+    }
+  };
 
   const activityTitle =
     detail.status === 'stopping'
@@ -965,6 +1082,28 @@ export function InstanceDetailPage({
           </div>
         )}
 
+      {showFactorioSetupCard && (
+        <FactorioSetupCard
+          mode="instance"
+          values={factorioDraft}
+          readiness={factorioReadiness}
+          loading={factorioLoading}
+          dirty={factorioDirty}
+          busy={busy}
+          error={factorioError}
+          onChangeValues={(patch) => {
+            setFactorioDraft((prev) => ({ ...prev, ...patch }));
+            setFactorioDirty(true);
+          }}
+          onRescan={runFactorioProbe}
+          onSaveOnly={handleFactorioSaveOnly}
+          onSaveAndStart={handleFactorioSaveAndStart}
+          onStartNow={() =>
+            runAction(() => api.startInstance(detail.id, { temporary: false }), 'Factorio server started.')
+          }
+        />
+      )}
+
       <div className="tabs">
         <button className={`tab-btn ${tab === 'console' ? 'active' : ''}`} onClick={() => setTab('console')}>
           Live Console
@@ -1205,12 +1344,16 @@ export function InstanceDetailPage({
                     id={`edit-${field.key}`}
                     className="select"
                     disabled={!isStopped}
-                    value={String(editConfig[field.key] ?? '')}
+                    value={String(editConfig[field.key] ?? field.default ?? '')}
                     onChange={(e) => setEditConfig((p) => ({ ...p, [field.key]: e.target.value }))}
                   >
                     {field.options.map((opt) => (
                       <option key={opt} value={opt}>
-                        {opt}
+                        {field.key === 'FACTORIO_EDITION'
+                          ? opt === 'expansion'
+                            ? 'Space Age DLC (expansion)'
+                            : 'Base Game (alpha)'
+                          : opt}
                       </option>
                     ))}
                   </select>

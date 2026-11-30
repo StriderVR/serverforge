@@ -1,13 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Layers, Play, Rocket } from 'lucide-react';
 import {
   groupCatalogTemplates,
+  type FactorioEdition,
+  type FactorioReadinessResult,
   type GameTemplate,
   type HostMetrics,
   type RuntimeKind,
 } from '@serverforge/shared';
 import { api } from '../api';
 import { CurseForgeBrowser, type SelectedCurseForgePack } from './CurseForgeBrowser';
+import { FactorioSetupCard, type FactorioConfigValues } from './FactorioSetupCard';
 import { ModrinthBrowser, type SelectedModrinthPack } from './ModrinthBrowser';
 
 interface DeployPageProps {
@@ -50,11 +53,72 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [ports, setPorts] = useState<Record<string, number>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [factorioReadiness, setFactorioReadiness] = useState<FactorioReadinessResult | null>(null);
+  const [factorioLoading, setFactorioLoading] = useState(false);
+  const [factorioError, setFactorioError] = useState<string | null>(null);
 
   const lastTileKeyRef = useRef<string | null>(null);
   const lastTemplateRef = useRef<GameTemplate | null>(null);
   const lastAutoNameRef = useRef<string>('');
   const lastRecommendedRamRef = useRef<number>(4);
+  const factorioProbeSeqRef = useRef<number>(0);
+
+  const isFactorioNative = selected?.id === 'factorio' && runtime === 'native';
+  const factorioValues: FactorioConfigValues = useMemo(
+    () => ({
+      FACTORIO_SOURCE: String(config.FACTORIO_SOURCE ?? ''),
+      FACTORIO_USERNAME: String(config.FACTORIO_USERNAME ?? ''),
+      FACTORIO_TOKEN: String(config.FACTORIO_TOKEN ?? ''),
+      FACTORIO_EDITION:
+        String(config.FACTORIO_EDITION ?? 'alpha') === 'expansion' ? 'expansion' : 'alpha',
+    }),
+    [config.FACTORIO_SOURCE, config.FACTORIO_USERNAME, config.FACTORIO_TOKEN, config.FACTORIO_EDITION]
+  );
+
+  const runFactorioProbe = useCallback(
+    async (override?: Partial<FactorioConfigValues>) => {
+      const seq = ++factorioProbeSeqRef.current;
+      const merged: FactorioConfigValues = {
+        ...factorioValues,
+        ...override,
+      };
+      setFactorioLoading(true);
+      setFactorioError(null);
+      try {
+        const res = await api.checkFactorioReadiness({
+          sourceOverride: merged.FACTORIO_SOURCE,
+          username: merged.FACTORIO_USERNAME,
+          token: merged.FACTORIO_TOKEN,
+          edition: merged.FACTORIO_EDITION,
+        });
+        if (seq === factorioProbeSeqRef.current) {
+          setFactorioReadiness(res);
+        }
+      } catch (err) {
+        if (seq === factorioProbeSeqRef.current) {
+          setFactorioError(err instanceof Error ? err.message : 'Factorio readiness check failed');
+        }
+      } finally {
+        if (seq === factorioProbeSeqRef.current) {
+          setFactorioLoading(false);
+        }
+      }
+    },
+    [factorioValues]
+  );
+
+  useEffect(() => {
+    if (!isFactorioNative) {
+      setFactorioReadiness(null);
+      setFactorioError(null);
+      setFactorioLoading(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void runFactorioProbe();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [isFactorioNative, runFactorioProbe]);
 
   useEffect(() => {
     if (!selected || !activeTile) return;
@@ -180,6 +244,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   });
 
   const showDockerOption = Boolean(selected?.runtimes.docker && (dockerAvailable || !selected?.runtimes.native));
+  const factorioNeedsSetup = Boolean(isFactorioNative && factorioReadiness && !factorioReadiness.ready);
 
   return (
     <div>
@@ -346,6 +411,23 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               </div>
             )}
 
+            {isFactorioNative && (
+              <FactorioSetupCard
+                mode="deploy"
+                values={factorioValues}
+                readiness={factorioReadiness}
+                loading={factorioLoading}
+                error={factorioError}
+                onChangeValues={(patch) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    ...patch,
+                  }))
+                }
+                onRescan={runFactorioProbe}
+              />
+            )}
+
             <div className="form-grid">
               <div className="field">
                 <label htmlFor="deploy-name">Instance Display Name</label>
@@ -443,82 +525,119 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                 </div>
               ))}
 
-              {visibleConfigFields.map((field) => (
-                <div key={field.key} className="field">
-                  <label htmlFor={`cfg-${field.key}`}>
-                    {field.label} {field.autoGenerate ? '(auto-generated if blank)' : ''}
-                  </label>
+              {visibleConfigFields
+                .filter(
+                  (field) =>
+                    !factorioNeedsSetup ||
+                    !['FACTORIO_SOURCE', 'FACTORIO_USERNAME', 'FACTORIO_TOKEN', 'FACTORIO_EDITION'].includes(field.key)
+                )
+                .map((field) => (
+                  <div key={field.key} className="field">
+                    <label htmlFor={`cfg-${field.key}`}>
+                      {field.label} {field.autoGenerate ? '(auto-generated if blank)' : ''}
+                    </label>
 
-                  {field.type === 'select' && field.options ? (
-                    <select
-                      id={`cfg-${field.key}`}
-                      className="select"
-                      value={String(config[field.key] ?? field.default ?? '')}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                    >
-                      {field.options.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.type === 'boolean' ? (
-                    <label className="checkbox-row">
+                    {field.type === 'select' && field.options ? (
+                      <select
+                        id={`cfg-${field.key}`}
+                        className="select"
+                        value={String(config[field.key] ?? field.default ?? '')}
+                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                      >
+                        {field.options.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {field.key === 'FACTORIO_EDITION'
+                              ? opt === 'expansion'
+                                ? 'Space Age DLC (expansion)'
+                                : 'Base Game (alpha)'
+                              : opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : field.type === 'boolean' ? (
+                      <label className="checkbox-row">
+                        <input
+                          id={`cfg-${field.key}`}
+                          type="checkbox"
+                          checked={Boolean(config[field.key])}
+                          onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.checked }))}
+                        />
+                        <span>Enabled</span>
+                      </label>
+                    ) : field.type === 'number' ? (
                       <input
                         id={`cfg-${field.key}`}
-                        type="checkbox"
-                        checked={Boolean(config[field.key])}
-                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.checked }))}
+                        type="number"
+                        className="input tabular"
+                        min={field.min}
+                        max={field.max}
+                        value={Number(config[field.key] ?? field.default ?? 0)}
+                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: Number(e.target.value) }))}
                       />
-                      <span>Enabled</span>
-                    </label>
-                  ) : field.type === 'number' ? (
-                    <input
-                      id={`cfg-${field.key}`}
-                      type="number"
-                      className="input tabular"
-                      min={field.min}
-                      max={field.max}
-                      value={Number(config[field.key] ?? field.default ?? 0)}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: Number(e.target.value) }))}
-                    />
-                  ) : (
-                    <input
-                      id={`cfg-${field.key}`}
-                      type={field.type === 'secret' ? 'password' : 'text'}
-                      className="input"
-                      placeholder={field.autoGenerate ? 'Leave blank to auto-generate securely' : ''}
-                      value={String(config[field.key] ?? '')}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                    />
-                  )}
+                    ) : (
+                      <input
+                        id={`cfg-${field.key}`}
+                        type={field.type === 'secret' ? 'password' : 'text'}
+                        className="input"
+                        placeholder={field.autoGenerate ? 'Leave blank to auto-generate securely' : ''}
+                        value={String(config[field.key] ?? '')}
+                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                      />
+                    )}
 
-                  {field.description && <span className="field-hint">{field.description}</span>}
-                </div>
-              ))}
+                    {field.description && <span className="field-hint">{field.description}</span>}
+                  </div>
+                ))}
             </div>
 
             <div className="btn-row" style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--border-subtle)' }}>
-              <button
-                id="deploy-and-start-btn"
-                type="button"
-                className="btn btn-primary"
-                disabled={submitting || name.trim().length < 2}
-                onClick={() => handleDeploy(true)}
-              >
-                <Rocket size={15} />
-                {submitting ? 'Deploying...' : 'Deploy & Boot Now'}
-              </button>
-              <button
-                id="deploy-stopped-btn"
-                type="button"
-                className="btn"
-                disabled={submitting || name.trim().length < 2}
-                onClick={() => handleDeploy(false)}
-              >
-                <Play size={14} />
-                Deploy Ready (Boot Later)
-              </button>
+              {factorioNeedsSetup ? (
+                <>
+                  <button
+                    id="deploy-stopped-btn"
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={submitting || name.trim().length < 2}
+                    onClick={() => handleDeploy(false)}
+                  >
+                    <Play size={14} />
+                    {submitting ? 'Creating...' : 'Create Server (Finish Setup Next)'}
+                  </button>
+                  <button
+                    id="deploy-and-start-btn"
+                    type="button"
+                    className="btn"
+                    disabled={submitting || name.trim().length < 2}
+                    onClick={() => handleDeploy(true)}
+                  >
+                    <Rocket size={15} />
+                    Deploy &amp; Try Boot Anyway
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    id="deploy-and-start-btn"
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={submitting || name.trim().length < 2}
+                    onClick={() => handleDeploy(true)}
+                  >
+                    <Rocket size={15} />
+                    {submitting ? 'Deploying...' : 'Deploy & Boot Now'}
+                  </button>
+                  <button
+                    id="deploy-stopped-btn"
+                    type="button"
+                    className="btn"
+                    disabled={submitting || name.trim().length < 2}
+                    onClick={() => handleDeploy(false)}
+                  >
+                    <Play size={14} />
+                    Deploy Ready (Boot Later)
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </section>

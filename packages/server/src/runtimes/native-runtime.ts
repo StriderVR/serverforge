@@ -17,11 +17,14 @@ import {
   buildFactorioWin64DownloadUrl,
   FACTORIO_LINUX_HEADLESS_URL,
   findFactorioExecutableInRoot,
-  findLocalFactorioInstall,
+  findLocalFactorioInstallAsync,
   hasExistingFactorioSave,
+  normalizeFactorioSourceInput,
   probeWslAvailable,
   toWslPath,
+  validateFactorioSource,
   writeFactorioConfigFiles,
+  type RegQueryFn,
 } from './factorio-helper.js';
 import {
   buildJavaEnv,
@@ -1383,6 +1386,9 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       platform?: NodeJS.Platform;
       searchDirs?: string[];
       steamVdfPaths?: string[];
+      regQuery?: RegQueryFn;
+      skipRegistry?: boolean;
+      skipDefaultWindowsScan?: boolean;
       wslAvailableOverride?: boolean;
       skipCreateSaveExec?: boolean;
     } = {}
@@ -1404,34 +1410,31 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
-    // 2. Optional user-provided FACTORIO_SOURCE (local directory, archive path, or URL)
-    const sourceOverride = String(instance.config.FACTORIO_SOURCE ?? '').trim();
+    // 2. Optional user-provided FACTORIO_SOURCE (local directory, direct executable, archive path, or URL)
+    const sourceOverride = normalizeFactorioSourceInput(String(instance.config.FACTORIO_SOURCE ?? ''));
     if (!factorioExePath && sourceOverride) {
-      if (fs.existsSync(sourceOverride) && fs.statSync(sourceOverride).isDirectory()) {
-        const exeInOverride = findFactorioExecutableInRoot(sourceOverride, platform);
-        if (!exeInOverride) {
-          throw new Error(
-            `FACTORIO_SOURCE folder "${sourceOverride}" does not contain a Factorio executable (expected bin/x64/${platform === 'win32' ? 'factorio.exe' : 'factorio'}).`
-          );
-        }
-        onLog(`[Factorio] Using Factorio installation from ${sourceOverride}.`);
-        factorioExePath = exeInOverride;
+      const validation = validateFactorioSource(sourceOverride, platform);
+      if (!validation.valid) {
+        throw new Error(`Invalid FACTORIO_SOURCE "${sourceOverride}": ${validation.message}`);
+      }
+      if ((validation.kind === 'directory' || validation.kind === 'executable') && validation.resolvedPath) {
+        onLog(`[Factorio] Using Factorio installation from ${validation.resolvedPath}.`);
+        factorioExePath = validation.resolvedPath;
       } else {
         onStatus?.('installing');
-        const ext = sourceOverride.toLowerCase().endsWith('.tar.xz')
+        const lowerSource = sourceOverride.toLowerCase();
+        const ext = lowerSource.endsWith('.tar.xz')
           ? '.tar.xz'
-          : sourceOverride.toLowerCase().endsWith('.tar.gz')
+          : lowerSource.endsWith('.tar.gz') || lowerSource.endsWith('.tgz')
             ? '.tar.gz'
             : '.zip';
         const archivePath = path.join(serverDir, `factorio-source${ext}`);
-        if (/^https?:\/\//i.test(sourceOverride)) {
+        if (validation.kind === 'url') {
           onLog('[Factorio] Downloading Factorio archive from FACTORIO_SOURCE URL...');
           await this.streamDownloadToFile(sourceOverride, archivePath, onLog, 'Factorio Server');
-        } else if (fs.existsSync(sourceOverride)) {
+        } else {
           onLog(`[Factorio] Copying local Factorio archive from ${sourceOverride}...`);
           fs.copyFileSync(sourceOverride, archivePath);
-        } else {
-          throw new Error(`FACTORIO_SOURCE path not found: ${sourceOverride}`);
         }
         onLog('[Factorio] Extracting Factorio archive...');
         await this.extractArchive(archivePath, serverDir);
@@ -1441,11 +1444,14 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
-    // 3. Auto-detect local Steam / standalone installation (Windows) or download free headless (Linux)
+    // 3. Auto-detect local Steam / GOG / Registry / standalone installation (Windows) or download free headless (Linux)
     if (!factorioExePath) {
-      const localDetected = findLocalFactorioInstall(serverDir, platform, {
+      const localDetected = await findLocalFactorioInstallAsync(serverDir, platform, {
         searchDirs: options.searchDirs,
         steamVdfPaths: options.steamVdfPaths,
+        regQuery: options.regQuery,
+        skipRegistry: options.skipRegistry,
+        skipDefaultWindowsScan: options.skipDefaultWindowsScan,
       });
       if (localDetected) {
         onLog(
@@ -1470,16 +1476,20 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (!factorioExePath && platform === 'win32') {
       const cfUser = String(instance.config.FACTORIO_USERNAME ?? '').trim();
       const cfToken = String(instance.config.FACTORIO_TOKEN ?? '').trim();
+      const edition = String(instance.config.FACTORIO_EDITION ?? 'alpha').trim() === 'expansion' ? 'expansion' : 'alpha';
 
       if (cfUser && cfToken) {
         onStatus?.('installing');
         const archivePath = path.join(serverDir, 'factorio-win64.zip');
-        onLog('[Factorio] Downloading official Factorio Windows 64-bit ZIP using Factorio.com credentials...');
+        const editionLabel = edition === 'expansion' ? 'Space Age' : 'Base Game';
+        onLog(
+          `[Factorio] Downloading official Factorio Windows 64-bit ZIP (${editionLabel}) using Factorio.com credentials...`
+        );
         await this.streamDownloadToFile(
-          buildFactorioWin64DownloadUrl(cfUser, cfToken),
+          buildFactorioWin64DownloadUrl(cfUser, cfToken, edition),
           archivePath,
           onLog,
-          'Factorio Windows ZIP'
+          `Factorio Windows ZIP (${editionLabel})`
         );
         onLog('[Factorio] Extracting Factorio Windows ZIP...');
         await this.extractArchive(archivePath, serverDir);
@@ -1519,7 +1529,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (!factorioExePath) {
       throw new Error(
         platform === 'win32'
-          ? 'Factorio server binary was not found. Wube only distributes the free no-login headless server for Linux, so on Windows you have 3 easy options: (1) Install Factorio via Steam on this PC (ServerForge auto-detects it automatically), (2) Open Server Configuration and enter your Factorio.com Username + Auth Token (from factorio.com/profile) or a local Factorio ZIP/folder path in FACTORIO_SOURCE, or (3) Enable WSL2 (`wsl --install`) or switch Runtime to Docker to auto-download the free official Linux headless server.'
+          ? 'Factorio server binary was not found. Wube only distributes the free no-login headless server for Linux, so on Windows you have 3 easy options: (1) Install Factorio via Steam or GOG on this PC (ServerForge auto-detects it automatically), (2) Enter a local Factorio folder/ZIP path in FACTORIO_SOURCE or your Factorio.com Username + Auth Token (from factorio.com/profile), or (3) Enable WSL2 (`wsl --install`) or switch Runtime to Docker to auto-download the free official Linux headless server.'
           : `Factorio server binary was not found in ${serverDir} after installation.`
       );
     }

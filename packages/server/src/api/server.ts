@@ -8,8 +8,10 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BackupPolicySchema,
   CreateInstanceInputSchema,
+  FactorioReadinessInputSchema,
   FirewallApplyInputSchema,
   ImportServerInputSchema,
+  SECRET_MASK_SENTINEL,
   StartInstanceInputSchema,
   SystemSettingsSchema,
   UpdateInstanceConfigInputSchema,
@@ -29,6 +31,11 @@ import { AppDatabase } from '../db/database.js';
 import { DiscordBotService } from '../discord/bot.js';
 import { EMBEDDED_WEB_ASSETS } from '../embedded-assets.js';
 import { QueryService } from '../query/query-service.js';
+import {
+  normalizeFactorioSourceInput,
+  probeFactorioReadiness,
+  type ProbeFactorioReadinessOptions,
+} from '../runtimes/factorio-helper.js';
 import { RuntimeManager } from '../runtimes/runtime-manager.js';
 import { BackupSchedulerService } from '../services/backup-scheduler.js';
 import { ConnectivityService } from '../services/connectivity-service.js';
@@ -104,6 +111,7 @@ export interface CreateAppOptions extends Partial<AppConfig> {
   dpapiUnprotectImpl?: (protectedBase64: string) => string;
   elevatedAdminOverride?: boolean;
   updaterInstallModeOverride?: 'exe' | 'source';
+  factorioProbeOptions?: Pick<ProbeFactorioReadinessOptions, 'wslAvailableOverride' | 'findOptions'>;
 }
 
 export interface ServerForgeApp {
@@ -151,6 +159,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     dpapiUnprotectImpl,
     elevatedAdminOverride,
     updaterInstallModeOverride,
+    factorioProbeOptions,
     ...configOverrides
   } = overrides;
   const config = loadConfig(configOverrides);
@@ -1244,6 +1253,76 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       return reply.status(400).send({ error: 'Only custom imported templates can be deleted.' });
     }
     return { ok: true };
+  });
+
+  app.post('/api/games/factorio/readiness', { preHandler: requireAuth }, async (req, reply) => {
+    const parsed = FactorioReadinessInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: formatZodIssues('Invalid readiness check input', parsed.error.issues), issues: parsed.error.issues });
+    }
+
+    let serverDir = '';
+    let effectiveSource = parsed.data.sourceOverride ?? '';
+    let effectiveUsername = parsed.data.username ?? '';
+    let effectiveToken = parsed.data.token ?? '';
+    let effectiveEdition: 'alpha' | 'expansion' = parsed.data.edition ?? 'alpha';
+
+    if (parsed.data.instanceId) {
+      const inst = orchestrator.getInstance(parsed.data.instanceId);
+      if (!inst) {
+        return reply.status(404).send({ error: 'Instance not found' });
+      }
+      serverDir = inst.externalDir
+        ? path.resolve(inst.externalDir)
+        : path.join(orchestrator.getInstanceDir(inst.id), 'server');
+      if (parsed.data.sourceOverride === undefined) {
+        effectiveSource = String(inst.config.FACTORIO_SOURCE ?? '');
+      }
+      if (parsed.data.username === undefined) {
+        effectiveUsername = String(inst.config.FACTORIO_USERNAME ?? '');
+      }
+      if (parsed.data.token === undefined || parsed.data.token === SECRET_MASK_SENTINEL) {
+        effectiveToken = String(inst.config.FACTORIO_TOKEN ?? '');
+      }
+      if (parsed.data.edition === undefined) {
+        effectiveEdition = inst.config.FACTORIO_EDITION === 'expansion' ? 'expansion' : 'alpha';
+      }
+    }
+
+    const settings = db.getSettings(config.publicHost);
+    const normalizedSource = normalizeFactorioSourceInput(effectiveSource);
+    const lockdownBlockedSource =
+      Boolean(settings.lockHostFsBrowsing) &&
+      Boolean(normalizedSource) &&
+      !/^https?:\/\//i.test(normalizedSource) &&
+      !isPathInsideDir(config.dataDir, normalizedSource);
+
+    const runtimes = await runtimeManager.getAvailability();
+    const result = await probeFactorioReadiness({
+      serverDir,
+      sourceOverride: lockdownBlockedSource ? '' : normalizedSource,
+      username: effectiveUsername,
+      token: effectiveToken,
+      edition: effectiveEdition,
+      platform: platformOverride,
+      dockerAvailable: runtimes.docker,
+      ...factorioProbeOptions,
+    });
+
+    if (lockdownBlockedSource) {
+      return {
+        ...result,
+        sourceValidation: {
+          valid: false,
+          message:
+            'Host filesystem lockdown is enabled. Disable Lock Host Filesystem Browsing in Settings -> Security & Audit to validate arbitrary local paths.',
+        },
+      };
+    }
+
+    return result;
   });
 
   // --- Server Instances ---

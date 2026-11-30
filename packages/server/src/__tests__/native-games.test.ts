@@ -4,13 +4,20 @@ import os from 'node:os';
 import path from 'node:path';
 import archiver from 'archiver';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ServerInstance } from '@serverforge/shared';
+import { SECRET_MASK_SENTINEL, type ServerInstance } from '@serverforge/shared';
+import { createServerForgeApp } from '../api/server.js';
 import { CatalogService } from '../catalog/catalog-service.js';
 import { QueryService } from '../query/query-service.js';
 import {
   buildFactorioWin64DownloadUrl,
+  discoverWindowsFactorioAndSteamPaths,
+  findLocalFactorioInstallAsync,
+  normalizeFactorioSourceInput,
+  parseRegQueryValue,
   parseSteamLibraryFoldersVdf,
+  probeFactorioReadiness,
   toWslPath,
+  validateFactorioSource,
   writeFactorioConfigFiles,
 } from '../runtimes/factorio-helper.js';
 import { NativeProcessRuntimeAdapter } from '../runtimes/native-runtime.js';
@@ -449,7 +456,7 @@ describe('Native SteamCMD & Factorio Auto-Provisioning (Issues #38, #39, #40, #4
     expect(fs.existsSync(plan.exe)).toBe(true);
   }, 30_000);
 
-  it('normalizes legacy factorio.yaml on disk to expose FACTORIO_SOURCE, FACTORIO_USERNAME, and FACTORIO_TOKEN (Issue #39)', () => {
+  it('normalizes legacy factorio.yaml on disk to expose FACTORIO_SOURCE, FACTORIO_USERNAME, FACTORIO_TOKEN, and FACTORIO_EDITION (Issues #39, #181)', () => {
     const builtInDir = makeTempDir('sf-cat-fac-builtin-');
     const customDir = makeTempDir('sf-cat-fac-custom-');
     const fullYaml = fs.readFileSync(path.resolve(process.cwd(), '../../catalog/games/factorio.yaml'), 'utf8');
@@ -462,5 +469,356 @@ describe('Native SteamCMD & Factorio Auto-Provisioning (Issues #38, #39, #40, #4
     expect(keys).toContain('FACTORIO_SOURCE');
     expect(keys).toContain('FACTORIO_USERNAME');
     expect(keys).toContain('FACTORIO_TOKEN');
+    expect(keys).toContain('FACTORIO_EDITION');
+    const editionField = tpl.configFields.find((f) => f.key === 'FACTORIO_EDITION')!;
+    expect(editionField.type).toBe('select');
+    expect(editionField.options).toEqual(['alpha', 'expansion']);
+    expect(editionField.default).toBe('alpha');
+  });
+
+  it('parses reg.exe output and discovers custom Steam library & GOG Factorio installs via Windows Registry (Issue #181)', async () => {
+    const regOutSteam = `
+HKEY_CURRENT_USER\\Software\\Valve\\Steam
+    SteamPath    REG_SZ    d:/games/steam
+`;
+    expect(parseRegQueryValue(regOutSteam, 'SteamPath')).toBe('d:\\games\\steam');
+
+    const regOutGog = `
+HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
+    path    REG_EXPAND_SZ    F:\\GOG Games\\Factorio
+`;
+    expect(parseRegQueryValue(regOutGog, 'path')).toBe('F:\\GOG Games\\Factorio');
+    expect(parseRegQueryValue('ERROR: The system was unable to find the specified registry key.', 'path')).toBeNull();
+
+    // Custom Steam install discovered from Registry -> libraryfolders.vdf -> external library -> Factorio
+    const customSteamRoot = makeTempDir('sf-reg-steam-root-');
+    const externalLibraryRoot = makeTempDir('sf-reg-steam-lib-');
+    fs.mkdirSync(path.join(customSteamRoot, 'steamapps'), { recursive: true });
+    fs.writeFileSync(
+      path.join(customSteamRoot, 'steamapps', 'libraryfolders.vdf'),
+      `"libraryfolders"\n{\n  "0"\n  {\n    "path"\t\t"${externalLibraryRoot.replace(/\\/g, '\\\\')}"\n  }\n}\n`,
+      'utf8'
+    );
+    const externalFactorioExe = path.join(
+      externalLibraryRoot,
+      'steamapps',
+      'common',
+      'Factorio',
+      'bin',
+      'x64',
+      'factorio.exe'
+    );
+    fs.mkdirSync(path.dirname(externalFactorioExe), { recursive: true });
+    fs.writeFileSync(externalFactorioExe, 'fake-steam-exe');
+
+    const mockRegSteam = async (key: string, valueName: string): Promise<string | null> => {
+      if (key === 'HKCU\\Software\\Valve\\Steam' && valueName === 'SteamPath') {
+        return customSteamRoot;
+      }
+      return null;
+    };
+
+    const discovery = await discoverWindowsFactorioAndSteamPaths({ regQuery: mockRegSteam });
+    expect(discovery.steamRoots).toEqual([customSteamRoot]);
+
+    const detectedSteam = await findLocalFactorioInstallAsync('', 'win32', {
+      regQuery: mockRegSteam,
+      skipDefaultWindowsScan: true,
+    });
+    expect(detectedSteam).not.toBeNull();
+    expect(detectedSteam!.exePath).toBe(externalFactorioExe);
+    expect(detectedSteam!.origin).toBe('steam');
+
+    // GOG Galaxy install discovered via Registry
+    const gogRoot = makeTempDir('sf-reg-gog-');
+    const gogExe = path.join(gogRoot, 'bin', 'x64', 'factorio.exe');
+    fs.mkdirSync(path.dirname(gogExe), { recursive: true });
+    fs.writeFileSync(gogExe, 'fake-gog-exe');
+
+    const mockRegGog = async (key: string, valueName: string): Promise<string | null> => {
+      if (key === 'HKLM\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645' && valueName === 'path') {
+        return gogRoot;
+      }
+      return null;
+    };
+
+    const detectedGog = await findLocalFactorioInstallAsync('', 'win32', {
+      regQuery: mockRegGog,
+      skipDefaultWindowsScan: true,
+    });
+    expect(detectedGog).not.toBeNull();
+    expect(detectedGog!.exePath).toBe(gogExe);
+    expect(detectedGog!.origin).toBe('gog');
+  });
+
+  it('supports Space Age (expansion) Windows ZIP downloads and quoted/direct FACTORIO_SOURCE validation (Issue #181)', async () => {
+    expect(buildFactorioWin64DownloadUrl('engineer', 'tok', 'alpha')).toBe(
+      'https://www.factorio.com/get-download/stable/alpha/win64-manual?username=engineer&token=tok'
+    );
+    expect(buildFactorioWin64DownloadUrl('engineer', 'tok', 'expansion')).toBe(
+      'https://www.factorio.com/get-download/stable/expansion/win64-manual?username=engineer&token=tok'
+    );
+    expect(normalizeFactorioSourceInput('  "D:\\Games\\Factorio"  ')).toBe('D:\\Games\\Factorio');
+
+    // Validate folder, nested wrapper folder, quoted direct factorio.exe, archive, URL, and invalid paths
+    const directRoot = makeTempDir('sf-fac-src-direct-');
+    const directExe = path.join(directRoot, 'bin', 'x64', 'factorio.exe');
+    fs.mkdirSync(path.dirname(directExe), { recursive: true });
+    fs.writeFileSync(directExe, 'fake-exe');
+
+    const nestedWrapper = makeTempDir('sf-fac-src-nested-');
+    const nestedExe = path.join(nestedWrapper, 'Factorio_2.0.28', 'bin', 'x64', 'factorio.exe');
+    fs.mkdirSync(path.dirname(nestedExe), { recursive: true });
+    fs.writeFileSync(nestedExe, 'fake-exe');
+
+    const emptyFolder = makeTempDir('sf-fac-src-empty-');
+    const fakeZip = path.join(emptyFolder, 'Factorio_2.0.zip');
+    fs.writeFileSync(fakeZip, 'PK');
+
+    expect(validateFactorioSource(directRoot, 'win32')).toMatchObject({
+      valid: true,
+      kind: 'directory',
+      resolvedPath: directExe,
+    });
+    expect(validateFactorioSource(nestedWrapper, 'win32')).toMatchObject({
+      valid: true,
+      kind: 'directory',
+      resolvedPath: nestedExe,
+    });
+    expect(validateFactorioSource(`"${directExe}"`, 'win32')).toMatchObject({
+      valid: true,
+      kind: 'executable',
+      resolvedPath: directExe,
+    });
+    expect(validateFactorioSource(fakeZip, 'win32')).toMatchObject({
+      valid: true,
+      kind: 'archive',
+      resolvedPath: fakeZip,
+    });
+    expect(validateFactorioSource('https://example.com/factorio.zip', 'win32')).toMatchObject({
+      valid: true,
+      kind: 'url',
+    });
+    expect(validateFactorioSource(emptyFolder, 'win32').valid).toBe(false);
+    expect(validateFactorioSource(path.join(emptyFolder, 'missing.zip'), 'win32').valid).toBe(false);
+
+    // prepareFactorioServer accepts a quoted direct factorio.exe path
+    const toolsDir = makeTempDir('sf-fac-ed-tools-');
+    const serverDirDirect = makeTempDir('sf-fac-ed-direct-');
+    const directAdapter = new NativeProcessRuntimeAdapter(toolsDir, new QueryService());
+    const directPlan = await directAdapter.prepareFactorioServer(
+      makeInstance({
+        gameId: 'factorio',
+        ports: { game: 34197, rcon: 27015 },
+        config: {
+          SAVE_NAME: 'factory',
+          RCON_PASSWORD: 'rcon',
+          FACTORIO_SOURCE: `"${directExe}"`,
+        },
+      }),
+      serverDirDirect,
+      () => {},
+      undefined,
+      { platform: 'win32', skipRegistry: true, skipDefaultWindowsScan: true, wslAvailableOverride: false, skipCreateSaveExec: true }
+    );
+    expect(directPlan.exe).toBe(directExe);
+
+    // prepareFactorioServer uses Space Age (expansion) URL when FACTORIO_EDITION === 'expansion'
+    const zipBuf = await createZipBuffer({
+      'Factorio_2.0/bin/x64/factorio.exe': 'fake-space-age-exe',
+    });
+    let downloadedUrl = '';
+    const mockFetch = (async (url: string | URL) => {
+      downloadedUrl = String(url);
+      return new Response(new Uint8Array(zipBuf), {
+        status: 200,
+        headers: { 'content-length': String(zipBuf.length) },
+      });
+    }) as unknown as typeof fetch;
+
+    const serverDirExp = makeTempDir('sf-fac-ed-exp-');
+    const expAdapter = new NativeProcessRuntimeAdapter(toolsDir, new QueryService(), undefined, () => ({}), mockFetch);
+    await expAdapter.prepareFactorioServer(
+      makeInstance({
+        gameId: 'factorio',
+        ports: { game: 34197, rcon: 27015 },
+        config: {
+          SAVE_NAME: 'space-age',
+          RCON_PASSWORD: 'rcon',
+          FACTORIO_USERNAME: 'astronaut',
+          FACTORIO_TOKEN: 'space-tok',
+          FACTORIO_EDITION: 'expansion',
+        },
+      }),
+      serverDirExp,
+      () => {},
+      undefined,
+      { platform: 'win32', skipRegistry: true, skipDefaultWindowsScan: true, wslAvailableOverride: false, skipCreateSaveExec: true }
+    );
+    expect(downloadedUrl).toBe(
+      'https://www.factorio.com/get-download/stable/expansion/win64-manual?username=astronaut&token=space-tok'
+    );
+  }, 30_000);
+
+  it('probes Factorio readiness accurately across all platforms and setup states (Issue #181)', async () => {
+    const emptyDir = makeTempDir('sf-probe-empty-');
+    const winNone = await probeFactorioReadiness({
+      serverDir: emptyDir,
+      platform: 'win32',
+      wslAvailableOverride: false,
+      dockerAvailable: false,
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(winNone.ready).toBe(false);
+    expect(winNone.source).toBe('none');
+
+    const winWsl = await probeFactorioReadiness({
+      serverDir: emptyDir,
+      platform: 'win32',
+      wslAvailableOverride: true,
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(winWsl.ready).toBe(true);
+    expect(winWsl.source).toBe('wsl');
+    expect(winWsl.wslAvailable).toBe(true);
+
+    const winCreds = await probeFactorioReadiness({
+      serverDir: emptyDir,
+      platform: 'win32',
+      username: 'engineer',
+      token: 'secret-token',
+      edition: 'expansion',
+      wslAvailableOverride: false,
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(winCreds.ready).toBe(true);
+    expect(winCreds.source).toBe('credentials');
+    expect(winCreds.summary).toContain('Space Age');
+
+    const linuxAuto = await probeFactorioReadiness({
+      serverDir: emptyDir,
+      platform: 'linux',
+      findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+    });
+    expect(linuxAuto.ready).toBe(true);
+    expect(linuxAuto.source).toBe('linux_headless');
+  });
+
+  it('serves POST /api/games/factorio/readiness with secret mask resolution and host lockdown enforcement (Issue #181)', async () => {
+    const tmpDataDir = makeTempDir('sf-fac-api-data-');
+    const externalFactorioDir = makeTempDir('sf-fac-api-ext-');
+    const extExe = path.join(externalFactorioDir, 'bin', 'x64', 'factorio.exe');
+    fs.mkdirSync(path.dirname(extExe), { recursive: true });
+    fs.writeFileSync(extExe, 'fake-exe');
+
+    const sf = await createServerForgeApp({
+      dataDir: tmpDataDir,
+      runtimeMode: 'mock',
+      discordToken: '',
+      platformOverride: 'win32',
+      factorioProbeOptions: {
+        wslAvailableOverride: false,
+        findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
+      },
+    });
+    try {
+      const setupRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: { username: 'admin', password: 'strong-password-123' },
+      });
+      expect(setupRes.statusCode).toBe(200);
+      const { token } = setupRes.json() as { token: string };
+      const headers = { authorization: `Bearer ${token}` };
+
+      // 1. Unconfigured Windows host returns ready: false
+      const noneRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: {},
+      });
+      expect(noneRes.statusCode).toBe(200);
+      expect(noneRes.json()).toMatchObject({ ready: false, source: 'none', wslAvailable: false });
+
+      // 2. Valid sourceOverride returns ready: true with resolved executable
+      const overrideRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: { sourceOverride: externalFactorioDir },
+      });
+      expect(overrideRes.statusCode).toBe(200);
+      expect(overrideRes.json()).toMatchObject({
+        ready: true,
+        source: 'override',
+        detectedPath: extExe,
+        sourceValidation: { valid: true, kind: 'directory' },
+      });
+
+      // 3. Instance with stored secret FACTORIO_TOKEN resolves SECRET_MASK_SENTINEL without leaking token
+      const createRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/instances',
+        headers,
+        payload: {
+          name: 'Factorio Space Age',
+          gameId: 'factorio',
+          runtime: 'native',
+          startImmediately: false,
+          config: {
+            SAVE_NAME: 'space-factory',
+            MAX_PLAYERS: 8,
+            FACTORIO_USERNAME: 'engineer',
+            FACTORIO_TOKEN: 'super-secret-factorio-token',
+            FACTORIO_EDITION: 'expansion',
+          },
+        },
+      });
+      expect(createRes.statusCode).toBe(201);
+      const created = createRes.json() as { id: string; config: Record<string, unknown> };
+      expect(created.config.FACTORIO_TOKEN).toBe(SECRET_MASK_SENTINEL);
+
+      const instRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: { instanceId: created.id, token: SECRET_MASK_SENTINEL },
+      });
+      expect(instRes.statusCode).toBe(200);
+      expect(instRes.body).not.toContain('super-secret-factorio-token');
+      expect(instRes.json()).toMatchObject({
+        ready: true,
+        source: 'credentials',
+      });
+      expect((instRes.json() as { summary: string }).summary).toContain('Space Age');
+
+      // 4. Host lockdown blocks probing arbitrary local paths outside dataDir
+      const lockRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/security/lockdown',
+        headers,
+        payload: { currentPassword: 'strong-password-123', lockHostFsBrowsing: true },
+      });
+      expect(lockRes.statusCode).toBe(200);
+
+      const lockedProbe = await sf.app.inject({
+        method: 'POST',
+        url: '/api/games/factorio/readiness',
+        headers,
+        payload: { sourceOverride: externalFactorioDir },
+      });
+      expect(lockedProbe.statusCode).toBe(200);
+      expect(lockedProbe.json()).toMatchObject({
+        ready: false,
+        source: 'none',
+        sourceValidation: { valid: false },
+      });
+      expect((lockedProbe.json() as { sourceValidation: { message: string } }).sourceValidation.message).toMatch(
+        /lockdown/i
+      );
+    } finally {
+      await sf.close();
+    }
   });
 });

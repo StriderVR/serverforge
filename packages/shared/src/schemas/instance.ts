@@ -912,6 +912,37 @@ export interface InstanceUpdateResult {
   newVersionId?: string | null;
 }
 
+export const FactorioEditionSchema = z.enum(['alpha', 'expansion']);
+export type FactorioEdition = z.infer<typeof FactorioEditionSchema>;
+
+export const FactorioReadinessInputSchema = z.object({
+  instanceId: z.string().optional(),
+  sourceOverride: z.string().optional(),
+  username: z.string().optional(),
+  token: z.string().optional(),
+  edition: FactorioEditionSchema.optional(),
+});
+export type FactorioReadinessInput = z.input<typeof FactorioReadinessInputSchema>;
+
+export interface FactorioSourceValidation {
+  valid: boolean;
+  kind?: 'directory' | 'executable' | 'archive' | 'url';
+  resolvedPath?: string;
+  message: string;
+}
+
+export interface FactorioReadinessResult {
+  platform: string;
+  ready: boolean;
+  source: 'instance' | 'local' | 'override' | 'credentials' | 'wsl' | 'linux_headless' | 'none';
+  detectedPath?: string;
+  detectedOrigin?: 'instance' | 'steam' | 'registry' | 'gog' | 'standalone' | 'override';
+  wslAvailable: boolean;
+  dockerAvailable: boolean;
+  sourceValidation?: FactorioSourceValidation;
+  summary: string;
+}
+
 export type WsServerEvent =
   | { type: 'console:line'; instanceId: string; line: string; timestamp: string }
   | { type: 'instance:update'; instance: ServerInstance }

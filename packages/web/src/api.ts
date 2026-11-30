@@ -15,6 +15,8 @@ import type {
   CurseForgeModpackSummary,
   DiagnosticLevel,
   DiscoveredProcess,
+  FactorioReadinessInput,
+  FactorioReadinessResult,
   FirewallApplyResult,
   FirewallRemoveResult,
   FirewallStatus,
@@ -658,6 +660,12 @@ export const api = {
 
   switchMinecraftLoader: (id: string, payload: SwitchMinecraftLoaderInput) =>
     request<SwitchMinecraftLoaderResult>(`/api/instances/${encodeURIComponent(id)}/minecraft/loader/switch`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  checkFactorioReadiness: (payload: FactorioReadinessInput = {}) =>
+    request<FactorioReadinessResult>('/api/games/factorio/readiness', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
