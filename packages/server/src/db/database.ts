@@ -470,6 +470,9 @@ export class AppDatabase {
   saveSettings(patch: Partial<SystemSettings>, defaultPublicHost = 'localhost'): SystemSettings {
     const current = this.getSettings(defaultPublicHost);
     const merged = SystemSettingsSchema.parse({ ...current, ...patch });
+    if (merged.dailyRebootMaxGraceMinutes === 0) {
+      merged.dailyRebootDelayIfPlayersOnline = false;
+    }
     const toStore = this.secretVault ? this.secretVault.encryptSettingsObject(merged) : merged;
     this.db
       .prepare(

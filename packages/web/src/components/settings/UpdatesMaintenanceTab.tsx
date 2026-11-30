@@ -16,6 +16,7 @@ import {
 import { api } from '../../api';
 import type { ConfirmDialogOptions } from '../ConfirmModal';
 import type { PushToastFn } from '../ToastStack';
+import { ToggleSwitch } from '../ToggleSwitch';
 
 interface UpdatesMaintenanceTabProps {
   settings: SystemSettingsResponse;
@@ -62,10 +63,40 @@ export function UpdatesMaintenanceTab({
   const [warningMinutesDraft, setWarningMinutesDraft] = useState<string>(() =>
     (settings.dailyRebootWarningMinutes ?? [15, 5, 1]).join(', ')
   );
+  const [lastNonZeroGraceMinutes, setLastNonZeroGraceMinutes] = useState<number>(() =>
+    settings.dailyRebootMaxGraceMinutes > 0 ? settings.dailyRebootMaxGraceMinutes : 60
+  );
 
   useEffect(() => {
     setWarningMinutesDraft((settings.dailyRebootWarningMinutes ?? [15, 5, 1]).join(', '));
   }, [settings.dailyRebootWarningMinutes?.join(',')]);
+
+  useEffect(() => {
+    if (settings.dailyRebootMaxGraceMinutes > 0) {
+      setLastNonZeroGraceMinutes(settings.dailyRebootMaxGraceMinutes);
+    }
+  }, [settings.dailyRebootMaxGraceMinutes]);
+
+  const gracePeriodEnabled =
+    settings.dailyRebootDelayIfPlayersOnline && settings.dailyRebootMaxGraceMinutes > 0;
+
+  const handleToggleGracePeriod = (enabled: boolean) => {
+    if (enabled) {
+      const restored =
+        settings.dailyRebootMaxGraceMinutes > 0
+          ? settings.dailyRebootMaxGraceMinutes
+          : lastNonZeroGraceMinutes || 60;
+      onChange({
+        dailyRebootDelayIfPlayersOnline: true,
+        dailyRebootMaxGraceMinutes: restored,
+      });
+    } else {
+      if (settings.dailyRebootMaxGraceMinutes > 0) {
+        setLastNonZeroGraceMinutes(settings.dailyRebootMaxGraceMinutes);
+      }
+      onChange({ dailyRebootDelayIfPlayersOnline: false });
+    }
+  };
 
   const loadAutostart = async () => {
     setLoadingAutostart(true);
@@ -82,16 +113,23 @@ export function UpdatesMaintenanceTab({
   const handleToggleAutostart = async (nextEnabled: boolean) => {
     setTogglingAutostart(true);
     try {
-      const updated = await api.setWindowsAutostart(nextEnabled, 'logon_task');
+      const updated = await api.setWindowsAutostart(nextEnabled, 'startup_shortcut');
       setAutostart(updated);
+      const methodLabel =
+        updated.method === 'xdg_autostart'
+          ? 'Linux XDG autostart'
+          : updated.method === 'logon_task'
+            ? 'Logon Scheduled Task'
+            : 'Windows Startup folder';
       onToast(
         'success',
         updated.enabled
-          ? `ServerForge will now start automatically when Windows logs in (${updated.method === 'startup_shortcut' ? 'Startup folder' : 'Logon Scheduled Task'}).`
-          : 'Disabled ServerForge Windows startup.'
+          ? `ServerForge will now start automatically on login (${methodLabel}).`
+          : 'Disabled ServerForge system startup.'
       );
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to update Windows startup');
+      onToast('error', err instanceof Error ? err.message : 'Failed to update system startup');
+      await loadAutostart();
     } finally {
       setTogglingAutostart(false);
     }
@@ -436,14 +474,12 @@ export function UpdatesMaintenanceTab({
               flexWrap: 'wrap',
             }}
           >
-            <label className="checkbox-row" style={{ padding: 0 }}>
-              <input
-                type="checkbox"
-                checked={settings.autoUpdateOnBoot}
-                onChange={(e) => onChange({ autoUpdateOnBoot: e.target.checked })}
-              />
-              <span>Auto-apply new GitHub Releases on PC boot</span>
-            </label>
+            <ToggleSwitch
+              id="set-auto-update-on-boot"
+              checked={settings.autoUpdateOnBoot}
+              onChange={(checked) => onChange({ autoUpdateOnBoot: checked })}
+              label="Auto-apply new GitHub Releases on PC boot"
+            />
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -492,7 +528,7 @@ export function UpdatesMaintenanceTab({
           </span>
         </div>
         <div className="panel-body">
-          {/* Windows Start-on-Boot (#174) */}
+          {/* OS Startup Registration (#177, #179) */}
           <div
             style={{
               padding: 12,
@@ -511,16 +547,13 @@ export function UpdatesMaintenanceTab({
                 flexWrap: 'wrap',
               }}
             >
-              <label className="checkbox-row" style={{ padding: 0 }}>
-                <input
-                  id="set-windows-autostart"
-                  type="checkbox"
-                  disabled={!autostart?.supported || togglingAutostart || loadingAutostart}
-                  checked={Boolean(autostart?.enabled)}
-                  onChange={(e) => void handleToggleAutostart(e.target.checked)}
-                />
-                <span style={{ fontWeight: 600 }}>Start ServerForge when Windows starts</span>
-              </label>
+              <ToggleSwitch
+                id="set-windows-autostart"
+                disabled={!autostart?.supported || togglingAutostart || loadingAutostart}
+                checked={Boolean(autostart?.enabled)}
+                onChange={(checked) => void handleToggleAutostart(checked)}
+                label={<span style={{ fontWeight: 600 }}>Start ServerForge on system startup</span>}
+              />
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span
                   className={`badge ${
@@ -534,11 +567,13 @@ export function UpdatesMaintenanceTab({
                   {loadingAutostart
                     ? 'Checking...'
                     : !autostart?.supported
-                      ? 'WINDOWS ONLY'
+                      ? 'UNSUPPORTED'
                       : autostart.enabled
-                        ? autostart.method === 'startup_shortcut'
-                          ? 'ON (Startup Folder)'
-                          : 'ON (Logon Task)'
+                        ? autostart.method === 'xdg_autostart'
+                          ? 'ON (XDG Autostart)'
+                          : autostart.method === 'logon_task'
+                            ? 'ON (Logon Task)'
+                            : 'ON (Startup Folder)'
                         : autostart.legacyAtStartupTaskDetected
                           ? 'LEGACY TASK'
                           : 'OFF'}
@@ -548,7 +583,7 @@ export function UpdatesMaintenanceTab({
                   className="btn btn-ghost btn-sm"
                   disabled={loadingAutostart || togglingAutostart}
                   onClick={() => void loadAutostart()}
-                  title="Refresh live Windows startup state"
+                  title="Refresh live OS startup state"
                 >
                   <RefreshCw size={12} className={loadingAutostart ? 'spin' : ''} />
                 </button>
@@ -566,7 +601,7 @@ export function UpdatesMaintenanceTab({
                     disabled={togglingAutostart}
                     onClick={() => void handleToggleAutostart(true)}
                   >
-                    Replace with Working Logon Task
+                    Replace with Startup Folder Entry
                   </button>
                 </div>
               </div>
@@ -584,228 +619,241 @@ export function UpdatesMaintenanceTab({
             dashboard before gracefully saving &amp; stopping all running servers.
           </p>
 
-          <div className="form-grid" style={{ gap: 12 }}>
-            <div className="field">
-              <label className="checkbox-row" style={{ paddingTop: 4 }}>
-                <input
-                  id="set-daily-reboot"
-                  type="checkbox"
-                  checked={settings.dailyRebootEnabled}
-                  onChange={(e) => onChange({ dailyRebootEnabled: e.target.checked })}
-                />
-                <span>Enable Daily Maintenance Reboot</span>
-              </label>
-            </div>
-
-            <div className="field">
-              <label htmlFor="set-reboot-time">Reboot Time (24h local PC time)</label>
-              <input
-                id="set-reboot-time"
-                type="time"
-                className="input mono"
-                value={settings.dailyRebootTime}
-                onChange={(e) => onChange({ dailyRebootTime: e.target.value })}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="set-resume-policy">After Daily Reboot</label>
-              <select
-                id="set-resume-policy"
-                className="select"
-                value={settings.dailyRebootResumePolicy}
-                onChange={(e) =>
-                  onChange({
-                    dailyRebootResumePolicy: e.target.value as 'resume_running' | 'autostart_only',
-                  })
-                }
-              >
-                <option value="resume_running">Resume all servers that were running (Recommended)</option>
-                <option value="autostart_only">Start only servers marked Auto-Start</option>
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="set-warning-minutes">Warning Minutes Before Reset</label>
-              <input
-                id="set-warning-minutes"
-                type="text"
-                className="input mono"
-                placeholder="15, 5, 1"
-                value={warningMinutesDraft}
-                onChange={(e) => {
-                  setWarningMinutesDraft(e.target.value);
-                  const parsed = e.target.value
-                    .split(',')
-                    .map((s) => Number.parseInt(s.trim(), 10))
-                    .filter((n) => Number.isFinite(n) && n >= 1 && n <= 240);
-                  if (parsed.length > 0) {
-                    onChange({
-                      dailyRebootWarningMinutes: Array.from(new Set(parsed)).sort((a, b) => b - a),
-                    });
-                  }
-                }}
-              />
-              <span className="field-hint">Comma-separated minutes before reset (default: 15, 5, 1).</span>
-            </div>
-
-            <div className="field" style={{ justifyContent: 'center' }}>
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={settings.dailyRebootDelayIfPlayersOnline}
-                  onChange={(e) => onChange({ dailyRebootDelayIfPlayersOnline: e.target.checked })}
-                />
-                <span>Delay in 15m steps while players are online</span>
-              </label>
-            </div>
-
-            <div className="field">
-              <label htmlFor="set-max-grace">Max Grace Period (minutes)</label>
-              <input
-                id="set-max-grace"
-                type="number"
-                min={0}
-                max={240}
-                className="input mono"
-                disabled={!settings.dailyRebootDelayIfPlayersOnline}
-                value={settings.dailyRebootMaxGraceMinutes}
-                onChange={(e) => {
-                  const v = Number.parseInt(e.target.value, 10);
-                  if (Number.isFinite(v)) {
-                    onChange({ dailyRebootMaxGraceMinutes: Math.max(0, Math.min(240, v)) });
-                  }
-                }}
-              />
-              <span className="field-hint">
-                After this cap (default 60m), a final 1-min warning is sent and the reset proceeds.
-              </span>
-            </div>
+          <div style={{ marginBottom: settings.dailyRebootEnabled ? 14 : 0 }}>
+            <ToggleSwitch
+              id="set-daily-reboot"
+              checked={settings.dailyRebootEnabled}
+              onChange={(checked) => onChange({ dailyRebootEnabled: checked })}
+              label={<span style={{ fontWeight: 600 }}>Enable Daily Maintenance Reboot</span>}
+            />
           </div>
 
-          {/* Customisable Warning Messages (#175) */}
-          <div
-            style={{
-              marginTop: 14,
-              paddingTop: 12,
-              borderTop: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: 13 }}>
-              Customisable Warning Messages{' '}
-              <span style={{ fontWeight: 400, fontSize: 11.5, color: 'var(--text-muted)' }}>
-                (placeholders: <code>{'{minutes}'}</code>, <code>{'{time}'}</code>, <code>{'{graceMinutes}'}</code>)
-              </span>
-            </div>
-
-            {(
-              [
-                {
-                  key: 'dailyRebootWarningMessage',
-                  label: 'Countdown warning',
-                  defaultVal: DEFAULT_DAILY_REBOOT_WARNING_MESSAGE,
-                  previewMins: settings.dailyRebootWarningMinutes?.[0] ?? 15,
-                  previewTime: settings.dailyRebootTime,
-                },
-                {
-                  key: 'dailyRebootDelayedMessage',
-                  label: 'Delayed (players still online)',
-                  defaultVal: DEFAULT_DAILY_REBOOT_DELAYED_MESSAGE,
-                  previewMins: 15,
-                  previewTime: settings.dailyRebootTime,
-                },
-                {
-                  key: 'dailyRebootFinalMessage',
-                  label: 'Final 1-minute warning',
-                  defaultVal: DEFAULT_DAILY_REBOOT_FINAL_MESSAGE,
-                  previewMins: 1,
-                  previewTime: settings.dailyRebootTime,
-                },
-                {
-                  key: 'dailyRebootNowMessage',
-                  label: 'Restarting now',
-                  defaultVal: DEFAULT_DAILY_REBOOT_NOW_MESSAGE,
-                  previewMins: 0,
-                  previewTime: settings.dailyRebootTime,
-                },
-              ] as const
-            ).map((item) => {
-              const currentVal = settings[item.key] ?? item.defaultVal;
-              const preview = (currentVal || item.defaultVal)
-                .replace(/\{minutes\}/g, String(item.previewMins))
-                .replace(/\{time\}/g, item.previewTime)
-                .replace(/\{graceMinutes\}/g, String(settings.dailyRebootMaxGraceMinutes ?? 60));
-              return (
-                <div key={item.key} className="field" style={{ gap: 4 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <label htmlFor={`set-${item.key}`}>{item.label}</label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        {currentVal.length}/200
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        disabled={currentVal === item.defaultVal}
-                        onClick={() => onChange({ [item.key]: item.defaultVal })}
-                        title="Reset to default message"
-                        style={{ padding: '2px 6px', fontSize: 11 }}
-                      >
-                        <RotateCcw size={11} /> Reset
-                      </button>
-                    </div>
-                  </div>
+          {settings.dailyRebootEnabled && (
+            <>
+              <div className="form-grid" style={{ gap: 12 }}>
+                <div className="field">
+                  <label htmlFor="set-reboot-time">Reboot Time (24h local PC time)</label>
                   <input
-                    id={`set-${item.key}`}
-                    type="text"
-                    maxLength={200}
-                    className="input"
-                    value={currentVal}
-                    onChange={(e) => onChange({ [item.key]: e.target.value })}
+                    id="set-reboot-time"
+                    type="time"
+                    className="input mono"
+                    value={settings.dailyRebootTime}
+                    onChange={(e) => onChange({ dailyRebootTime: e.target.value })}
                   />
-                  <span className="field-hint">
-                    Preview: <span className="mono">{preview}</span>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="set-resume-policy">After Daily Reboot</label>
+                  <select
+                    id="set-resume-policy"
+                    className="select"
+                    value={settings.dailyRebootResumePolicy}
+                    onChange={(e) =>
+                      onChange({
+                        dailyRebootResumePolicy: e.target.value as 'resume_running' | 'autostart_only',
+                      })
+                    }
+                  >
+                    <option value="resume_running">Resume all servers that were running (Recommended)</option>
+                    <option value="autostart_only">Start only servers marked Auto-Start</option>
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="set-warning-minutes">Warning Minutes Before Reset</label>
+                  <input
+                    id="set-warning-minutes"
+                    type="text"
+                    className="input mono"
+                    placeholder="15, 5, 1"
+                    value={warningMinutesDraft}
+                    onChange={(e) => {
+                      setWarningMinutesDraft(e.target.value);
+                      const parsed = e.target.value
+                        .split(',')
+                        .map((s) => Number.parseInt(s.trim(), 10))
+                        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 240);
+                      if (parsed.length > 0) {
+                        onChange({
+                          dailyRebootWarningMinutes: Array.from(new Set(parsed)).sort((a, b) => b - a),
+                        });
+                      }
+                    }}
+                  />
+                  <span className="field-hint">Comma-separated minutes before reset (default: 15, 5, 1).</span>
+                </div>
+
+                <div className="field" style={{ justifyContent: 'center' }}>
+                  <ToggleSwitch
+                    id="set-grace-period-toggle"
+                    checked={gracePeriodEnabled}
+                    onChange={handleToggleGracePeriod}
+                    label="Enable Player Grace Period"
+                    description="Delay in 15m steps while players are online (setting 0m turns this OFF)"
+                  />
+                </div>
+
+                {gracePeriodEnabled && (
+                  <div className="field">
+                    <label htmlFor="set-max-grace">Max Grace Period (minutes)</label>
+                    <input
+                      id="set-max-grace"
+                      type="number"
+                      min={0}
+                      max={240}
+                      className="input mono"
+                      value={settings.dailyRebootMaxGraceMinutes}
+                      onChange={(e) => {
+                        const v = Number.parseInt(e.target.value, 10);
+                        if (Number.isFinite(v)) {
+                          const clamped = Math.max(0, Math.min(240, v));
+                          if (clamped === 0) {
+                            onChange({
+                              dailyRebootMaxGraceMinutes: 0,
+                              dailyRebootDelayIfPlayersOnline: false,
+                            });
+                          } else {
+                            setLastNonZeroGraceMinutes(clamped);
+                            onChange({
+                              dailyRebootMaxGraceMinutes: clamped,
+                              dailyRebootDelayIfPlayersOnline: true,
+                            });
+                          }
+                        }
+                      }}
+                    />
+                    <span className="field-hint">
+                      After this cap (default 60m), a final 1-min warning is sent and the reset proceeds. Set to 0 to turn off.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Customisable Warning Messages (#175) */}
+              <div
+                style={{
+                  marginTop: 14,
+                  paddingTop: 12,
+                  borderTop: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontWeight: 600, fontSize: 13 }}>
+                  Customisable Warning Messages{' '}
+                  <span style={{ fontWeight: 400, fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    (placeholders: <code>{'{minutes}'}</code>, <code>{'{time}'}</code>, <code>{'{graceMinutes}'}</code>)
                   </span>
                 </div>
-              );
-            })}
-          </div>
 
-          {maintenance?.nextRebootAt && (
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12 }}>
-              Next scheduled reboot:{' '}
-              <strong className="tabular">{new Date(maintenance.nextRebootAt).toLocaleString()}</strong>
-              {maintenance.plannedWarningTimes?.length > 0 && (
-                <div style={{ marginTop: 4 }}>
-                  Planned warnings:{' '}
-                  {maintenance.plannedWarningTimes
-                    .map(
-                      (w) =>
-                        `${new Date(w.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${w.minutesBefore}m)`
-                    )
-                    .join(', ')}
+                {(
+                  [
+                    {
+                      key: 'dailyRebootWarningMessage',
+                      label: 'Countdown warning',
+                      defaultVal: DEFAULT_DAILY_REBOOT_WARNING_MESSAGE,
+                      previewMins: settings.dailyRebootWarningMinutes?.[0] ?? 15,
+                      previewTime: settings.dailyRebootTime,
+                    },
+                    {
+                      key: 'dailyRebootDelayedMessage',
+                      label: 'Delayed (players still online)',
+                      defaultVal: DEFAULT_DAILY_REBOOT_DELAYED_MESSAGE,
+                      previewMins: 15,
+                      previewTime: settings.dailyRebootTime,
+                    },
+                    {
+                      key: 'dailyRebootFinalMessage',
+                      label: 'Final 1-minute warning',
+                      defaultVal: DEFAULT_DAILY_REBOOT_FINAL_MESSAGE,
+                      previewMins: 1,
+                      previewTime: settings.dailyRebootTime,
+                    },
+                    {
+                      key: 'dailyRebootNowMessage',
+                      label: 'Restarting now',
+                      defaultVal: DEFAULT_DAILY_REBOOT_NOW_MESSAGE,
+                      previewMins: 0,
+                      previewTime: settings.dailyRebootTime,
+                    },
+                  ] as const
+                ).map((item) => {
+                  const currentVal = settings[item.key] ?? item.defaultVal;
+                  const preview = (currentVal || item.defaultVal)
+                    .replace(/\{minutes\}/g, String(item.previewMins))
+                    .replace(/\{time\}/g, item.previewTime)
+                    .replace(/\{graceMinutes\}/g, String(settings.dailyRebootMaxGraceMinutes ?? 60));
+                  return (
+                    <div key={item.key} className="field" style={{ gap: 4 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <label htmlFor={`set-${item.key}`}>{item.label}</label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {currentVal.length}/200
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={currentVal === item.defaultVal}
+                            onClick={() => onChange({ [item.key]: item.defaultVal })}
+                            title="Reset to default message"
+                            style={{ padding: '2px 6px', fontSize: 11 }}
+                          >
+                            <RotateCcw size={11} /> Reset
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        id={`set-${item.key}`}
+                        type="text"
+                        maxLength={200}
+                        className="input"
+                        value={currentVal}
+                        onChange={(e) => onChange({ [item.key]: e.target.value })}
+                      />
+                      <span className="field-hint">
+                        Preview: <span className="mono">{preview}</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {maintenance?.nextRebootAt && (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12 }}>
+                  Next scheduled reboot:{' '}
+                  <strong className="tabular">{new Date(maintenance.nextRebootAt).toLocaleString()}</strong>
+                  {maintenance.plannedWarningTimes?.length > 0 && (
+                    <div style={{ marginTop: 4 }}>
+                      Planned warnings:{' '}
+                      {maintenance.plannedWarningTimes
+                        .map(
+                          (w) =>
+                            `${new Date(w.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${w.minutesBefore}m)`
+                        )
+                        .join(', ')}
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
-          )}
 
-          {maintenance && maintenance.runningServerCapabilities?.length > 0 && (
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
-              <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                Running Servers — Warning Delivery:
-              </div>
-              {maintenance.runningServerCapabilities.map((srv) => (
-                <div key={srv.id} style={{ marginBottom: 2 }}>
-                  <strong>{srv.name}</strong> ({srv.gameName}):{' '}
-                  {srv.inGameWarningsSupported
-                    ? 'In-game chat + Discord + Dashboard'
-                    : 'Discord + Dashboard only (in-game broadcast unsupported)'}
+              {maintenance && maintenance.runningServerCapabilities?.length > 0 && (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
+                  <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                    Running Servers — Warning Delivery:
+                  </div>
+                  {maintenance.runningServerCapabilities.map((srv) => (
+                    <div key={srv.id} style={{ marginBottom: 2 }}>
+                      <strong>{srv.name}</strong> ({srv.gameName}):{' '}
+                      {srv.inGameWarningsSupported
+                        ? 'In-game chat + Discord + Dashboard'
+                        : 'Discord + Dashboard only (in-game broadcast unsupported)'}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
 
           <div className="btn-row" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>

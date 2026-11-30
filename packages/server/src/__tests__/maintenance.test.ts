@@ -216,16 +216,37 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
     expect(notices[0].message).toBe('Heads up! Reboot in 10m (06:00), max grace 60m.');
   });
 
-  it('detects legacy At-startup task, registers logon task, falls back to Startup shortcut on Access Denied, and unregisters cleanly (#174)', async () => {
+  it('registers Windows Startup folder shortcut with strict error handling, cleans legacy task, and supports Linux XDG autostart (#177)', async () => {
     const sf = await makeApp(() => {});
 
-    // 1. Non-Windows platform
-    sf.maintenance.setWindowsTestHooks({ platform: 'linux', psRunner: null });
-    const nonWin = await sf.maintenance.getWindowsAutostartStatus();
-    expect(nonWin.supported).toBe(false);
-    expect(nonWin.enabled).toBe(false);
+    // 1. Unsupported platform (e.g. darwin)
+    sf.maintenance.setWindowsTestHooks({ platform: 'darwin', psRunner: null });
+    const unsupported = await sf.maintenance.getWindowsAutostartStatus();
+    expect(unsupported.supported).toBe(false);
+    expect(unsupported.enabled).toBe(false);
 
-    // 2. Windows: legacy broken At-startup Interactive task + AutoAdminLogon=0
+    // 2. Linux XDG autostart (~/.config/autostart/serverforge.desktop)
+    const xdgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-xdg-'));
+    cleanups.push(async () => fs.rmSync(xdgDir, { recursive: true, force: true }));
+    sf.maintenance.setWindowsTestHooks({ platform: 'linux', psRunner: null, xdgConfigHome: xdgDir });
+
+    const linuxOff = await sf.maintenance.getWindowsAutostartStatus();
+    expect(linuxOff.supported).toBe(true);
+    expect(linuxOff.enabled).toBe(false);
+    expect(linuxOff.method).toBe('none');
+
+    const linuxOn = await sf.maintenance.setWindowsAutostart(true, 'startup_shortcut', 'admin');
+    expect(linuxOn.enabled).toBe(true);
+    expect(linuxOn.method).toBe('xdg_autostart');
+    const desktopPath = path.join(xdgDir, 'autostart', 'serverforge.desktop');
+    expect(fs.existsSync(desktopPath)).toBe(true);
+    expect(fs.readFileSync(desktopPath, 'utf8')).toContain('Name=ServerForge');
+
+    const linuxDisabled = await sf.maintenance.setWindowsAutostart(false, 'startup_shortcut', 'admin');
+    expect(linuxDisabled.enabled).toBe(false);
+    expect(fs.existsSync(desktopPath)).toBe(false);
+
+    // 3. Windows: legacy broken At-startup Interactive task + AutoAdminLogon=1
     let mockState = {
       taskExists: true,
       taskState: 'Ready',
@@ -234,11 +255,11 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
       taskCommand: 'C:\\ServerForge\\ServerForge.exe',
       shortcutExists: false,
       shortcutCommand: null as string | null,
-      autoLogonEnabled: false,
-      autoLogonUser: 'ServerAdmin',
+      autoLogonEnabled: true,
+      autoLogonUser: 'StriderServer',
     };
     const executedScripts: string[] = [];
-    let failTaskRegistrationWithAccessDenied = false;
+    let simulateMissingShortcutAfterWrite = false;
 
     sf.maintenance.setWindowsTestHooks({
       platform: 'win32',
@@ -247,30 +268,20 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
         if (script.includes('ConvertTo-Json')) {
           return { stdout: JSON.stringify(mockState), stderr: '' };
         }
-        if (script.includes('Register-ScheduledTask')) {
-          if (failTaskRegistrationWithAccessDenied) {
-            throw new Error('Access is denied. (0x80070005)');
-          }
-          mockState = {
-            ...mockState,
-            taskExists: true,
-            taskTriggers: ['MSFT_TaskLogonTrigger'],
-            taskLogonType: 'Interactive',
-            shortcutExists: false,
-          };
-          return { stdout: 'TASK_OK', stderr: '' };
-        }
         if (script.includes('CreateShortcut')) {
-          mockState = {
-            ...mockState,
-            taskExists: false,
-            taskTriggers: [],
-            shortcutExists: true,
-            shortcutCommand: 'C:\\ServerForge\\ServerForge.exe',
-          };
+          expect(script).toContain("$ErrorActionPreference = 'Stop'");
+          if (!simulateMissingShortcutAfterWrite) {
+            mockState = {
+              ...mockState,
+              taskExists: false,
+              taskTriggers: [],
+              shortcutExists: true,
+              shortcutCommand: 'C:\\ServerForge\\ServerForge.exe',
+            };
+          }
           return { stdout: 'SHORTCUT_OK', stderr: '' };
         }
-        if (script.includes('Unregister-ScheduledTask')) {
+        if (script.includes('Remove-Item')) {
           mockState = {
             ...mockState,
             taskExists: false,
@@ -289,26 +300,56 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
     expect(legacyStatus.enabled).toBe(false);
     expect(legacyStatus.method).toBe('legacy_startup_task');
     expect(legacyStatus.legacyAtStartupTaskDetected).toBe(true);
-    expect(legacyStatus.autoLogonEnabled).toBe(false);
-    expect(legacyStatus.notes.some((n) => n.includes('legacy'))).toBe(true);
-    expect(legacyStatus.notes.some((n) => n.includes('Auto-Logon'))).toBe(true);
+    expect(legacyStatus.autoLogonEnabled).toBe(true);
+    // When OFF, note must say "Ready for unattended reboots once startup is enabled" (not "will launch")
+    expect(legacyStatus.notes.some((n) => n.includes('Ready for unattended reboots once startup is enabled'))).toBe(true);
 
-    // 3. Enable -> replaces legacy task with working AtLogOn task
-    const enabledTask = await sf.maintenance.setWindowsAutostart(true, 'logon_task', 'admin');
-    expect(enabledTask.enabled).toBe(true);
-    expect(enabledTask.method).toBe('logon_task');
-    expect(enabledTask.legacyAtStartupTaskDetected).toBe(false);
-    expect(executedScripts.some((s) => s.includes('-AtLogOn'))).toBe(true);
+    // 4. Enable -> writes Windows Startup folder shortcut & removes legacy task
+    const enabled = await sf.maintenance.setWindowsAutostart(true, 'startup_shortcut', 'admin');
+    expect(enabled.enabled).toBe(true);
+    expect(enabled.method).toBe('startup_shortcut');
+    expect(enabled.legacyAtStartupTaskDetected).toBe(false);
+    expect(enabled.notes.some((n) => n.includes('ServerForge will launch automatically'))).toBe(true);
 
-    // 4. Disable -> removes task and shortcut
-    const disabled = await sf.maintenance.setWindowsAutostart(false, 'logon_task', 'admin');
+    // 5. Disable -> removes shortcut and task
+    const disabled = await sf.maintenance.setWindowsAutostart(false, 'startup_shortcut', 'admin');
     expect(disabled.enabled).toBe(false);
     expect(disabled.method).toBe('none');
 
-    // 5. Access denied on Task Scheduler -> automatically falls back to Startup-folder shortcut
-    failTaskRegistrationWithAccessDenied = true;
-    const fallbackStatus = await sf.maintenance.setWindowsAutostart(true, 'logon_task', 'admin');
-    expect(fallbackStatus.enabled).toBe(true);
-    expect(fallbackStatus.method).toBe('startup_shortcut');
+    // 6. If shortcut is not detected after write, setWindowsAutostart must throw instead of silently returning OFF
+    simulateMissingShortcutAfterWrite = true;
+    await expect(sf.maintenance.setWindowsAutostart(true, 'startup_shortcut', 'admin')).rejects.toThrow(
+      /not detected/i
+    );
+  });
+
+  it('treats 0-minute max grace period identically to disabling player grace period (#178)', async () => {
+    const rebootReasons: string[] = [];
+    const sf = await makeApp((r) => rebootReasons.push(r));
+
+    const saved = sf.db.saveSettings({
+      dailyRebootEnabled: true,
+      dailyRebootTime: '06:00',
+      dailyRebootDelayIfPlayersOnline: true,
+      dailyRebootMaxGraceMinutes: 0,
+    });
+    expect(saved.dailyRebootMaxGraceMinutes).toBe(0);
+    expect(saved.dailyRebootDelayIfPlayersOnline).toBe(false);
+    expect(sf.maintenance.getStatus().delayIfPlayersOnline).toBe(false);
+
+    const mc = sf.orchestrator.createInstance({
+      name: 'Grace Zero MC',
+      gameId: 'minecraft',
+      config: {},
+      autoStart: false,
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    await sf.orchestrator.startInstance(mc.id);
+    sf.runtimeManager.mock.setSimulatedPlayers(mc.id, ['PlayerOne']);
+
+    // With 0m grace, reboot fires immediately at 06:00 without deferring
+    expect(await sf.maintenance.runTick(new Date(2026, 10, 26, 6, 0, 5))).toBe('rebooted');
+    expect(rebootReasons).toHaveLength(1);
   });
 });

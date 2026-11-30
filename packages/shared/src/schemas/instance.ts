@@ -562,7 +562,12 @@ export interface MaintenanceStatus {
   runningServerCapabilities: MaintenanceServerCapability[];
 }
 
-export type WindowsAutostartMethod = 'logon_task' | 'startup_shortcut' | 'legacy_startup_task' | 'none';
+export type WindowsAutostartMethod =
+  | 'logon_task'
+  | 'startup_shortcut'
+  | 'xdg_autostart'
+  | 'legacy_startup_task'
+  | 'none';
 
 export interface WindowsAutostartStatus {
   platform: string;
