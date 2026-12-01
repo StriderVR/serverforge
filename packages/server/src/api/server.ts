@@ -8,7 +8,11 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BackupPolicySchema,
   CreateInstanceInputSchema,
+  FactorioCreateMapInputSchema,
+  FactorioModInstallInputSchema,
+  FactorioModToggleInputSchema,
   FactorioReadinessInputSchema,
+  FactorioServerSettingsUpdateSchema,
   FirewallApplyInputSchema,
   ImportServerInputSchema,
   SECRET_MASK_SENTINEL,
@@ -42,6 +46,9 @@ import { BackupSchedulerService } from '../services/backup-scheduler.js';
 import { ConnectivityService } from '../services/connectivity-service.js';
 import { CurseForgeService, normalizeCurseForgeApiKey } from '../services/curseforge-service.js';
 import { DiagnosticsService } from '../services/diagnostics-service.js';
+import { FactorioModsService } from '../services/factorio-mods-service.js';
+import { FactorioSavesService, type SpawnCreateMapFn } from '../services/factorio-saves-service.js';
+import { FactorioSettingsService } from '../services/factorio-settings-service.js';
 import {
   FileSecurityError,
   FileService,
@@ -116,6 +123,7 @@ export interface CreateAppOptions extends Partial<AppConfig> {
     ProbeFactorioReadinessOptions,
     'wslAvailableOverride' | 'wslStatusOverride' | 'execWsl' | 'findOptions'
   >;
+  factorioSpawnCreateMap?: SpawnCreateMapFn;
 }
 
 export interface ServerForgeApp {
@@ -164,6 +172,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     elevatedAdminOverride,
     updaterInstallModeOverride,
     factorioProbeOptions,
+    factorioSpawnCreateMap,
     ...configOverrides
   } = overrides;
   const config = loadConfig(configOverrides);
@@ -193,6 +202,9 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   const modrinth = new ModrinthService(fetchImpl, config.appVersion);
   const fileService = new FileService();
   const minecraftProps = new MinecraftPropertiesService();
+  const factorioSettings = new FactorioSettingsService();
+  const factorioSaves = new FactorioSavesService();
+  const factorioMods = new FactorioModsService(fetchImpl);
   const runtimeManager = new RuntimeManager(
     config.runtimeMode,
     config.toolsDir,
@@ -1827,6 +1839,357 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
     const analysis = orchestrator.analyzeMinecraftCrash(inst.id);
     return { analysis };
+  });
+
+  // --- Factorio Deep Integration Routes (v1.6.0: #121, #122, #123) ---
+
+  app.get('/api/instances/:id/factorio/settings', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio server settings are only available for Factorio instances.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return factorioSettings.read(serverDir, inst);
+  });
+
+  app.put('/api/instances/:id/factorio/settings', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio server settings are only available for Factorio instances.' });
+    }
+    const parsed = FactorioServerSettingsUpdateSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid Factorio server settings.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const { response, configPatch } = factorioSettings.write(serverDir, inst, parsed.data);
+      db.updateInstance(inst.id, {
+        config: {
+          ...inst.config,
+          ...configPatch,
+        },
+      });
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.factorio_settings',
+        instanceId: inst.id,
+        details: `Updated Factorio server-settings.json${parsed.data.restartAfterSave ? ' (with restart)' : ''}`,
+      });
+      if (parsed.data.restartAfterSave && inst.status === 'running') {
+        await orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
+        const refreshed = orchestrator.getInstance(inst.id) ?? inst;
+        return { ...factorioSettings.read(serverDir, refreshed), restarted: true };
+      }
+      return { ...response, restarted: false };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save server-settings.json' });
+    }
+  });
+
+  app.get('/api/instances/:id/factorio/saves', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return factorioSaves.listSaves(serverDir, inst);
+  });
+
+  app.post('/api/instances/:id/factorio/saves/upload', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+    }
+    const q = (req.query ?? {}) as { filename?: string; setAsActive?: string };
+    const filename = String(q.filename ?? '').trim();
+    if (!filename) {
+      return reply.status(400).send({ error: 'Query parameter "filename" is required.' });
+    }
+    const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buffer) {
+      return reply.status(400).send({ error: 'Binary upload body (application/octet-stream) is required.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const uploaded = factorioSaves.uploadSave(serverDir, filename, buffer);
+      let activeInst = inst;
+      if (q.setAsActive === 'true') {
+        activeInst =
+          db.updateInstance(inst.id, {
+            config: { ...inst.config, ACTIVE_SAVE: uploaded.filename },
+          }) ?? inst;
+      }
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.factorio_save_upload',
+        instanceId: inst.id,
+        details: `Uploaded Factorio save ${uploaded.filename} (${uploaded.sizeBytes} bytes)`,
+      });
+      return { uploaded, saves: factorioSaves.listSaves(serverDir, activeInst) };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to upload save' });
+    }
+  });
+
+  app.get('/api/instances/:id/factorio/saves/:filename/download', { preHandler: requireAuth }, async (req, reply) => {
+    const { id, filename } = req.params as { id: string; filename: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const resolved = factorioSaves.resolveExistingSavePath(serverDir, filename);
+      reply.header('Content-Type', 'application/zip');
+      reply.header('Content-Disposition', `attachment; filename="${resolved.filename}"`);
+      return reply.send(fs.createReadStream(resolved.fullPath));
+    } catch (err) {
+      return reply.status(404).send({ error: err instanceof Error ? err.message : 'Save not found' });
+    }
+  });
+
+  app.post('/api/instances/:id/factorio/saves/:filename/select', { preHandler: requireAuth }, async (req, reply) => {
+    const { id, filename } = req.params as { id: string; filename: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const resolved = factorioSaves.resolveExistingSavePath(serverDir, filename);
+      const updated =
+        db.updateInstance(inst.id, {
+          config: { ...inst.config, ACTIVE_SAVE: resolved.filename },
+        }) ?? inst;
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.factorio_save_select',
+        instanceId: inst.id,
+        details: `Selected active Factorio save ${resolved.filename}`,
+      });
+      return factorioSaves.listSaves(serverDir, updated);
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to select save' });
+    }
+  });
+
+  app.delete('/api/instances/:id/factorio/saves/:filename', { preHandler: requireAuth }, async (req, reply) => {
+    const { id, filename } = req.params as { id: string; filename: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      factorioSaves.deleteSave(serverDir, filename, inst);
+      let nextInst = inst;
+      if (String(inst.config.ACTIVE_SAVE ?? '') === filename) {
+        const nextConfig = { ...inst.config };
+        delete nextConfig.ACTIVE_SAVE;
+        nextInst = db.updateInstance(inst.id, { config: nextConfig }) ?? inst;
+      }
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.factorio_save_delete',
+        instanceId: inst.id,
+        details: `Deleted Factorio save ${filename}`,
+      });
+      return factorioSaves.listSaves(serverDir, nextInst);
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to delete save' });
+    }
+  });
+
+  app.post('/api/instances/:id/factorio/saves/create', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio map generator is only available for Factorio instances.' });
+    }
+    const parsed = FactorioCreateMapInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid map generator options.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const created = await factorioSaves.createMap(serverDir, inst, parsed.data, {
+        platform: platformOverride,
+        execWsl: factorioProbeOptions?.execWsl,
+        spawnCreateMap: factorioSpawnCreateMap,
+      });
+      let updatedInst = inst;
+      if (parsed.data.setAsActive !== false) {
+        updatedInst =
+          db.updateInstance(inst.id, {
+            config: { ...inst.config, ACTIVE_SAVE: created.filename },
+          }) ?? inst;
+      }
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.factorio_map_create',
+        instanceId: inst.id,
+        details: `Generated Factorio map ${created.filename} (preset=${created.preset}${created.seed !== null ? `, seed=${created.seed}` : ''})`,
+      });
+      return {
+        created,
+        saves: factorioSaves.listSaves(serverDir, updatedInst),
+      };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to generate map' });
+    }
+  });
+
+  app.get('/api/instances/:id/factorio/mods', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio mod manager is only available for Factorio instances.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return factorioMods.listMods(serverDir, inst);
+  });
+
+  app.put('/api/instances/:id/factorio/mods/toggle', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio mod manager is only available for Factorio instances.' });
+    }
+    const parsed = FactorioModToggleInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid mod toggle payload.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const result = factorioMods.toggleMod(serverDir, inst, parsed.data.name, parsed.data.enabled);
+      if (['space-age', 'elevated-rails', 'quality'].includes(parsed.data.name.trim())) {
+        db.updateInstance(inst.id, {
+          config: { ...inst.config, FACTORIO_MODS_CUSTOM: true },
+        });
+      }
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.factorio_mod_toggle',
+        instanceId: inst.id,
+        details: `${parsed.data.enabled ? 'Enabled' : 'Disabled'} Factorio mod "${parsed.data.name}"`,
+      });
+      return result;
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to toggle mod' });
+    }
+  });
+
+  app.delete('/api/instances/:id/factorio/mods/:filename', { preHandler: requireAuth }, async (req, reply) => {
+    const { id, filename } = req.params as { id: string; filename: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio mod manager is only available for Factorio instances.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const result = factorioMods.deleteMod(serverDir, inst, filename);
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.factorio_mod_delete',
+        instanceId: inst.id,
+        details: `Deleted Factorio mod archive ${filename}`,
+      });
+      return result;
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to remove mod' });
+    }
+  });
+
+  app.get('/api/factorio/mods/search', { preHandler: requireAuth }, async (req, reply) => {
+    const q = (req.query ?? {}) as { q?: string; page?: string };
+    try {
+      return await factorioMods.searchPortal(String(q.q ?? ''), Number(q.page ?? 1));
+    } catch (err) {
+      return reply.status(502).send({ error: err instanceof Error ? err.message : 'Factorio Mod Portal search failed' });
+    }
+  });
+
+  app.post('/api/instances/:id/factorio/mods/install', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'factorio') {
+      return reply.status(400).send({ error: 'Factorio mod manager is only available for Factorio instances.' });
+    }
+    const parsed = FactorioModInstallInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid mod install payload.' });
+    }
+
+    const effectiveUsername =
+      (parsed.data.username && parsed.data.username.trim()) ||
+      String(inst.config.FACTORIO_USERNAME ?? '').trim();
+    const rawToken = parsed.data.token?.trim() ?? '';
+    const effectiveToken =
+      rawToken && rawToken !== SECRET_MASK_SENTINEL
+        ? rawToken
+        : String(inst.config.FACTORIO_TOKEN ?? '').trim();
+
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      let activeInst = inst;
+      if (
+        parsed.data.saveCredentials !== false &&
+        parsed.data.username?.trim() &&
+        rawToken &&
+        rawToken !== SECRET_MASK_SENTINEL
+      ) {
+        activeInst =
+          db.updateInstance(inst.id, {
+            config: {
+              ...inst.config,
+              FACTORIO_USERNAME: effectiveUsername,
+              FACTORIO_TOKEN: effectiveToken,
+            },
+          }) ?? inst;
+      }
+
+      const result = await factorioMods.installFromPortal(serverDir, activeInst, {
+        modName: parsed.data.modName,
+        version: parsed.data.version,
+        username: effectiveUsername,
+        token: effectiveToken,
+      });
+
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.factorio_mod_install',
+        instanceId: inst.id,
+        details: `Installed Factorio mod ${result.installed.name}${result.installed.version ? ` v${result.installed.version}` : ''}`,
+      });
+      return result;
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to install mod' });
+    }
   });
 
   // --- Minecraft Server Loader Discovery & Safe Switcher Routes (Issue #127) ---

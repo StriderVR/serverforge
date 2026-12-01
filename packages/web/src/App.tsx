@@ -658,7 +658,7 @@ export function App() {
 
       <WhatsNewModal
         open={whatsNewOpen}
-        currentVersion={updaterStatus?.currentVersion ?? '1.5.3'}
+        currentVersion={updaterStatus?.currentVersion ?? '1.6.0-rc.1'}
         onClose={dismissWhatsNew}
       />
 

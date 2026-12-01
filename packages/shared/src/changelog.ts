@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.6.0',
+    title: 'Factorio Deep Integration — Visual Server Settings, Save & Map Generator, and Mod Portal',
+    summary:
+      'Adds a complete in-app Factorio server management suite: a visual server-settings.json editor, drag-and-drop .zip save manager with built-in map generator & presets, and a Factorio Mod Portal browser with Space Age DLC toggles.',
+    added: [
+      'Visual Factorio Server Settings tab for editing server-settings.json (name, description, visibility, password, admins, auto-pause, autosave, and AFK kick) while preserving custom JSON fields and tokens (#122).',
+      'Factorio Saves & Maps tab with .zip save upload/download, active save pinning, and a Generate New Map modal supporting built-in presets (Rich Resources, Rail World, Ribbon World, Death World, Marathon, Lakes, Island) and custom seeds (#123).',
+      'Factorio Mods & DLC tab with toggle switches for Space Age expansion modules and installed community mods plus live Factorio Mod Portal search and 1-click authenticated installation (#121).',
+    ],
+  },
+  {
     version: '1.5.3',
     title: 'Autonomous Factorio Auto-Download on Windows, Space Age Support & Cleaner Deploy',
     summary:

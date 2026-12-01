@@ -957,6 +957,150 @@ export interface FactorioRuntimeInstallResult {
   details?: string;
 }
 
+export const FactorioMapGenPresetIdSchema = z.enum([
+  'default',
+  'rich-resources',
+  'marathon',
+  'death-world',
+  'death-world-marathon',
+  'rail-world',
+  'ribbon-world',
+  'lakes',
+  'island',
+]);
+export type FactorioMapGenPresetId = z.infer<typeof FactorioMapGenPresetIdSchema>;
+
+export interface FactorioMapGenPresetInfo {
+  id: FactorioMapGenPresetId;
+  name: string;
+  description: string;
+}
+
+export const FactorioServerSettingsDataSchema = z.object({
+  name: z.string().max(120).default('ServerForge Factorio'),
+  description: z.string().max(500).default('Hosted on demand via ServerForge'),
+  tags: z.array(z.string().max(64)).max(20).default(['serverforge']),
+  max_players: z.number().int().min(0).max(65535).default(10),
+  visibility: z
+    .object({
+      public: z.boolean().default(false),
+      lan: z.boolean().default(true),
+    })
+    .default({ public: false, lan: true }),
+  game_password: z.string().max(128).default(''),
+  require_user_verification: z.boolean().default(true),
+  max_upload_in_kilobytes_per_second: z.number().int().min(0).max(1_000_000).default(0),
+  auto_pause: z.boolean().default(true),
+  only_admins_can_pause_the_game: z.boolean().default(true),
+  autosave_interval: z.number().int().min(0).max(1440).default(10),
+  autosave_slots: z.number().int().min(1).max(50).default(5),
+  autosave_only_on_server: z.boolean().default(true),
+  non_blocking_saving: z.boolean().default(false),
+  afk_autokick_interval: z.number().int().min(0).max(1440).default(0),
+  admins: z.array(z.string().trim().min(1).max(64)).max(100).default([]),
+});
+export type FactorioServerSettingsData = z.infer<typeof FactorioServerSettingsDataSchema>;
+
+export const FactorioServerSettingsUpdateSchema = z.object({
+  settings: FactorioServerSettingsDataSchema.partial().optional(),
+  rawContent: z.string().optional(),
+  restartAfterSave: z.boolean().optional().default(false),
+});
+export type FactorioServerSettingsUpdateInput = z.input<typeof FactorioServerSettingsUpdateSchema>;
+
+export interface FactorioServerSettingsResponse {
+  exists: boolean;
+  filePath: string;
+  settings: FactorioServerSettingsData;
+  extraFields: Record<string, unknown>;
+  rawContent: string;
+  mapGenPresets: FactorioMapGenPresetInfo[];
+  restarted?: boolean;
+}
+
+export interface FactorioSaveEntry {
+  filename: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  isActive: boolean;
+  isPinned: boolean;
+}
+
+export interface FactorioSavesResponse {
+  savesDir: string;
+  activeSave: string | null;
+  pinnedSave: string | null;
+  saves: FactorioSaveEntry[];
+  mapGenPresets: FactorioMapGenPresetInfo[];
+}
+
+export const FactorioCreateMapInputSchema = z.object({
+  saveName: z.string().trim().min(1).max(80),
+  preset: FactorioMapGenPresetIdSchema.optional().default('default'),
+  seed: z.number().int().min(0).max(4294967295).nullable().optional(),
+  setAsActive: z.boolean().optional().default(true),
+});
+export type FactorioCreateMapInput = z.input<typeof FactorioCreateMapInputSchema>;
+
+export interface FactorioModEntry {
+  name: string;
+  enabled: boolean;
+  builtin: boolean;
+  installed: boolean;
+  filename: string | null;
+  version: string | null;
+  sizeBytes: number | null;
+}
+
+export interface FactorioModsResponse {
+  modsDir: string;
+  hasPortalCredentials: boolean;
+  hasSpaceAgeData: boolean;
+  mods: FactorioModEntry[];
+}
+
+export interface FactorioPortalModRelease {
+  version: string;
+  factorioVersion: string;
+  fileName: string;
+  downloadUrl: string;
+  releasedAt: string | null;
+  sha1?: string;
+}
+
+export interface FactorioPortalModSummary {
+  name: string;
+  title: string;
+  owner: string;
+  summary: string;
+  downloadsCount: number;
+  category: string;
+  thumbnail: string | null;
+  latestRelease: FactorioPortalModRelease | null;
+}
+
+export interface FactorioPortalSearchResponse {
+  query: string;
+  page: number;
+  pageCount: number;
+  results: FactorioPortalModSummary[];
+}
+
+export const FactorioModToggleInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  enabled: z.boolean(),
+});
+export type FactorioModToggleInput = z.input<typeof FactorioModToggleInputSchema>;
+
+export const FactorioModInstallInputSchema = z.object({
+  modName: z.string().trim().min(1).max(120),
+  version: z.string().trim().max(40).optional(),
+  username: z.string().trim().max(120).optional(),
+  token: z.string().trim().max(256).optional(),
+  saveCredentials: z.boolean().optional().default(true),
+});
+export type FactorioModInstallInput = z.input<typeof FactorioModInstallInputSchema>;
+
 export type WsServerEvent =
   | { type: 'console:line'; instanceId: string; line: string; timestamp: string }
   | { type: 'instance:update'; instance: ServerInstance }

@@ -15,9 +15,18 @@ import type {
   CurseForgeModpackSummary,
   DiagnosticLevel,
   DiscoveredProcess,
+  FactorioCreateMapInput,
+  FactorioModEntry,
+  FactorioModInstallInput,
+  FactorioModsResponse,
+  FactorioPortalSearchResponse,
   FactorioReadinessInput,
   FactorioReadinessResult,
   FactorioRuntimeInstallResult,
+  FactorioSaveEntry,
+  FactorioSavesResponse,
+  FactorioServerSettingsResponse,
+  FactorioServerSettingsUpdateInput,
   FirewallApplyResult,
   FirewallRemoveResult,
   FirewallStatus,
@@ -676,6 +685,112 @@ export const api = {
       method: 'POST',
       body: '{}',
     }),
+
+  // Factorio Deep Integration (v1.6.0: #121, #122, #123)
+  getFactorioSettings: (id: string) =>
+    request<FactorioServerSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/factorio/settings`),
+
+  saveFactorioSettings: (id: string, payload: FactorioServerSettingsUpdateInput) =>
+    request<FactorioServerSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/factorio/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  getFactorioSaves: (id: string) =>
+    request<FactorioSavesResponse>(`/api/instances/${encodeURIComponent(id)}/factorio/saves`),
+
+  uploadFactorioSave: (
+    id: string,
+    file: File,
+    setAsActive = true,
+    onProgress?: (percent: number) => void
+  ): Promise<{ uploaded: FactorioSaveEntry; saves: FactorioSavesResponse }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const params = new URLSearchParams({
+        filename: file.name,
+        setAsActive: setAsActive ? 'true' : 'false',
+      });
+      xhr.open('POST', `/api/instances/${encodeURIComponent(id)}/factorio/saves/upload?${params.toString()}`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as {
+            uploaded: FactorioSaveEntry;
+            saves: FactorioSavesResponse;
+            error?: string;
+          };
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed.error || `Save upload failed (HTTP ${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`Save upload failed (HTTP ${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error while uploading save file.'));
+      xhr.send(file);
+    }),
+
+  getFactorioSaveDownloadUrl: (id: string, filename: string) =>
+    `/api/instances/${encodeURIComponent(id)}/factorio/saves/${encodeURIComponent(filename)}/download`,
+
+  selectFactorioSave: (id: string, filename: string) =>
+    request<FactorioSavesResponse>(
+      `/api/instances/${encodeURIComponent(id)}/factorio/saves/${encodeURIComponent(filename)}/select`,
+      { method: 'POST', body: '{}' }
+    ),
+
+  deleteFactorioSave: (id: string, filename: string) =>
+    request<FactorioSavesResponse>(
+      `/api/instances/${encodeURIComponent(id)}/factorio/saves/${encodeURIComponent(filename)}`,
+      { method: 'DELETE' }
+    ),
+
+  createFactorioMap: (id: string, payload: FactorioCreateMapInput) =>
+    request<{
+      created: { filename: string; preset: string; seed: number | null; output: string };
+      saves: FactorioSavesResponse;
+    }>(`/api/instances/${encodeURIComponent(id)}/factorio/saves/create`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getFactorioMods: (id: string) =>
+    request<FactorioModsResponse>(`/api/instances/${encodeURIComponent(id)}/factorio/mods`),
+
+  toggleFactorioMod: (id: string, name: string, enabled: boolean) =>
+    request<FactorioModsResponse>(`/api/instances/${encodeURIComponent(id)}/factorio/mods/toggle`, {
+      method: 'PUT',
+      body: JSON.stringify({ name, enabled }),
+    }),
+
+  deleteFactorioMod: (id: string, filename: string) =>
+    request<FactorioModsResponse>(
+      `/api/instances/${encodeURIComponent(id)}/factorio/mods/${encodeURIComponent(filename)}`,
+      { method: 'DELETE' }
+    ),
+
+  searchFactorioPortalMods: (query: string, page = 1) => {
+    const params = new URLSearchParams({ q: query, page: String(page) });
+    return request<FactorioPortalSearchResponse>(`/api/factorio/mods/search?${params.toString()}`);
+  },
+
+  installFactorioPortalMod: (id: string, payload: FactorioModInstallInput) =>
+    request<{ installed: FactorioModEntry; response: FactorioModsResponse }>(
+      `/api/instances/${encodeURIComponent(id)}/factorio/mods/install`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 
   deleteInstance: (id: string) =>
     request<{ ok: boolean }>(`/api/instances/${id}`, { method: 'DELETE' }),
