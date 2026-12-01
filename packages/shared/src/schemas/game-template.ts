@@ -13,6 +13,9 @@ export const PortSpecSchema = z.object({
   protocol: PortProtocolSchema,
   internalOnly: z.boolean().optional().default(false),
   primary: z.boolean().optional().default(false),
+  requiredForWan: z.boolean().optional(),
+  notes: z.string().trim().min(1).optional(),
+  alternatePortHint: z.number().int().min(1024).max(65535).optional(),
 });
 export type PortSpec = z.infer<typeof PortSpecSchema>;
 
@@ -136,6 +139,7 @@ export const GameTemplateSchema = z.object({
   accentColor: z.string().optional(),
   joinHint: z.string().optional(),
   connectSteps: z.array(z.string().trim().min(1)).optional(),
+  networkNotes: z.array(z.string().trim().min(1)).optional(),
   resources: GameResourcesSchema,
   ports: z.array(PortSpecSchema).min(1),
   runtimes: z

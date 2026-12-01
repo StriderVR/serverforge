@@ -9,6 +9,9 @@ connectSteps:
   - "Launch Factorio (make sure your game version matches the server)."
   - "Click Multiplayer -> Connect to address."
   - "Enter {address} and click Connect (sync mods if prompted)."
+networkNotes:
+  - "Factorio only requires its UDP Game Port (default 34197) forwarded externally."
+  - "Keep the RCON port strictly local — never forward RCON on your router."
 resources:
   minRamGb: 1
   recommendedRamGb: 4
@@ -19,11 +22,16 @@ ports:
     defaultPort: 34197
     protocol: udp
     primary: true
+    requiredForWan: true
+    alternatePortHint: 34207
+    notes: "Primary Factorio multiplayer UDP port."
   - key: rcon
     label: "RCON Port"
     defaultPort: 27015
     protocol: tcp
     internalOnly: true
+    requiredForWan: false
+    notes: "Local RCON admin console — do NOT forward on your router."
 runtimes:
   preferred: native
   docker:

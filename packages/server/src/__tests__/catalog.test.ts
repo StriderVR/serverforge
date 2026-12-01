@@ -93,10 +93,11 @@ describe('CatalogService & Built-in Game Templates', () => {
     expect(legacyTiles[0].variants.map((v) => v.id)).toEqual(['minecraft', 'minecraft-curseforge']);
 
     // Verify legacy satisfactory.yaml without the 1.1+ reliable TCP port is auto-upgraded
-    const staleSatYaml = fs
-      .readFileSync(path.join(WORKSPACE_ROOT, 'catalog', 'games', 'satisfactory.yaml'), 'utf8')
-      .replace(/\s+- key: reliable[\s\S]*?protocol: tcp\n/, '\n');
-    fs.writeFileSync(path.join(legacyDir, 'satisfactory.yaml'), staleSatYaml, 'utf8');
+    const satDoc = YAML.parse(
+      fs.readFileSync(path.join(WORKSPACE_ROOT, 'catalog', 'games', 'satisfactory.yaml'), 'utf8')
+    ) as { ports: Array<{ key: string }> };
+    satDoc.ports = satDoc.ports.filter((p) => p.key !== 'reliable');
+    fs.writeFileSync(path.join(legacyDir, 'satisfactory.yaml'), YAML.stringify(satDoc), 'utf8');
     legacyCatalog.reload();
     const migratedSat = legacyCatalog.getTemplate('satisfactory')!;
     expect(migratedSat.ports.map((p) => p.key)).toEqual(['game', 'reliable']);
@@ -349,5 +350,90 @@ maintenance:
     if (!validation.valid) {
       expect(validation.errors.some((e) => e.includes('connectSteps'))).toBe(true);
     }
+  });
+
+  it('populates requiredForWan, alternatePortHint, notes, and networkNotes across all 7 built-in templates (#48)', () => {
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-netmeta-'));
+    tempDirs.push(customDir);
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
+
+    const builtInIds = [
+      'ark-survival-ascended',
+      'factorio',
+      'minecraft',
+      'minecraft-curseforge',
+      'minecraft-modrinth',
+      'palworld',
+      'satisfactory',
+    ];
+
+    for (const id of builtInIds) {
+      const tpl = catalog.getTemplate(id);
+      expect(tpl, `Missing template ${id}`).not.toBeNull();
+      expect(tpl!.networkNotes?.length ?? 0, `${id} must declare networkNotes`).toBeGreaterThanOrEqual(2);
+      for (const port of tpl!.ports) {
+        expect(typeof port.requiredForWan, `${id}.${port.key} must specify requiredForWan`).toBe('boolean');
+        expect(port.notes?.length ?? 0, `${id}.${port.key} must specify notes`).toBeGreaterThan(0);
+        if (!port.internalOnly) {
+          expect(port.alternatePortHint, `${id}.${port.key} should specify alternatePortHint`).toBeGreaterThanOrEqual(1024);
+        }
+      }
+    }
+
+    const sat = catalog.getTemplate('satisfactory')!;
+    expect(sat.ports.find((p) => p.key === 'game')?.alternatePortHint).toBe(15777);
+    expect(sat.ports.find((p) => p.key === 'reliable')?.defaultPort).toBe(8888);
+    expect(sat.ports.find((p) => p.key === 'reliable')?.alternatePortHint).toBe(18888);
+    expect(sat.networkNotes!.some((n) => n.includes('15777') && n.includes('18888'))).toBe(true);
+    expect(sat.networkNotes!.some((n) => n.toLowerCase().includes('ark'))).toBe(true);
+  });
+
+  it('normalizes legacy on-disk satisfactory.yaml with 8888/TCP, alternatePortHints, and networkNotes (#48)', () => {
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-legacy-sat-'));
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-custom-sat-'));
+    tempDirs.push(legacyDir, customDir);
+
+    const legacySatYaml = `
+id: satisfactory
+name: "Satisfactory"
+shortName: "Satisfactory"
+category: factory
+description: "Legacy Satisfactory YAML without reliable port or networkNotes"
+resources:
+  minRamGb: 6
+  recommendedRamGb: 12
+  minDiskGb: 15
+ports:
+  - key: game
+    label: "Game & API Port"
+    defaultPort: 7777
+    protocol: udp
+    primary: true
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 1690800
+    executableWindows: "FactoryServer.exe"
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
+`;
+    fs.writeFileSync(path.join(legacyDir, 'satisfactory.yaml'), legacySatYaml, 'utf8');
+
+    const catalog = new CatalogService(legacyDir, customDir);
+    const sat = catalog.getTemplate('satisfactory');
+    expect(sat).not.toBeNull();
+
+    const gamePort = sat!.ports.find((p) => p.key === 'game');
+    const reliablePort = sat!.ports.find((p) => p.key === 'reliable');
+    expect(gamePort?.protocol).toBe('both');
+    expect(gamePort?.requiredForWan).toBe(true);
+    expect(gamePort?.alternatePortHint).toBe(15777);
+    expect(reliablePort?.defaultPort).toBe(8888);
+    expect(reliablePort?.protocol).toBe('tcp');
+    expect(reliablePort?.requiredForWan).toBe(true);
+    expect(reliablePort?.alternatePortHint).toBe(18888);
+    expect(sat!.networkNotes?.length ?? 0).toBeGreaterThanOrEqual(2);
   });
 });

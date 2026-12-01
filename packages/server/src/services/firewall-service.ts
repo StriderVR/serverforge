@@ -41,6 +41,9 @@ export interface ResolvedInstancePort {
   protocol: PortProtocol;
   internalOnly: boolean;
   primary: boolean;
+  requiredForWan?: boolean;
+  alternatePortHint?: number;
+  notes?: string;
 }
 
 const SAFE_LABEL_RE = /[^a-zA-Z0-9 _()-]/g;
@@ -93,6 +96,9 @@ export function resolveInstancePorts(
       protocol: spec.protocol,
       internalOnly: Boolean(spec.internalOnly),
       primary: Boolean(spec.primary),
+      requiredForWan: spec.requiredForWan,
+      alternatePortHint: spec.alternatePortHint,
+      notes: spec.notes,
     });
     seen.add(spec.key);
   }

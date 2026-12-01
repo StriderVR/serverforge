@@ -192,29 +192,51 @@ export class ServerOrchestrator extends EventEmitter {
   }
 
   /**
-   * Automatically allocates non-overlapping host ports across all configured instances.
+   * Automatically allocates non-overlapping host ports across all configured instances
+   * and returns clear port-offset notices whenever a default port was already claimed.
    */
-  allocatePorts(template: GameTemplate, requestedPorts?: Record<string, number>): Record<string, number> {
-    const usedPorts = new Set<number>();
+  allocatePortsWithNotices(
+    template: GameTemplate,
+    requestedPorts?: Record<string, number>
+  ): { ports: Record<string, number>; notices: string[] } {
+    const portOwners = new Map<number, string>();
     for (const inst of this.db.listInstances()) {
       for (const p of Object.values(inst.ports)) {
-        usedPorts.add(p);
+        if (!portOwners.has(p)) {
+          portOwners.set(p, inst.name);
+        }
       }
     }
 
     const allocated: Record<string, number> = {};
+    const notices: string[] = [];
     for (const portSpec of template.ports) {
-      let port = requestedPorts?.[portSpec.key] ?? portSpec.defaultPort;
-      while (usedPorts.has(port) && port < 65500) {
+      const desired = requestedPorts?.[portSpec.key] ?? portSpec.defaultPort;
+      let port = desired;
+      while (portOwners.has(port) && port < 65500) {
         port += 1;
       }
-      if (usedPorts.has(port)) {
+      if (portOwners.has(port)) {
         throw new Error(`Unable to allocate a free port for "${portSpec.label}"`);
       }
-      usedPorts.add(port);
+      if (port !== desired) {
+        const owner = portOwners.get(desired);
+        const hint = portSpec.alternatePortHint ? ` (alternate hint: ${portSpec.alternatePortHint})` : '';
+        notices.push(
+          `${portSpec.label} auto-offset from ${desired} to ${port}/${portSpec.protocol.toUpperCase()} because ${owner ? `"${owner}"` : 'another server'} already uses port ${desired}${hint}.`
+        );
+      }
+      portOwners.set(port, template.name);
       allocated[portSpec.key] = port;
     }
-    return allocated;
+    return { ports: allocated, notices };
+  }
+
+  /**
+   * Automatically allocates non-overlapping host ports across all configured instances.
+   */
+  allocatePorts(template: GameTemplate, requestedPorts?: Record<string, number>): Record<string, number> {
+    return this.allocatePortsWithNotices(template, requestedPorts).ports;
   }
 
   private buildInitialConfig(
@@ -318,7 +340,7 @@ export class ServerOrchestrator extends EventEmitter {
       throw new Error(`Template "${template.name}" does not support Native runtime.`);
     }
 
-    const ports = this.allocatePorts(template, input.ports);
+    const { ports, notices: portOffsetNotices } = this.allocatePortsWithNotices(template, input.ports);
     const config = this.buildInitialConfig(template, input.config ?? {});
     const memoryLimitMb = input.memoryLimitMb ?? Math.round(template.resources.recommendedRamGb * 1024);
     const now = new Date().toISOString();
@@ -351,12 +373,13 @@ export class ServerOrchestrator extends EventEmitter {
     fs.mkdirSync(instanceDir, { recursive: true });
 
     this.db.createInstance(instance);
+    const offsetDetail = portOffsetNotices.length > 0 ? ` — ${portOffsetNotices.join(' ')}` : '';
     this.db.addAuditLog({
       actor,
       source,
       action: 'instance.create',
       instanceId: instance.id,
-      details: `Deployed ${template.name} (${instance.name}) using ${runtime} runtime`,
+      details: `Deployed ${template.name} (${instance.name}) using ${runtime} runtime${offsetDetail}`,
     });
 
     const enriched = this.enrichInstance(instance);

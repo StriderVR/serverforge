@@ -43,6 +43,37 @@ describe('ServerOrchestrator & LeaseReaper', () => {
     expect(mc1.config.RCON_PASSWORD).not.toBe(mc2.config.RCON_PASSWORD);
   });
 
+  it('surfaces clear port-offset notices when Satisfactory and Ark share default port 7777 (#48)', async () => {
+    const sf = await makeApp();
+    const sat = sf.orchestrator.createInstance({
+      name: 'Factory Main',
+      gameId: 'satisfactory',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    const ark = sf.orchestrator.createInstance({
+      name: 'Ark Island',
+      gameId: 'ark-survival-ascended',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    expect(sat.ports.game).toBe(7777);
+    expect(ark.ports.game).not.toBe(7777);
+
+    const arkGuide = sf.connectivity.buildNetworkGuide(ark);
+    expect(arkGuide.portOffsetNotices?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(arkGuide.portOffsetNotices!.some((n) => n.includes('Factory Main') && n.includes('7777'))).toBe(true);
+    expect(arkGuide.routerNotes.some((n) => n.includes('Factory Main') && n.includes('7777'))).toBe(true);
+
+    const satGuide = sf.connectivity.buildNetworkGuide(sat);
+    expect(satGuide.ports.find((p) => p.key === 'game')?.alternatePortHint).toBe(15777);
+    expect(satGuide.ports.find((p) => p.key === 'reliable')?.alternatePortHint).toBe(18888);
+    expect(satGuide.routerNotes.some((n) => n.includes('15777'))).toBe(true);
+  });
+
   it('enforces maxConcurrentServers and hostRamReserveGb guardrails', async () => {
     const sf = await makeApp();
     sf.db.saveSettings({ maxConcurrentServers: 1, hostRamReserveGb: 4 });

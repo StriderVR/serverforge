@@ -776,6 +776,20 @@ export function NetworkTab({
               </div>
             </div>
 
+            {guide.portOffsetNotices && guide.portOffsetNotices.length > 0 && (
+              <div className="alert-banner alert-warn" style={{ marginBottom: 14 }}>
+                <AlertTriangle size={15} />
+                <div>
+                  <strong>Port Offset Active:</strong>
+                  <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                    {guide.portOffsetNotices.map((notice, idx) => (
+                      <li key={`offset-${idx}`}>{notice}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+
             <div className="table-scroll" style={{ marginBottom: 14 }}>
               <table className="data-table">
               <thead>
@@ -796,8 +810,20 @@ export function NetworkTab({
                       {p.note && (
                         <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{p.note}</div>
                       )}
+                      {!p.internalOnly && p.alternatePortHint && (
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          Alternate port hint: <code className="mono">{p.alternatePortHint}</code>
+                        </div>
+                      )}
                     </td>
-                    <td className="mono">{p.internalOnly ? '—' : p.port}</td>
+                    <td className="mono">
+                      {p.internalOnly ? '—' : p.port}
+                      {!p.internalOnly && p.port !== p.defaultPort && (
+                        <div style={{ fontSize: 10.5, color: 'var(--amber, #f59e0b)' }}>
+                          default {p.defaultPort}
+                        </div>
+                      )}
+                    </td>
                     <td className="mono">{p.port}</td>
                     <td className="mono">
                       {p.protocol === 'both' ? 'TCP + UDP (split recommended)' : p.protocol.toUpperCase()}

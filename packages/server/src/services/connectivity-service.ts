@@ -151,13 +151,29 @@ export class ConnectivityService {
     const template = this.catalog.getTemplate(instance.gameId);
     const netStatus = this.network.getStatusSync();
     const resolved = resolveInstancePorts(instance, template);
+    const allInstances = this.db.listInstances();
 
     const ports: InstancePortGuideEntry[] = resolved.map((p) => {
       const exposure = p.internalOnly
         ? 'internal_only'
-        : p.key === 'query' || p.key === 'peer'
+        : p.requiredForWan === false
           ? 'optional_query'
-          : 'required';
+          : p.requiredForWan === true
+            ? 'required'
+            : p.key === 'query' || p.key === 'peer'
+              ? 'optional_query'
+              : 'required';
+      const baseNote = p.internalOnly
+        ? (p.notes ?? 'Local Only — Do NOT forward on your router or open in Windows Firewall.')
+        : p.notes;
+      const protocolTip =
+        !p.internalOnly && p.protocol === 'both'
+          ? 'Requires both TCP and UDP (split into separate TCP and UDP rules if your router dislikes combined rules).'
+          : undefined;
+      const combinedNote =
+        baseNote && protocolTip && !baseNote.toLowerCase().includes('split')
+          ? `${baseNote} ${protocolTip}`
+          : (baseNote ?? protocolTip);
       return {
         key: p.key,
         label: p.label,
@@ -167,13 +183,31 @@ export class ConnectivityService {
         exposure,
         internalOnly: p.internalOnly,
         primary: p.primary,
-        note: p.internalOnly
-          ? 'Local Only — Do NOT forward on your router or open in Windows Firewall.'
-          : p.protocol === 'both'
-            ? 'Requires both TCP and UDP (split into separate TCP and UDP rules if your router dislikes combined rules).'
-            : undefined,
+        requiredForWan: p.requiredForWan,
+        alternatePortHint: p.alternatePortHint,
+        note: combinedNote,
       };
     });
+
+    const portOffsetNotices: string[] = [];
+    for (const p of ports) {
+      if (p.internalOnly || p.port === p.defaultPort) continue;
+      const owner = allInstances.find(
+        (other) => other.id !== instance.id && Object.values(other.ports).includes(p.defaultPort)
+      );
+      const hintSuffix = p.alternatePortHint
+        ? ` (template alternate-port hint: ${p.alternatePortHint})`
+        : '';
+      if (owner) {
+        portOffsetNotices.push(
+          `${p.label} was offset from default ${p.defaultPort} to ${p.port}/${p.protocol.toUpperCase()} because "${owner.name}" already uses port ${p.defaultPort}${hintSuffix}. Forward port ${p.port} on your router and share ${netStatus.effectiveHost}:${p.port} with friends.`
+        );
+      } else {
+        portOffsetNotices.push(
+          `${p.label} is configured on non-default port ${p.port}/${p.protocol.toUpperCase()} (default ${p.defaultPort}${hintSuffix}). Make sure your router forwards port ${p.port}.`
+        );
+      }
+    }
 
     const lanDisplay = netStatus.lanIp ?? '<Server PC LAN IP>';
     const externalLines: string[] = [
@@ -205,7 +239,17 @@ export class ConnectivityService {
       );
     }
 
-    const routerNotes = getGameRouterNotes(instance.gameId, ports);
+    const templateNotes = template?.networkNotes ?? [];
+    const baseRouterNotes = getGameRouterNotes(instance.gameId, ports);
+    const seenNotes = new Set<string>();
+    const routerNotes: string[] = [];
+    for (const note of [...portOffsetNotices, ...templateNotes, ...baseRouterNotes]) {
+      const normalized = note.trim();
+      if (!normalized || seenNotes.has(normalized)) continue;
+      seenNotes.add(normalized);
+      routerNotes.push(normalized);
+    }
+
     const prerequisites: NetworkPrerequisiteItem[] = [
       {
         id: 'server_running',
@@ -243,6 +287,7 @@ export class ConnectivityService {
       effectiveHost: netStatus.effectiveHost,
       ports,
       routerNotes,
+      portOffsetNotices,
       copyableRouterText: externalLines.join('\n'),
       prerequisites,
     };

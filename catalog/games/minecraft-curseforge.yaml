@@ -14,6 +14,9 @@ connectSteps:
   - "Install the matching CurseForge modpack and version using the CurseForge App (or Prism Launcher)."
   - "Launch Minecraft through that modpack profile."
   - "Go to Multiplayer -> Add Server, enter {address}, and click Join Server."
+networkNotes:
+  - "Minecraft Java Edition only requires its TCP Game Port (default 25565) forwarded externally."
+  - "Keep the RCON port strictly local — never forward RCON on your router."
 resources:
   minRamGb: 6
   recommendedRamGb: 8
@@ -24,11 +27,16 @@ ports:
     defaultPort: 25565
     protocol: tcp
     primary: true
+    requiredForWan: true
+    alternatePortHint: 25566
+    notes: "Primary Minecraft Java Edition TCP port."
   - key: rcon
     label: "RCON Port"
     defaultPort: 25575
     protocol: tcp
     internalOnly: true
+    requiredForWan: false
+    notes: "Local RCON admin console — do NOT forward on your router."
 runtimes:
   preferred: native
   docker:

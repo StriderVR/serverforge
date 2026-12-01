@@ -48,6 +48,39 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
   ],
 };
 
+export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly string[]>> = {
+  'ark-survival-ascended': [
+    'Ark: Survival Ascended requires both the Game UDP port (default 7777) and the Peer UDP port (Game Port + 1, default 7778) forwarded externally.',
+    'Shares default port 7777 with Satisfactory — if both are installed, ServerForge auto-offsets the newer server (or use alternate ports 7787/7788).',
+    'Keep the RCON port strictly local — never forward RCON on your router.',
+  ],
+  factorio: [
+    'Factorio only requires its UDP Game Port (default 34197) forwarded externally.',
+    'Keep the RCON port strictly local — never forward RCON on your router.',
+  ],
+  minecraft: [
+    'Minecraft Java Edition only requires its TCP Game Port (default 25565) forwarded externally.',
+    'Keep the RCON port strictly local — never forward RCON on your router.',
+  ],
+  'minecraft-curseforge': [
+    'Minecraft Java Edition only requires its TCP Game Port (default 25565) forwarded externally.',
+    'Keep the RCON port strictly local — never forward RCON on your router.',
+  ],
+  'minecraft-modrinth': [
+    'Minecraft Java Edition only requires its TCP Game Port (default 25565) forwarded externally.',
+    'Keep the RCON port strictly local — never forward RCON on your router.',
+  ],
+  palworld: [
+    'Palworld requires its UDP Game Port (default 8211) forwarded externally for direct IP connections.',
+    'The Steam Query UDP port (default 27015) is optional and only needed if listing on the public Community Servers browser.',
+    'Keep REST API (8212) and RCON (25575) strictly local — never forward them on your router.',
+  ],
+  satisfactory: [
+    'Satisfactory 1.1+ requires BOTH the Game & API port (7777 TCP + UDP) and the Reliable Messaging port (8888 TCP) with 1:1 external-to-internal port mapping.',
+    'If your router rejects port 7777 or 8888 (or if you also host Ark: Survival Ascended on 7777), switch to alternate ports such as 15777 (Game) and 18888 (Reliable) in Configuration.',
+  ],
+};
+
 export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   Record<string, { broadcastCommand: string; playerCount: 'query' | 'unsupported'; escapeSpacesWith?: string }>
 > = {
@@ -183,7 +216,24 @@ export class CatalogService {
           }
         }
         if (!isCustom && template.id === 'satisfactory') {
-          if (!template.ports.some((p) => p.key === 'reliable')) {
+          const gamePort = template.ports.find((p) => p.key === 'game');
+          if (gamePort) {
+            if (gamePort.protocol !== 'both') {
+              gamePort.protocol = 'both';
+            }
+            if (gamePort.requiredForWan === undefined) {
+              gamePort.requiredForWan = true;
+            }
+            if (gamePort.alternatePortHint === undefined) {
+              gamePort.alternatePortHint = 15777;
+            }
+            if (!gamePort.notes) {
+              gamePort.notes =
+                'Used for gameplay, Server Manager HTTPS API, and Lightweight Query (TCP + UDP). Shares default 7777 with Ark: ASA.';
+            }
+          }
+          const reliablePort = template.ports.find((p) => p.key === 'reliable');
+          if (!reliablePort) {
             template.ports.push({
               key: 'reliable',
               label: 'Reliable Messaging Port (1.1+)',
@@ -191,13 +241,34 @@ export class CatalogService {
               protocol: 'tcp',
               internalOnly: false,
               primary: false,
+              requiredForWan: true,
+              alternatePortHint: 18888,
+              notes:
+                'Required by Satisfactory 1.1+ for Reliable Messaging transport (TCP). External and internal port numbers must match 1:1.',
             });
+          } else {
+            if (reliablePort.requiredForWan === undefined) {
+              reliablePort.requiredForWan = true;
+            }
+            if (reliablePort.alternatePortHint === undefined) {
+              reliablePort.alternatePortHint = 18888;
+            }
+            if (!reliablePort.notes) {
+              reliablePort.notes =
+                'Required by Satisfactory 1.1+ for Reliable Messaging transport (TCP). External and internal port numbers must match 1:1.';
+            }
           }
         }
         if (!isCustom && (!template.connectSteps || template.connectSteps.length === 0)) {
           const defaultSteps = DEFAULT_BUILTIN_CONNECT_STEPS[template.id];
           if (defaultSteps) {
             template.connectSteps = [...defaultSteps];
+          }
+        }
+        if (!isCustom && (!template.networkNotes || template.networkNotes.length === 0)) {
+          const defaultNetworkNotes = DEFAULT_BUILTIN_NETWORK_NOTES[template.id];
+          if (defaultNetworkNotes) {
+            template.networkNotes = [...defaultNetworkNotes];
           }
         }
         this.templates.set(template.id, { template, rawYaml, filePath, isCustom });
