@@ -14,6 +14,19 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.7.0',
+    title: 'Networking Polish — Per-Game Port Metadata, Alternate-Port Hints & Port-Offset Notices',
+    summary:
+      'Completes the Networking, Port Forwarding & Connectivity milestone with richer per-game port metadata, alternate-port hints, automatic legacy Satisfactory YAML upgrades, and clear port-offset warnings when games share a default port.',
+    added: [
+      'Per-game network metadata across all 7 built-in templates (WAN requirements, per-port notes, alternate-port hints such as Satisfactory 15777/18888, and router coexistence notes) (#48).',
+      'Automatic Port Offset Active banner and audit notices whenever two servers share a default port (such as Satisfactory and Ark: Survival Ascended on 7777) (#48).',
+    ],
+    changed: [
+      'Legacy on-disk satisfactory.yaml templates are automatically normalized on startup to include 7777 TCP+UDP, 8888 TCP Reliable Messaging, alternate-port hints, and router notes (#48).',
+    ],
+  },
+  {
     version: '1.6.0',
     title: 'Factorio Deep Integration — Visual Server Settings, Save & Map Generator, and Mod Portal',
     summary:
