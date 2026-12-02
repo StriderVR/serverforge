@@ -39,6 +39,7 @@ import { FactorioModsTab } from './instance/FactorioModsTab';
 import { FactorioSavesTab } from './instance/FactorioSavesTab';
 import { FactorioSettingsTab } from './instance/FactorioSettingsTab';
 import { FilesTab } from './instance/FilesTab';
+import { HowToConnectTab } from './instance/HowToConnectTab';
 import { MinecraftPropertiesTab } from './instance/MinecraftPropertiesTab';
 import { MinecraftVersionTab } from './instance/MinecraftVersionTab';
 import { ModsPluginsTab } from './instance/ModsPluginsTab';
@@ -47,6 +48,7 @@ import type { PushToastFn } from './ToastStack';
 
 export type InstanceTabId =
   | 'console'
+  | 'connect'
   | 'network'
   | 'config'
   | 'files'
@@ -1140,6 +1142,9 @@ export function InstanceDetailPage({
         <button className={`tab-btn ${tab === 'console' ? 'active' : ''}`} onClick={() => setTab('console')}>
           Live Console
         </button>
+        <button className={`tab-btn ${tab === 'connect' ? 'active' : ''}`} onClick={() => setTab('connect')}>
+          How to Connect
+        </button>
         <button className={`tab-btn ${tab === 'network' ? 'active' : ''}`} onClick={() => setTab('network')}>
           Network &amp; Firewall
         </button>
@@ -1761,6 +1766,15 @@ export function InstanceDetailPage({
             void loadDetail(false);
             onGlobalRefresh();
           }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'connect' && (
+        <HowToConnectTab
+          detail={detail}
+          template={template}
+          onGoToNetwork={() => setTab('network')}
           onToast={onToast}
         />
       )}

@@ -15,12 +15,13 @@ export interface ReleaseNoteEntry {
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
     version: '1.7.0',
-    title: 'Networking Polish — Per-Game Port Metadata, Alternate-Port Hints & Port-Offset Notices',
+    title: 'Networking Polish — Per-Game Port Metadata, Alternate-Port Hints & How to Connect Guide',
     summary:
-      'Completes the Networking, Port Forwarding & Connectivity milestone with richer per-game port metadata, alternate-port hints, automatic legacy Satisfactory YAML upgrades, and clear port-offset warnings when games share a default port.',
+      'Completes the Networking, Port Forwarding & Connectivity milestone with richer per-game port metadata, alternate-port hints, automatic legacy Satisfactory YAML upgrades, clear port-offset warnings, and a dedicated "How to Connect" tab on every server.',
     added: [
       'Per-game network metadata across all 7 built-in templates (WAN requirements, per-port notes, alternate-port hints such as Satisfactory 15777/18888, and router coexistence notes) (#48).',
       'Automatic Port Offset Active banner and audit notices whenever two servers share a default port (such as Satisfactory and Ark: Survival Ascended on 7777) (#48).',
+      'Dedicated "How to Connect" tab on every Server Detail page with live Online (WAN/DuckDNS) & Home Wi-Fi (LAN) join addresses, interpolated step-by-step join guides, and 1-click "Copy Instructions for Friends" for Discord (#60).',
     ],
     changed: [
       'Legacy on-disk satisfactory.yaml templates are automatically normalized on startup to include 7777 TCP+UDP, 8888 TCP Reliable Messaging, alternate-port hints, and router notes (#48).',
