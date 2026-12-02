@@ -1,137 +1,281 @@
-import React from 'react';
-import { Clock, Shield } from 'lucide-react';
-import type { SystemSettings } from '@serverforge/shared';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Bell, Clock, Moon, Send, Shield } from 'lucide-react';
+import type { SleepGuardStatus, SystemSettings } from '@serverforge/shared';
+import { api } from '../../api';
+import type { PushToastFn } from '../ToastStack';
+import { ToggleSwitch } from '../ToggleSwitch';
 
 interface GeneralGuardrailsTabProps {
   settings: SystemSettings;
   onChange: (patch: Partial<SystemSettings>) => void;
+  onToast?: PushToastFn;
 }
 
-export function GeneralGuardrailsTab({ settings, onChange }: GeneralGuardrailsTabProps) {
+export function GeneralGuardrailsTab({ settings, onChange, onToast }: GeneralGuardrailsTabProps) {
+  const [sleepGuard, setSleepGuard] = useState<SleepGuardStatus | null>(null);
+  const [testingToast, setTestingToast] = useState(false);
+
+  const loadSleepGuard = useCallback(async () => {
+    try {
+      const status = await api.getSleepGuardStatus();
+      setSleepGuard(status);
+    } catch {
+      // ignore if endpoint unavailable
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSleepGuard();
+  }, [loadSleepGuard, settings.sleepGuardEnabled]);
+
+  const handleSendTestToast = async () => {
+    setTestingToast(true);
+    try {
+      const res = await api.sendTestToast();
+      onToast?.(res.ok ? 'success' : 'info', res.message);
+    } catch (err) {
+      onToast?.('error', err instanceof Error ? err.message : 'Failed to send test toast.');
+    } finally {
+      setTestingToast(false);
+    }
+  };
+
   return (
-    <div className="settings-grid-two">
-      <section className="panel">
-        <div className="panel-header">
-          <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Shield size={16} /> Host Resource Guardrails
-          </h2>
-        </div>
-        <div className="panel-body">
-          <p className="settings-card-desc">
-            Protect your server PC from RAM exhaustion when friends boot multiple game servers simultaneously.
-          </p>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="set-max-concurrent">Max Concurrent Running Servers</label>
-              <input
-                id="set-max-concurrent"
-                type="number"
-                min={1}
-                max={32}
-                className="input tabular"
-                value={settings.maxConcurrentServers}
-                onChange={(e) => onChange({ maxConcurrentServers: Number(e.target.value) })}
-              />
-              <span className="field-hint">Hard cap on how many servers can run at once.</span>
-            </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="settings-grid-two">
+        <section className="panel">
+          <div className="panel-header">
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Shield size={16} /> Host Resource Guardrails
+            </h2>
+          </div>
+          <div className="panel-body">
+            <p className="settings-card-desc">
+              Protect your server PC from RAM exhaustion when friends boot multiple game servers simultaneously.
+            </p>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="set-max-concurrent">Max Concurrent Running Servers</label>
+                <input
+                  id="set-max-concurrent"
+                  type="number"
+                  min={1}
+                  max={32}
+                  className="input tabular"
+                  value={settings.maxConcurrentServers}
+                  onChange={(e) => onChange({ maxConcurrentServers: Number(e.target.value) })}
+                />
+                <span className="field-hint">Hard cap on how many servers can run at once.</span>
+              </div>
 
-            <div className="field">
-              <label htmlFor="set-ram-reserve">Host OS RAM Reserve (GB)</label>
-              <input
-                id="set-ram-reserve"
-                type="number"
-                min={1}
-                max={64}
-                className="input tabular"
-                value={settings.hostRamReserveGb}
-                onChange={(e) => onChange({ hostRamReserveGb: Number(e.target.value) })}
-              />
-              <span className="field-hint">Always kept free so Windows 11 stays responsive.</span>
-            </div>
+              <div className="field">
+                <label htmlFor="set-ram-reserve">Host OS RAM Reserve (GB)</label>
+                <input
+                  id="set-ram-reserve"
+                  type="number"
+                  min={1}
+                  max={64}
+                  className="input tabular"
+                  value={settings.hostRamReserveGb}
+                  onChange={(e) => onChange({ hostRamReserveGb: Number(e.target.value) })}
+                />
+                <span className="field-hint">Always kept free so Windows 11 stays responsive.</span>
+              </div>
 
-            <div className="field full">
-              <label htmlFor="set-github-repo">GitHub Releases Repository (for App Updates)</label>
-              <input
-                id="set-github-repo"
-                className="input mono"
-                value={settings.githubRepo}
-                onChange={(e) => onChange({ githubRepo: e.target.value })}
-              />
-              <span className="field-hint">
-                Default: <code className="mono">StriderVR/serverforge</code>
+              <div className="field full">
+                <label htmlFor="set-github-repo">GitHub Releases Repository (for App Updates)</label>
+                <input
+                  id="set-github-repo"
+                  className="input mono"
+                  value={settings.githubRepo}
+                  onChange={(e) => onChange({ githubRepo: e.target.value })}
+                />
+                <span className="field-hint">
+                  Default: <code className="mono">StriderVR/serverforge</code>
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-header">
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Clock size={16} /> Temporary Leases &amp; Idle Shutdown
+            </h2>
+          </div>
+          <div className="panel-body">
+            <p className="settings-card-desc">
+              Control how long temporary Discord or web-booted sessions run and when empty servers save and shut down.
+            </p>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="set-default-lease">Default Temporary Lease (minutes)</label>
+                <input
+                  id="set-default-lease"
+                  type="number"
+                  min={15}
+                  max={1440}
+                  className="input tabular"
+                  value={settings.defaultLeaseMinutes}
+                  onChange={(e) => onChange({ defaultLeaseMinutes: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="set-max-lease">Max Temporary Lease Cap (minutes)</label>
+                <input
+                  id="set-max-lease"
+                  type="number"
+                  min={30}
+                  max={2880}
+                  className="input tabular"
+                  value={settings.maxLeaseMinutes}
+                  onChange={(e) => onChange({ maxLeaseMinutes: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="set-idle">Idle Auto-Shutdown (minutes at 0 players)</label>
+                <input
+                  id="set-idle"
+                  type="number"
+                  min={0}
+                  max={240}
+                  className="input tabular"
+                  value={settings.defaultIdleTimeoutMinutes}
+                  onChange={(e) => onChange({ defaultIdleTimeoutMinutes: Number(e.target.value) })}
+                />
+                <span className="field-hint">Set to 0 to disable idle shutdown.</span>
+              </div>
+
+              <div className="field">
+                <label htmlFor="set-warn">Shutdown Warning Lead Time (minutes)</label>
+                <input
+                  id="set-warn"
+                  type="number"
+                  min={1}
+                  max={60}
+                  className="input tabular"
+                  value={settings.warningBeforeStopMinutes}
+                  onChange={(e) => onChange({ warningBeforeStopMinutes: Number(e.target.value) })}
+                />
+                <span className="field-hint">Posted to Discord before auto-stopping a server.</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Windows Native Always-On Host: Sleep Guard (#95) & Desktop Toasts (#96) */}
+      <div className="settings-grid-two">
+        <section className="panel">
+          <div className="panel-header">
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Moon size={16} /> Windows Sleep &amp; Hibernation Guard
+            </h2>
+            {sleepGuard && (
+              <span
+                className={`badge ${
+                  !sleepGuard.supported
+                    ? 'badge-stopped'
+                    : sleepGuard.active
+                      ? 'badge-running'
+                      : sleepGuard.enabled
+                        ? 'badge-starting'
+                        : 'badge-stopped'
+                }`}
+              >
+                {!sleepGuard.supported
+                  ? 'Windows Only'
+                  : sleepGuard.active
+                    ? `Sleep Guard Active (${sleepGuard.runningServerCount} running)`
+                    : sleepGuard.enabled
+                      ? 'Standby (0 running)'
+                      : 'Disabled'}
               </span>
-            </div>
+            )}
           </div>
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="panel-header">
-          <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Clock size={16} /> Temporary Leases &amp; Idle Shutdown
-          </h2>
-        </div>
-        <div className="panel-body">
-          <p className="settings-card-desc">
-            Control how long temporary Discord or web-booted sessions run and when empty servers save and shut down.
-          </p>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="set-default-lease">Default Temporary Lease (minutes)</label>
-              <input
-                id="set-default-lease"
-                type="number"
-                min={15}
-                max={1440}
-                className="input tabular"
-                value={settings.defaultLeaseMinutes}
-                onChange={(e) => onChange({ defaultLeaseMinutes: Number(e.target.value) })}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="set-max-lease">Max Temporary Lease Cap (minutes)</label>
-              <input
-                id="set-max-lease"
-                type="number"
-                min={30}
-                max={2880}
-                className="input tabular"
-                value={settings.maxLeaseMinutes}
-                onChange={(e) => onChange({ maxLeaseMinutes: Number(e.target.value) })}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="set-idle">Idle Auto-Shutdown (minutes at 0 players)</label>
-              <input
-                id="set-idle"
-                type="number"
-                min={0}
-                max={240}
-                className="input tabular"
-                value={settings.defaultIdleTimeoutMinutes}
-                onChange={(e) => onChange({ defaultIdleTimeoutMinutes: Number(e.target.value) })}
-              />
-              <span className="field-hint">Set to 0 to disable idle shutdown.</span>
-            </div>
-
-            <div className="field">
-              <label htmlFor="set-warn">Shutdown Warning Lead Time (minutes)</label>
-              <input
-                id="set-warn"
-                type="number"
-                min={1}
-                max={60}
-                className="input tabular"
-                value={settings.warningBeforeStopMinutes}
-                onChange={(e) => onChange({ warningBeforeStopMinutes: Number(e.target.value) })}
-              />
-              <span className="field-hint">Posted to Discord before auto-stopping a server.</span>
-            </div>
+          <div className="panel-body">
+            <p className="settings-card-desc">
+              Automatically prevents Windows 11 from going to sleep or hibernating while one or more game servers are
+              running, and releases the wake-lock as soon as all servers stop.
+            </p>
+            <ToggleSwitch
+              id="set-sleep-guard"
+              checked={settings.sleepGuardEnabled}
+              onChange={(checked) => onChange({ sleepGuardEnabled: checked })}
+              label="Prevent Windows sleep while servers are running"
+              description="Uses Win32 SetThreadExecutionState (ES_SYSTEM_REQUIRED). Normal power saving resumes once all servers are stopped."
+            />
           </div>
-        </div>
-      </section>
+        </section>
+
+        <section className="panel">
+          <div className="panel-header">
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Bell size={16} /> Windows Desktop Toast Notifications
+            </h2>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void handleSendTestToast()}
+              disabled={testingToast}
+            >
+              <Send size={13} />
+              {testingToast ? 'Sending...' : 'Send Test Toast'}
+            </button>
+          </div>
+          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <p className="settings-card-desc" style={{ marginBottom: 0 }}>
+              Opt-in native Windows 11 desktop notifications for critical host events without needing the browser tab open.
+            </p>
+            <ToggleSwitch
+              id="set-win-toast-master"
+              checked={settings.windowsToastEnabled}
+              onChange={(checked) => onChange({ windowsToastEnabled: checked })}
+              label="Enable Windows Desktop Toast Notifications"
+              description="Off by default. Non-blocking native notifications with zero console flashes."
+            />
+            {settings.windowsToastEnabled && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  paddingTop: 8,
+                  borderTop: '1px solid var(--border-subtle, rgba(255,255,255,0.08))',
+                }}
+              >
+                <ToggleSwitch
+                  id="set-win-toast-crash"
+                  checked={settings.windowsToastOnCrash}
+                  onChange={(checked) => onChange({ windowsToastOnCrash: checked })}
+                  label="Server Crash Alerts"
+                />
+                <ToggleSwitch
+                  id="set-win-toast-disk"
+                  checked={settings.windowsToastOnLowDisk}
+                  onChange={(checked) => onChange({ windowsToastOnLowDisk: checked })}
+                  label="Low Disk Space Alerts (< 5 GB free)"
+                />
+                <ToggleSwitch
+                  id="set-win-toast-update"
+                  checked={settings.windowsToastOnUpdateReady}
+                  onChange={(checked) => onChange({ windowsToastOnUpdateReady: checked })}
+                  label="ServerForge Update Ready"
+                />
+                <ToggleSwitch
+                  id="set-win-toast-reboot"
+                  checked={settings.windowsToastOnRebootWarning}
+                  onChange={(checked) => onChange({ windowsToastOnRebootWarning: checked })}
+                  label="Scheduled Reboot Warnings"
+                />
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { createServerForgeApp } from './api/server.js';
 import { isSeaExecutable, WORKSPACE_ROOT } from './config.js';
+import { parseTrayCliFlags, WindowsTrayService } from './services/windows-tray-service.js';
 
 function openBrowserOnWindows(url: string): void {
   if (process.platform !== 'win32' || process.env.NO_OPEN_BROWSER === '1') return;
@@ -18,6 +19,7 @@ function openBrowserOnWindows(url: string): void {
 }
 
 async function main() {
+  const trayFlags = parseTrayCliFlags(process.argv.slice(2));
   const sf = await createServerForgeApp();
   await sf.orchestrator.reconcileOnStartup();
   await sf.network.start(3000);
@@ -49,6 +51,77 @@ async function main() {
   console.log('  Press Ctrl+C to save and shut down cleanly.');
   console.log('');
 
+  let shuttingDown = false;
+  let tray: WindowsTrayService | null = null;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`\n[ServerForge] Received ${signal}, saving running servers & shutting down cleanly...`);
+    try {
+      await sf.orchestrator.stopAllRunning('System', 'system', `Host shutdown (${signal})`);
+    } catch {
+      // ignore during forced exit
+    }
+    tray?.stop();
+    await sf.close();
+    process.exit(0);
+  };
+
+  // Pure Windows 11 System Tray & Hide-to-Tray mode (#93)
+  // Disabled automatically in CI / mock mode or when --no-tray is passed.
+  const shouldStartTray =
+    process.platform === 'win32' &&
+    !trayFlags.noTray &&
+    process.env.NO_OPEN_BROWSER !== '1' &&
+    sf.config.runtimeMode !== 'mock';
+
+  if (shouldStartTray) {
+    tray = new WindowsTrayService({
+      dashboardUrl: localUrl,
+      initialRunningCount: sf.orchestrator.getRunningCount(),
+      hideConsoleOnStart: !trayFlags.showConsole,
+    });
+    if (tray.start()) {
+      sf.orchestrator.on('instance:update', () => {
+        tray?.updateStatus(sf.orchestrator.getRunningCount());
+      });
+      tray.on('open_dashboard', () => {
+        openBrowserOnWindows(localUrl);
+      });
+      tray.on('check_updates', () => {
+        void sf.updater
+          .checkForUpdates(true)
+          .then((status) => {
+            if (status.updateAvailable && status.latestVersion) {
+              tray?.showBalloon(
+                `ServerForge v${status.latestVersion} Available`,
+                'Open Settings -> Updates & Maintenance in the dashboard to install.'
+              );
+              const s = sf.db.getSettings(sf.config.publicHost);
+              sf.windowsToast.notify(
+                'update_ready',
+                `ServerForge v${status.latestVersion} Ready`,
+                'A new ServerForge update is available in Settings -> Updates & Maintenance.',
+                s,
+                status.latestVersion
+              );
+            } else {
+              tray?.showBalloon(
+                'ServerForge Is Up to Date',
+                `Running latest version v${sf.config.appVersion}.`
+              );
+            }
+          })
+          .catch(() => {
+            tray?.showBalloon('Update Check Failed', 'Could not reach GitHub Releases. Check your internet connection.');
+          });
+      });
+      tray.on('quit', () => {
+        void shutdown('TRAY_QUIT');
+      });
+    }
+  }
+
   if (isSeaExecutable()) {
     openBrowserOnWindows(localUrl);
   }
@@ -59,6 +132,7 @@ async function main() {
 
   // 2. Start any permanent servers marked 'Auto-Start on PC Boot'
   const autoStartedIds = await sf.orchestrator.startAutoStartInstances(skipAutoStart);
+  tray?.updateStatus(sf.orchestrator.getRunningCount());
 
   if (resumeResult.postRebootNotify) {
     const totalBooted = resumeResult.resumedIds.length + autoStartedIds.length;
@@ -88,6 +162,7 @@ async function main() {
               const forceExit = setTimeout(() => process.exit(0), 2500);
               forceExit.unref?.();
               try {
+                tray?.stop();
                 await sf.close();
               } finally {
                 process.exit(0);
@@ -100,20 +175,6 @@ async function main() {
       }
     }, 15_000).unref?.();
   }
-
-  let shuttingDown = false;
-  const shutdown = async (signal: string) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    console.log(`\n[ServerForge] Received ${signal}, saving running servers & shutting down cleanly...`);
-    try {
-      await sf.orchestrator.stopAllRunning('System', 'system', `Host shutdown (${signal})`);
-    } catch {
-      // ignore during forced exit
-    }
-    await sf.close();
-    process.exit(0);
-  };
 
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
