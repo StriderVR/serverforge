@@ -161,6 +161,9 @@ export interface UpnpRouterInfo {
   modelName: string | null;
   routerIp: string | null;
   externalIp: string | null;
+  wanIpClassification?: 'public' | 'double_nat' | 'cgnat' | 'unknown';
+  doubleNatWarning?: boolean;
+  cgnatWarning?: boolean;
   serviceType: string | null;
   existingMappings: UpnpExistingRouterMapping[];
   error: string | null;

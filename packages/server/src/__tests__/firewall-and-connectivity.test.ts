@@ -376,4 +376,75 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     await sf.orchestrator.deleteInstance(sat.id, 'admin');
     expect(removedSlugs.length).toBeGreaterThan(beforeDeleteCleanups);
   }, 15_000);
+
+  it('handles non-admin Windows UAC fallback to manual .ps1 export and distinguishes Public vs Private profiles (#53)', async () => {
+    const tmpDir = makeTempDir();
+    tempDirs.push(tmpDir);
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), tmpDir);
+    const satTpl = catalog.getTemplate('satisfactory')!;
+    const satInst = makeTestInstance();
+
+    // 1. Non-admin where UAC elevation is denied/cancelled -> returns method: 'manual' with downloadable .ps1 script
+    let uacExitCode = 1;
+    let profileCategory: 'Public' | 'Private' = 'Public';
+    const execCalls: string[] = [];
+
+    const mockExec = vi.fn(async (_file: string, args: string[]) => {
+      const encIdx = args.indexOf('-EncodedCommand');
+      const decoded =
+        encIdx >= 0 && args[encIdx + 1]
+          ? Buffer.from(args[encIdx + 1], 'base64').toString('utf16le')
+          : args.join(' ');
+      execCalls.push(decoded);
+
+      if (decoded.includes('-Verb RunAs')) {
+        return {
+          stdout: '',
+          stderr: uacExitCode === 0 ? '' : 'Access is denied. The operation was canceled by the user.',
+          exitCode: uacExitCode,
+        };
+      }
+      return {
+        stdout: JSON.stringify({
+          isAdmin: false,
+          profileCategory,
+          profileName: 'Home Wi-Fi',
+          allowRules: [],
+          appBlockRules: [],
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    const fwService = new FirewallService({
+      platform: 'win32',
+      tmpDir,
+      execImpl: mockExec,
+    });
+
+    const manualFallback = await fwService.applyInstanceRules(satInst, satTpl, { switchProfileToPrivate: true });
+    expect(manualFallback.ok).toBe(false);
+    expect(manualFallback.method).toBe('manual');
+    expect(manualFallback.message).toMatch(/Administrator|PowerShell/i);
+    expect(manualFallback.status.isAdmin).toBe(false);
+    expect(manualFallback.status.publicProfileWarning).toBe(true);
+    expect(manualFallback.status.scriptFilename).toMatch(/\.ps1$/);
+    expect(manualFallback.status.scriptContent).toContain('-Profile Private -Action Allow');
+    expect(manualFallback.status.scriptContent).toContain('-LocalPort 27777');
+    expect(manualFallback.status.scriptContent).toContain('-LocalPort 25578');
+    // Temp .ps1 file must be cleaned up after UAC attempt
+    const leftoverTempScripts = fs.readdirSync(tmpDir).filter((f) => f.startsWith('sf-fw-') && f.endsWith('.ps1'));
+    expect(leftoverTempScripts).toHaveLength(0);
+
+    // 2. Non-admin where UAC succeeds and profile is Private -> method: 'uac' and no Public profile warning
+    uacExitCode = 0;
+    profileCategory = 'Private';
+    const uacSuccess = await fwService.applyInstanceRules(satInst, satTpl);
+    expect(uacSuccess.ok).toBe(true);
+    expect(uacSuccess.method).toBe('uac');
+    expect(uacSuccess.status.publicProfileWarning).toBe(false);
+    expect(uacSuccess.status.networkProfile).toBe('Private');
+    expect(execCalls.some((c) => c.includes('-Verb RunAs'))).toBe(true);
+  });
 });
