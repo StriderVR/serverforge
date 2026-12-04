@@ -7,3 +7,5 @@ data/
 .DS_Store
 Thumbs.db
 coverage/
+playwright-report/
+test-results/

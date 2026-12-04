@@ -1,0 +1,21 @@
+{
+  "name": "@serverforge/e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"Playwright E2E tests are run via 'pnpm test:e2e'\"",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed"
+  },
+  "dependencies": {
+    "@serverforge/server": "workspace:*",
+    "@serverforge/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.1",
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}

@@ -14,6 +14,10 @@
     "start:mock": "RUNTIME_MODE=mock node packages/server/dist/index.js",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "test:coverage": "pnpm --filter @serverforge/server test:coverage",
+    "test:docker": "RUN_DOCKER_TESTS=1 pnpm --filter @serverforge/server test:docker",
+    "test:e2e": "pnpm build && pnpm --filter @serverforge/e2e test:e2e",
+    "test:all": "pnpm test && pnpm test:docker && pnpm test:e2e",
     "bump:patch": "node scripts/bump-version.mjs patch",
     "bump:minor": "node scripts/bump-version.mjs minor",
     "bump:major": "node scripts/bump-version.mjs major"
