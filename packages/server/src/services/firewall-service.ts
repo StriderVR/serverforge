@@ -132,20 +132,100 @@ export function getExternalPortSpecs(
   return resolveInstancePorts(instance, template).filter((p) => !p.internalOnly);
 }
 
+const UNSAFE_WIN_PATH_RE = /[;$`'"|&<>\r\n\0]/;
+
+/**
+ * Validates and normalizes an absolute Windows `.exe` path so it can be safely embedded
+ * in a single-quoted PowerShell `-Program '...'` parameter without command injection risk.
+ */
+export function sanitizeWindowsExecutablePath(rawPath: string | null | undefined): string | null {
+  if (!rawPath) return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.length > 320 || UNSAFE_WIN_PATH_RE.test(trimmed)) return null;
+  const normalized = trimmed.replace(/\//g, '\\');
+  if (!/^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+\\)/.test(normalized)) return null;
+  if (!/\.exe$/i.test(normalized)) return null;
+  return normalized;
+}
+
+/**
+ * Resolves the concrete Windows server executable path on disk for an instance (if installed),
+ * used to scope Windows Firewall inbound Allow rules strictly to that exact binary (`-Program`).
+ */
+export function resolveInstanceExecutablePath(
+  serverDir: string,
+  toolsDir: string,
+  instance: ServerInstance,
+  template: GameTemplate | null
+): string | null {
+  if (instance.runtime !== 'native') return null;
+
+  const candidates: string[] = [];
+  if (instance.gameId === 'satisfactory') {
+    candidates.push(
+      path.join(serverDir, 'Engine', 'Binaries', 'Win64', 'FactoryServer-Win64-Shipping-Cmd.exe'),
+      path.join(serverDir, 'FactoryServer.exe')
+    );
+  } else if (instance.gameId === 'palworld') {
+    candidates.push(
+      path.join(serverDir, 'Pal', 'Binaries', 'Win64', 'PalServer-Win64-Shipping-Cmd.exe'),
+      path.join(serverDir, 'Pal', 'Binaries', 'Win64', 'PalServer-Win64-Shipping-Test-Cmd.exe'),
+      path.join(serverDir, 'PalServer.exe')
+    );
+  } else if (instance.gameId === 'ark-survival-ascended') {
+    candidates.push(path.join(serverDir, 'ShooterGame', 'Binaries', 'Win64', 'ArkAscendedServer.exe'));
+  } else if (instance.gameId === 'factorio') {
+    candidates.push(path.join(serverDir, 'bin', 'x64', 'factorio.exe'));
+  } else if (
+    instance.gameId === 'minecraft' ||
+    instance.gameId === 'minecraft-curseforge' ||
+    instance.gameId === 'minecraft-modrinth'
+  ) {
+    const javaRoot = path.join(toolsDir, 'java');
+    const tag = String(instance.config.JAVA_IMAGE_TAG ?? '').toLowerCase();
+    const preferredMajor = tag.match(/java(\d+)/)?.[1];
+    if (preferredMajor) {
+      candidates.push(path.join(javaRoot, `jre-${preferredMajor}`, 'bin', 'java.exe'));
+    }
+    for (const major of ['25', '21', '17', '8']) {
+      candidates.push(path.join(javaRoot, `jre-${major}`, 'bin', 'java.exe'));
+    }
+  } else if (template?.runtimes.native?.executableWindows?.toLowerCase().endsWith('.exe')) {
+    candidates.push(path.join(serverDir, template.runtimes.native.executableWindows));
+  }
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      const safe = sanitizeWindowsExecutablePath(path.resolve(candidate));
+      if (safe) return safe;
+    }
+  }
+  return null;
+}
+
 /**
  * Generates an idempotent, least-privilege Windows PowerShell script that:
  * 1. Removes stale ServerForge-managed rules for this instance (revoking old ports).
  * 2. Optionally switches the home network adapter from Public -> Private (when explicitly requested).
- * 3. Creates inbound Allow rules strictly scoped to `-Profile Private` for ONLY the required external ports.
- *    Never opens `internalOnly` ports (RCON/REST) and never uses `-Profile Any` or `Public`.
+ * 3. Optionally silences interactive desktop firewall popups on the Private profile (`NotifyOnListen False`),
+ *    keeping Windows Defender Firewall 100% enabled with default-block inbound.
+ * 4. When an exact server `.exe` path is known, removes stale Windows auto-generated Inbound Block rules
+ *    strictly matching that exact path and scopes Allow rules to BOTH `-Program` and `-LocalPort`.
+ * 5. Never opens `internalOnly` ports (RCON/REST) and never uses `-Profile Any` or `Public`.
  */
 export function buildWindowsFirewallScript(
   instance: ServerInstance,
   template: GameTemplate | null,
-  options: { switchProfileToPrivate?: boolean; profileName?: string | null } = {}
+  options: {
+    switchProfileToPrivate?: boolean;
+    profileName?: string | null;
+    programPath?: string | null;
+    suppressPopups?: boolean;
+  } = {}
 ): string {
   const prefix = buildManagedRulePrefix(instance.slug);
   const externalPorts = getExternalPortSpecs(instance, template);
+  const safeProgram = sanitizeWindowsExecutablePath(options.programPath);
   const lines: string[] = [
     `# ServerForge Least-Privilege Windows Firewall Script`,
     `# Server: ${sanitizeFirewallLabel(instance.name)} (${sanitizeFirewallLabel(instance.slug)})`,
@@ -166,7 +246,28 @@ export function buildWindowsFirewallScript(
     );
   }
 
-  lines.push(`# Create exact inbound Private-profile rules for required external game ports only`);
+  if (options.suppressPopups) {
+    lines.push(
+      `# Silence interactive Windows Firewall desktop popups on Private profile (Firewall stays ON, default-block inbound)`,
+      `Set-NetFirewallProfile -Profile Private -NotifyOnListen False`,
+      ``
+    );
+  }
+
+  if (safeProgram) {
+    const escapedProgram = escapePsSingleQuoted(safeProgram);
+    lines.push(
+      `# Remove any stale Windows auto-generated Inbound Block rules strictly matching this exact server binary`,
+      `Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -eq '${escapedProgram}' } | ForEach-Object { Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule -ErrorAction SilentlyContinue`,
+      ``
+    );
+  }
+
+  lines.push(
+    safeProgram
+      ? `# Create exact program- and port-scoped Private-profile rules for required external game ports only`
+      : `# Create exact inbound Private-profile rules for required external game ports only`
+  );
   for (const p of externalPorts) {
     const validPort = validatePortNumber(p.port);
     const protos: Array<'TCP' | 'UDP'> =
@@ -174,8 +275,9 @@ export function buildWindowsFirewallScript(
 
     for (const proto of protos) {
       const ruleName = `${prefix} (${validPort}/${proto})`;
+      const programArg = safeProgram ? ` -Program '${escapePsSingleQuoted(safeProgram)}'` : '';
       lines.push(
-        `New-NetFirewallRule -DisplayName '${escapePsSingleQuoted(ruleName)}' -Direction Inbound -Protocol ${proto} -LocalPort ${validPort} -Profile Private -Action Allow | Out-Null`
+        `New-NetFirewallRule -DisplayName '${escapePsSingleQuoted(ruleName)}' -Direction Inbound${programArg} -Protocol ${proto} -LocalPort ${validPort} -Profile Private -Action Allow | Out-Null`
       );
     }
   }
@@ -249,6 +351,7 @@ export interface ParsedWindowsFirewallProbe {
   isAdmin: boolean;
   networkProfile: WindowsNetworkProfileKind;
   profileName: string | null;
+  notifyOnListenEnabled: boolean | null;
   allowRules: Array<{
     displayName: string;
     protocol: string;
@@ -271,6 +374,7 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
       isAdmin: false,
       networkProfile: 'Unknown',
       profileName: null,
+      notifyOnListenEnabled: null,
       allowRules: [],
       appBlockRules: [],
     };
@@ -280,6 +384,7 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
     isAdmin?: boolean;
     profileCategory?: string;
     profileName?: string;
+    notifyOnListen?: boolean | string | null;
     allowRules?: Array<{ displayName?: string; protocol?: string; localPort?: string | string[]; profile?: string }>;
     appBlockRules?: Array<{ displayName?: string; profile?: string }>;
   };
@@ -289,6 +394,15 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
   if (catRaw === 'Private') networkProfile = 'Private';
   else if (catRaw === 'Public') networkProfile = 'Public';
   else if (catRaw === 'DomainAuthenticated') networkProfile = 'DomainAuthenticated';
+
+  let notifyOnListenEnabled: boolean | null = null;
+  if (typeof parsed.notifyOnListen === 'boolean') {
+    notifyOnListenEnabled = parsed.notifyOnListen;
+  } else if (typeof parsed.notifyOnListen === 'string') {
+    const norm = parsed.notifyOnListen.trim().toLowerCase();
+    if (norm === 'true') notifyOnListenEnabled = true;
+    else if (norm === 'false') notifyOnListenEnabled = false;
+  }
 
   const rawAllow = Array.isArray(parsed.allowRules)
     ? parsed.allowRules
@@ -325,6 +439,7 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
     isAdmin: Boolean(parsed.isAdmin),
     networkProfile,
     profileName: parsed.profileName ? String(parsed.profileName) : null,
+    notifyOnListenEnabled,
     allowRules,
     appBlockRules,
   };
@@ -452,10 +567,14 @@ if ('${safeExe}' -ne '') {
   }
 }
 
+$privFw = Get-NetFirewallProfile -Name Private
+$notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$privFw.NotifyOnListen } else { $null }
+
 [PSCustomObject]@{
   isAdmin         = $isAdmin
   profileCategory = if ($activeProfile) { [string]$activeProfile.NetworkCategory } else { 'Unknown' }
   profileName     = if ($activeProfile) { [string]$activeProfile.Name } else { $null }
+  notifyOnListen  = $notifyOnListen
   allowRules      = $allowRules
   appBlockRules   = $appBlockRules
 } | ConvertTo-Json -Depth 5 -Compress
@@ -464,15 +583,20 @@ if ('${safeExe}' -ne '') {
 
   async inspectInstance(
     instance: ServerInstance,
-    template: GameTemplate | null
+    template: GameTemplate | null,
+    options: { programPath?: string | null } = {}
   ): Promise<FirewallStatus> {
     const resolvedPorts = resolveInstancePorts(instance, template);
     const prefix = buildManagedRulePrefix(instance.slug);
+    const resolvedProgramPath = sanitizeWindowsExecutablePath(options.programPath);
 
     if (this.platform !== 'win32' || this.disableOsExec) {
       const script =
         this.platform === 'win32'
-          ? buildWindowsFirewallScript(instance, template)
+          ? buildWindowsFirewallScript(instance, template, {
+              programPath: resolvedProgramPath,
+              suppressPopups: true,
+            })
           : buildLinuxUfwScript(instance, template);
       return {
         platform: this.platform,
@@ -481,6 +605,8 @@ if ('${safeExe}' -ne '') {
         networkProfile: 'Unknown',
         profileName: null,
         publicProfileWarning: false,
+        notifyOnListenEnabled: null,
+        resolvedProgramPath,
         internalExposureWarnings: [],
         appBlockWarnings: [],
         ports: resolvedPorts.map((p) => ({
@@ -521,6 +647,7 @@ if ('${safeExe}' -ne '') {
         isAdmin: false,
         networkProfile: 'Unknown',
         profileName: null,
+        notifyOnListenEnabled: null,
         allowRules: [],
         appBlockRules: [],
       };
@@ -570,6 +697,8 @@ if ('${safeExe}' -ne '') {
     const scriptContent = buildWindowsFirewallScript(instance, template, {
       switchProfileToPrivate: publicProfileWarning,
       profileName: parsed.profileName,
+      programPath: resolvedProgramPath,
+      suppressPopups: parsed.notifyOnListenEnabled !== false,
     });
 
     return {
@@ -579,6 +708,8 @@ if ('${safeExe}' -ne '') {
       networkProfile: parsed.networkProfile,
       profileName: parsed.profileName,
       publicProfileWarning,
+      notifyOnListenEnabled: parsed.notifyOnListenEnabled,
+      resolvedProgramPath,
       internalExposureWarnings,
       appBlockWarnings,
       ports,
@@ -591,9 +722,14 @@ if ('${safeExe}' -ne '') {
   async applyInstanceRules(
     instance: ServerInstance,
     template: GameTemplate | null,
-    options: { switchProfileToPrivate?: boolean } = {}
+    options: {
+      switchProfileToPrivate?: boolean;
+      programPath?: string | null;
+      suppressFirewallPopups?: boolean;
+    } = {}
   ): Promise<FirewallApplyResult> {
-    const before = await this.inspectInstance(instance, template);
+    const resolvedProgramPath = sanitizeWindowsExecutablePath(options.programPath);
+    const before = await this.inspectInstance(instance, template, { programPath: resolvedProgramPath });
 
     if (this.platform !== 'win32') {
       return {
@@ -604,9 +740,12 @@ if ('${safeExe}' -ne '') {
       };
     }
 
+    const suppressPopups = options.suppressFirewallPopups !== false;
     const script = buildWindowsFirewallScript(instance, template, {
       switchProfileToPrivate: Boolean(options.switchProfileToPrivate && before.profileName),
       profileName: before.profileName,
+      programPath: resolvedProgramPath,
+      suppressPopups,
     });
 
     if (before.isAdmin) {
@@ -616,12 +755,14 @@ if ('${safeExe}' -ne '') {
         ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
         20_000
       );
-      const after = await this.inspectInstance(instance, template);
+      const after = await this.inspectInstance(instance, template, { programPath: resolvedProgramPath });
       if (res.exitCode === 0) {
         return {
           ok: true,
           method: 'direct',
-          message: 'Private-profile Windows Firewall rules applied for required external game ports.',
+          message: resolvedProgramPath
+            ? `Private-profile Windows Firewall rules applied for ${path.win32.basename(resolvedProgramPath)} (external game ports only${suppressPopups ? '; popups silenced' : ''}).`
+            : `Private-profile Windows Firewall rules applied for required external game ports${suppressPopups ? ' (popups silenced)' : ''}.`,
           status: after,
         };
       }
@@ -652,12 +793,14 @@ exit $proc.ExitCode
         ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
         60_000
       );
-      const after = await this.inspectInstance(instance, template);
+      const after = await this.inspectInstance(instance, template, { programPath: resolvedProgramPath });
       if (res.exitCode === 0) {
         return {
           ok: true,
           method: 'uac',
-          message: 'Private-profile Windows Firewall rules applied via Administrator elevation (UAC).',
+          message: resolvedProgramPath
+            ? `Private-profile Windows Firewall rules applied for ${path.win32.basename(resolvedProgramPath)} via Administrator elevation (UAC).`
+            : 'Private-profile Windows Firewall rules applied via Administrator elevation (UAC).',
           status: after,
         };
       }
@@ -674,6 +817,154 @@ exit $proc.ExitCode
       } catch {
         // ignore temp cleanup errors
       }
+    }
+  }
+
+  /**
+   * Silently sets `Set-NetFirewallProfile -Profile Private -NotifyOnListen False` on Windows
+   * ONLY when ServerForge is already running elevated (zero UAC dialogs for standard users).
+   *
+   * Security guarantees:
+   * - Opens ZERO ports and creates ZERO allow rules.
+   * - Keeps Windows Defender Firewall 100% enabled (`DefaultInboundAction Block`).
+   * - Never touches the `Public` or `Domain` firewall profiles.
+   * - Prevents interactive desktop "Allow access" modals during ServerForge boot, SteamCMD
+   *   downloads, or first server launch on headless/dedicated Windows PCs.
+   */
+  async ensurePrivatePopupsSilenced(
+    onLog?: (line: string) => void
+  ): Promise<{ applied: boolean; skippedReason?: string }> {
+    if (this.platform !== 'win32' || this.disableOsExec) {
+      return { applied: false, skippedReason: 'non_windows_or_disabled' };
+    }
+
+    const probeScript = `
+$ErrorActionPreference = 'SilentlyContinue'
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+$isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$privFw = Get-NetFirewallProfile -Name Private
+$notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$privFw.NotifyOnListen } else { $null }
+[PSCustomObject]@{ isAdmin = $isAdmin; notifyOnListen = $notifyOnListen } | ConvertTo-Json -Compress
+`;
+    try {
+      const probeRes = await this.execImpl(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellCommand(probeScript)],
+        10_000
+      );
+      if (probeRes.exitCode !== 0 || !probeRes.stdout.trim()) {
+        return { applied: false, skippedReason: 'probe_failed' };
+      }
+
+      const parsed = JSON.parse(probeRes.stdout.trim()) as {
+        isAdmin?: boolean;
+        notifyOnListen?: boolean | string | null;
+      };
+      if (!parsed.isAdmin) {
+        return { applied: false, skippedReason: 'not_admin' };
+      }
+      const norm =
+        typeof parsed.notifyOnListen === 'boolean'
+          ? parsed.notifyOnListen
+          : typeof parsed.notifyOnListen === 'string'
+            ? parsed.notifyOnListen.trim().toLowerCase() === 'true'
+              ? true
+              : parsed.notifyOnListen.trim().toLowerCase() === 'false'
+                ? false
+                : null
+            : null;
+      if (norm === false) {
+        return { applied: false, skippedReason: 'already_silenced' };
+      }
+
+      const applyScript = [
+        `$ErrorActionPreference = 'Stop'`,
+        `Set-NetFirewallProfile -Profile Private -NotifyOnListen False`,
+      ].join('\r\n');
+      const applyRes = await this.execImpl(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellCommand(applyScript)],
+        15_000
+      );
+      if (applyRes.exitCode === 0) {
+        onLog?.(
+          '[Firewall] Silenced interactive Windows Firewall desktop popups on Private profile (Firewall remains ON, default-block inbound).'
+        );
+        return { applied: true };
+      }
+      return { applied: false, skippedReason: 'apply_failed' };
+    } catch {
+      return { applied: false, skippedReason: 'error' };
+    }
+  }
+
+  /**
+   * Pre-launch Windows Firewall preparation invoked immediately before spawning a native
+   * game server binary so Windows Defender Firewall never pops an interactive "Allow access"
+   * alert on the host desktop.
+   *
+   * Security guarantees:
+   * - Only auto-applies silently when ServerForge is already elevated (NEVER triggers a surprise
+   *   UAC dialog during boot for standard non-Admin users).
+   * - Scopes rules strictly to `-Program <exePath>` (when resolved), required external game ports
+   *   only, and `-Profile Private` (RCON/REST remain blocked, Public profile never opened).
+   * - Sets Private-profile `NotifyOnListen False` while keeping Firewall 100% enabled & default-block.
+   */
+  async ensurePreLaunchRules(
+    instance: ServerInstance,
+    template: GameTemplate | null,
+    exePath: string | null | undefined,
+    onLog: (line: string) => void
+  ): Promise<{ applied: boolean; skippedReason?: string }> {
+    if (this.platform !== 'win32' || this.disableOsExec) {
+      return { applied: false, skippedReason: 'non_windows_or_disabled' };
+    }
+
+    const safeProgram = sanitizeWindowsExecutablePath(exePath);
+    const targetLabel = safeProgram ? path.win32.basename(safeProgram) : instance.name;
+
+    try {
+      const before = await this.inspectInstance(instance, template, { programPath: safeProgram });
+      const missingExternalPort = before.ports.some((p) => {
+        if (p.internalOnly) return false;
+        if (p.blockedByAppRule) return true;
+        const needsTcp = p.protocol === 'tcp' || p.protocol === 'both';
+        const needsUdp = p.protocol === 'udp' || p.protocol === 'both';
+        return (needsTcp && !p.tcpAllowed) || (needsUdp && !p.udpAllowed);
+      });
+      const needsPopupSilence = before.notifyOnListenEnabled !== false;
+
+      if (!before.isAdmin) {
+        if (missingExternalPort || needsPopupSilence) {
+          onLog(
+            `[Firewall] Running as standard user — open the Network & Firewall tab once to apply Private-profile rules for ${targetLabel} and silence Windows Firewall popups.`
+          );
+        }
+        return { applied: false, skippedReason: 'not_admin' };
+      }
+
+      if (!missingExternalPort && !needsPopupSilence) {
+        return { applied: false, skippedReason: 'already_configured' };
+      }
+
+      const applied = await this.applyInstanceRules(instance, template, {
+        switchProfileToPrivate: false,
+        programPath: safeProgram,
+        suppressFirewallPopups: true,
+      });
+
+      if (applied.ok) {
+        onLog(
+          `[Firewall] Applied least-privilege Private-profile rules for ${targetLabel} before launch (popups silenced; RCON/REST remain locked down).`
+        );
+        return { applied: true };
+      }
+
+      onLog(`[Firewall] Pre-launch firewall setup skipped: ${applied.message}`);
+      return { applied: false, skippedReason: 'apply_failed' };
+    } catch (err) {
+      onLog(`[Firewall] Pre-launch firewall check skipped: ${err instanceof Error ? err.message : String(err)}`);
+      return { applied: false, skippedReason: 'error' };
     }
   }
 

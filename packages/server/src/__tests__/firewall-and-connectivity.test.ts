@@ -12,7 +12,10 @@ import {
   FirewallService,
   parseWindowsFirewallProbeOutput,
   sanitizeFirewallLabel,
+  sanitizeWindowsExecutablePath,
 } from '../services/firewall-service.js';
+import { NativeProcessRuntimeAdapter } from '../runtimes/native-runtime.js';
+import { QueryService } from '../query/query-service.js';
 import { isCgnatIp } from '../services/connectivity-service.js';
 
 function makeTempDir(): string {
@@ -446,5 +449,331 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(uacSuccess.status.publicProfileWarning).toBe(false);
     expect(uacSuccess.status.networkProfile).toBe('Private');
     expect(execCalls.some((c) => c.includes('-Verb RunAs'))).toBe(true);
+  });
+
+  it('scopes Windows Firewall rules to exact server .exe (-Program) + external ports, suppresses Private popups safely, and blocks path injection (v1.8.3)', () => {
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
+    const palTpl = catalog.getTemplate('palworld')!;
+    const palInst = makeTestInstance({
+      slug: 'palworld-main',
+      name: 'Palworld Main',
+      gameId: 'palworld',
+      ports: { game: 8211, query: 27015, rest: 8212, rcon: 25575 },
+    });
+
+    // Strict Windows .exe validation rejects injection attempts and non-.exe paths
+    expect(
+      sanitizeWindowsExecutablePath('C:\\ServerForge\\servers\\pal\\Pal\\Binaries\\Win64\\PalServer-Win64-Shipping-Cmd.exe')
+    ).toBe('C:\\ServerForge\\servers\\pal\\Pal\\Binaries\\Win64\\PalServer-Win64-Shipping-Cmd.exe');
+    expect(sanitizeWindowsExecutablePath('C:\\bad;calc.exe')).toBeNull();
+    expect(sanitizeWindowsExecutablePath('C:\\$(whoami)\\app.exe')).toBeNull();
+    expect(sanitizeWindowsExecutablePath('C:\\ServerForge\\script.ps1')).toBeNull();
+    expect(sanitizeWindowsExecutablePath('/usr/bin/java')).toBeNull();
+
+    const exePath = 'C:\\ServerForge\\servers\\pal\\Pal\\Binaries\\Win64\\PalServer-Win64-Shipping-Cmd.exe';
+    const script = buildWindowsFirewallScript(palInst, palTpl, {
+      programPath: exePath,
+      suppressPopups: true,
+    });
+
+    // Strictly Private profile, exact -Program + -LocalPort, popups silenced without disabling Firewall
+    expect(script).toContain('Set-NetFirewallProfile -Profile Private -NotifyOnListen False');
+    expect(script).not.toContain('-Enabled False');
+    expect(script).not.toContain('-Profile Public');
+    expect(script).not.toContain('-Profile Any');
+    expect(script).toContain(
+      `-Program '${exePath}' -Protocol UDP -LocalPort 8211 -Profile Private -Action Allow`
+    );
+    expect(script).toContain(
+      `-Program '${exePath}' -Protocol UDP -LocalPort 27015 -Profile Private -Action Allow`
+    );
+    // Exact-path stale Block rule cleanup
+    expect(script).toContain(`$_.Program -eq '${exePath}'`);
+    expect(script).toContain(
+      `ForEach-Object { Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $_ -ErrorAction SilentlyContinue }`
+    );
+    expect(script).toContain(`$_.Direction -eq 'Inbound' -and $_.Action -eq 'Block'`);
+    // Internal RCON & REST ports are STILL never opened
+    expect(script).not.toContain('8212');
+    expect(script).not.toContain('25575');
+    // Command-injection safety preserved on all executable lines
+    const execLines = script
+      .split(/\r?\n/)
+      .filter((line) => line.trim() && !line.trim().startsWith('#'))
+      .join('\n');
+    expect(execLines).not.toContain(';');
+    expect(execLines).not.toContain('$(');
+  });
+
+  it('auto-applies program-scoped rules silently before launch when elevated, and never triggers surprise UAC when non-admin (v1.8.3)', async () => {
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
+    const satTpl = catalog.getTemplate('satisfactory')!;
+    const satInst = makeTestInstance();
+    const exePath = 'C:\\ServerForge\\servers\\sat\\Engine\\Binaries\\Win64\\FactoryServer-Win64-Shipping-Cmd.exe';
+
+    // 1. Standard non-Admin user -> MUST NOT trigger UAC (-Verb RunAs), logs clean guidance
+    const stdCalls: string[] = [];
+    const stdLogs: string[] = [];
+    const stdFw = new FirewallService({
+      platform: 'win32',
+      tmpDir: makeTempDir(),
+      execImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        stdCalls.push(decoded);
+        return {
+          stdout: JSON.stringify({
+            isAdmin: false,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: 'True',
+            allowRules: [],
+            appBlockRules: [],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    });
+    const stdRes = await stdFw.ensurePreLaunchRules(satInst, satTpl, exePath, (l) => stdLogs.push(l));
+    expect(stdRes).toEqual({ applied: false, skippedReason: 'not_admin' });
+    expect(stdCalls.some((c) => c.includes('-Verb RunAs'))).toBe(false);
+    expect(stdLogs.some((l) => l.includes('Network & Firewall tab'))).toBe(true);
+
+    // 2. Elevated Admin -> silently applies -Program + -LocalPort + NotifyOnListen False before spawn
+    const adminCalls: string[] = [];
+    const adminLogs: string[] = [];
+    let appliedYet = false;
+    const adminFw = new FirewallService({
+      platform: 'win32',
+      tmpDir: makeTempDir(),
+      execImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        adminCalls.push(decoded);
+        if (decoded.includes('New-NetFirewallRule')) {
+          appliedYet = true;
+          return { stdout: '[ServerForge] OK', stderr: '', exitCode: 0 };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: appliedYet ? 'False' : 'True',
+            allowRules: appliedYet
+              ? [
+                  { displayName: 'SF TCP 27777', protocol: 'TCP', localPort: '27777', profile: 'Private' },
+                  { displayName: 'SF UDP 27777', protocol: 'UDP', localPort: '27777', profile: 'Private' },
+                  { displayName: 'SF TCP 25578', protocol: 'TCP', localPort: '25578', profile: 'Private' },
+                ]
+              : [],
+            appBlockRules: [],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    });
+
+    const firstBoot = await adminFw.ensurePreLaunchRules(satInst, satTpl, exePath, (l) => adminLogs.push(l));
+    expect(firstBoot).toEqual({ applied: true });
+    expect(adminCalls.some((c) => c.includes(`-Program '${exePath}'`))).toBe(true);
+    expect(adminCalls.some((c) => c.includes('Set-NetFirewallProfile -Profile Private -NotifyOnListen False'))).toBe(true);
+    expect(adminCalls.some((c) => c.includes('-Verb RunAs'))).toBe(false);
+    expect(adminLogs.some((l) => l.includes('Applied least-privilege Private-profile rules'))).toBe(true);
+
+    // 3. Second boot -> already configured, skips applying again
+    const callsBeforeSecond = adminCalls.length;
+    const secondBoot = await adminFw.ensurePreLaunchRules(satInst, satTpl, exePath, (l) => adminLogs.push(l));
+    expect(secondBoot).toEqual({ applied: false, skippedReason: 'already_configured' });
+    expect(adminCalls.slice(callsBeforeSecond).some((c) => c.includes('New-NetFirewallRule'))).toBe(false);
+
+    // 4. Null executable path (e.g. custom .bat wrapper) still applies port-scoped Private rules + popup silence when elevated
+    appliedYet = false;
+    const wrapperRes = await adminFw.ensurePreLaunchRules(satInst, satTpl, null, (l) => adminLogs.push(l));
+    expect(wrapperRes).toEqual({ applied: true });
+  });
+
+  it('silences Private-profile popups on elevated Windows startup without opening any ports or triggering UAC (v1.8.3)', async () => {
+    // 1. Standard user -> skips with zero writes and zero UAC
+    const stdScripts: string[] = [];
+    const stdFw = new FirewallService({
+      platform: 'win32',
+      tmpDir: makeTempDir(),
+      execImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        stdScripts.push(decoded);
+        return { stdout: JSON.stringify({ isAdmin: false, notifyOnListen: 'True' }), stderr: '', exitCode: 0 };
+      },
+    });
+    expect(await stdFw.ensurePrivatePopupsSilenced()).toEqual({ applied: false, skippedReason: 'not_admin' });
+    expect(stdScripts.some((s) => s.includes('Set-NetFirewallProfile'))).toBe(false);
+    expect(stdScripts.some((s) => s.includes('-Verb RunAs'))).toBe(false);
+
+    // 2. Elevated admin -> sets Private NotifyOnListen False without creating any Allow rule
+    let silenced = false;
+    const adminScripts: string[] = [];
+    const logs: string[] = [];
+    const adminFw = new FirewallService({
+      platform: 'win32',
+      tmpDir: makeTempDir(),
+      execImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        adminScripts.push(decoded);
+        if (decoded.includes('Set-NetFirewallProfile -Profile Private -NotifyOnListen False')) {
+          silenced = true;
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }
+        return {
+          stdout: JSON.stringify({ isAdmin: true, notifyOnListen: silenced ? 'False' : 'True' }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    });
+    expect(await adminFw.ensurePrivatePopupsSilenced((l) => logs.push(l))).toEqual({ applied: true });
+    expect(adminScripts.some((s) => s.includes('Set-NetFirewallProfile -Profile Private -NotifyOnListen False'))).toBe(true);
+    expect(adminScripts.some((s) => s.includes('New-NetFirewallRule'))).toBe(false);
+    expect(logs.some((l) => l.includes('Silenced interactive Windows Firewall desktop popups'))).toBe(true);
+
+    // 3. Already silenced -> fast skip
+    expect(await adminFw.ensurePrivatePopupsSilenced()).toEqual({ applied: false, skippedReason: 'already_silenced' });
+  });
+
+  it('invokes NativeProcessRuntimeAdapter beforeSpawnHook right before spawning native server process (v1.8.3)', async () => {
+    const toolsDir = makeTempDir();
+    const instanceDir = makeTempDir();
+    const serverDir = path.join(instanceDir, 'server');
+    fs.mkdirSync(serverDir, { recursive: true });
+
+    const adapter = new NativeProcessRuntimeAdapter(toolsDir, new QueryService());
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
+    const baseTpl = catalog.getTemplate('satisfactory')!;
+
+    // Create a minimal cross-platform runnable script using node (`process.execPath`) so spawn succeeds on Linux CI
+    const hookOrder: string[] = [];
+    let observedExe: string | null = null;
+    adapter.setBeforeSpawnHook(async (_inst, _tpl, exePath) => {
+      observedExe = exePath;
+      hookOrder.push('beforeSpawnHook');
+    });
+
+    const scriptFile = path.join(serverDir, 'dummy-server.mjs');
+    fs.writeFileSync(scriptFile, 'setTimeout(() => process.exit(0), 250);\n', 'utf8');
+
+    const inst = makeTestInstance({
+      id: 'inst-hook-1',
+      slug: 'hook-test',
+      externalDir: serverDir,
+      launchScript: null,
+    });
+    const fakeTpl = {
+      ...baseTpl,
+      runtimes: {
+        ...baseTpl.runtimes,
+        native: {
+          ...baseTpl.runtimes.native!,
+          installer: 'custom' as const,
+          executableWindows: process.execPath,
+          executableLinux: process.execPath,
+          argsTemplate: scriptFile,
+        },
+      },
+    };
+
+    const logs: string[] = [];
+    const res = await adapter.start(
+      inst,
+      fakeTpl,
+      instanceDir,
+      (line) => {
+        logs.push(line);
+        if (line.includes('[Native] Spawning:')) hookOrder.push('spawn');
+      },
+      () => {}
+    );
+    expect(res.externalId).toBeTruthy();
+    expect(observedExe).toBe(process.execPath);
+    expect(hookOrder.slice(0, 2)).toEqual(['beforeSpawnHook', 'spawn']);
+    await adapter.stop(inst, fakeTpl, () => {});
+  });
+
+  it('forwards suppressFirewallPopups through /api/instances/:id/firewall endpoints (v1.8.3)', async () => {
+    const dataDir = makeTempDir();
+    const appliedScripts: string[] = [];
+    let notifyFlag = 'True';
+
+    const sf = await createServerForgeApp({
+      dataDir,
+      runtimeMode: 'mock',
+      platformOverride: 'win32',
+      firewallExecImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        if (decoded.includes('New-NetFirewallRule')) {
+          appliedScripts.push(decoded);
+          if (decoded.includes('NotifyOnListen False')) notifyFlag = 'False';
+          return { stdout: '[ServerForge] OK', stderr: '', exitCode: 0 };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: notifyFlag,
+            allowRules: [],
+            appBlockRules: [],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    });
+    apps.push(sf);
+
+    const setupRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'password1234' },
+    });
+    const headers = { cookie: setupRes.headers['set-cookie'] as string };
+
+    const sat = sf.orchestrator.createInstance({
+      name: 'Satisfactory FW API',
+      gameId: 'satisfactory',
+      ports: { game: 27777, reliable: 25578 },
+      config: {},
+      startImmediately: false,
+    });
+
+    // GET /firewall exposes notifyOnListenEnabled = true initially
+    const getRes = await sf.app.inject({
+      method: 'GET',
+      url: `/api/instances/${sat.id}/firewall`,
+      headers,
+    });
+    expect(getRes.statusCode).toBe(200);
+    expect(getRes.json().notifyOnListenEnabled).toBe(true);
+
+    // POST /firewall/apply with suppressFirewallPopups: false omits NotifyOnListen False
+    const noSuppressRes = await sf.app.inject({
+      method: 'POST',
+      url: `/api/instances/${sat.id}/firewall/apply`,
+      headers,
+      payload: { switchProfileToPrivate: false, suppressFirewallPopups: false },
+    });
+    expect(noSuppressRes.statusCode).toBe(200);
+    expect(noSuppressRes.json().ok).toBe(true);
+    expect(appliedScripts[0]).not.toContain('NotifyOnListen False');
+
+    // POST /firewall/apply with default suppressFirewallPopups (true) emits NotifyOnListen False
+    const suppressRes = await sf.app.inject({
+      method: 'POST',
+      url: `/api/instances/${sat.id}/firewall/apply`,
+      headers,
+      payload: { switchProfileToPrivate: false },
+    });
+    expect(suppressRes.statusCode).toBe(200);
+    expect(suppressRes.json().ok).toBe(true);
+    expect(suppressRes.json().status.notifyOnListenEnabled).toBe(false);
+    expect(appliedScripts[1]).toContain('Set-NetFirewallProfile -Profile Private -NotifyOnListen False');
   });
 });

@@ -79,11 +79,18 @@ pnpm install
 Write-Host "[..] Building ServerForge (shared, server, web)..." -ForegroundColor Cyan
 pnpm build
 
-# 6. Optional Windows Firewall rule for Dashboard Port 3000
+# 6. Optional Windows Firewall rule for Dashboard Port 3000 (Private profile only) + silence headless popups
 if ($OpenFirewallPort) {
-    Write-Host "[..] Adding Windows Firewall inbound rule for TCP 3000 (requires Admin PowerShell)..." -ForegroundColor Cyan
-    New-NetFirewallRule -DisplayName "ServerForge Dashboard" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -ErrorAction SilentlyContinue | Out-Null
-    Write-Host "[OK] Firewall rule created for TCP 3000." -ForegroundColor Green
+    Write-Host "[..] Adding least-privilege Private-profile Windows Firewall rule for TCP 3000 (requires Admin PowerShell)..." -ForegroundColor Cyan
+    $NodePath = (Get-Command node -ErrorAction SilentlyContinue).Source
+    Get-NetFirewallRule -DisplayName "ServerForge Dashboard" -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    if ($NodePath) {
+        New-NetFirewallRule -DisplayName "ServerForge Dashboard" -Direction Inbound -Program $NodePath -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow -ErrorAction SilentlyContinue | Out-Null
+    } else {
+        New-NetFirewallRule -DisplayName "ServerForge Dashboard" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow -ErrorAction SilentlyContinue | Out-Null
+    }
+    Set-NetFirewallProfile -Profile Private -NotifyOnListen False -ErrorAction SilentlyContinue
+    Write-Host "[OK] Private-profile firewall rule created for TCP 3000 and interactive popups silenced (Firewall stays ON)." -ForegroundColor Green
 }
 
 # 7. Optional Startup Task (runs at user logon with Administrator privileges; pairs with Windows Auto-Logon)

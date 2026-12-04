@@ -85,7 +85,11 @@ import {
   FileValidationError,
   MAX_UPLOAD_FILE_BYTES,
 } from '../services/file-service.js';
-import { FirewallService, type FirewallExecFn } from '../services/firewall-service.js';
+import {
+  FirewallService,
+  resolveInstanceExecutablePath,
+  type FirewallExecFn,
+} from '../services/firewall-service.js';
 import { SmartImportService } from '../services/import-service.js';
 import { LeaseReaper } from '../services/lease-reaper.js';
 import { MaintenanceService, type OsRebootExecutor } from '../services/maintenance-service.js';
@@ -1133,7 +1137,11 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     const inst = orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
     const template = catalog.getTemplate(inst.gameId);
-    return firewall.inspectInstance(inst, template);
+    const serverDir = inst.externalDir
+      ? path.resolve(inst.externalDir)
+      : path.join(orchestrator.getInstanceDir(inst.id), 'server');
+    const programPath = resolveInstanceExecutablePath(serverDir, config.toolsDir, inst, template);
+    return firewall.inspectInstance(inst, template, { programPath });
   });
 
   app.post('/api/instances/:id/firewall/apply', { preHandler: requireAuth }, async (req, reply) => {
@@ -1145,8 +1153,14 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       return reply.status(400).send({ error: formatZodIssues('Invalid firewall request', parsed.error.issues) });
     }
     const template = catalog.getTemplate(inst.gameId);
+    const serverDir = inst.externalDir
+      ? path.resolve(inst.externalDir)
+      : path.join(orchestrator.getInstanceDir(inst.id), 'server');
+    const programPath = resolveInstanceExecutablePath(serverDir, config.toolsDir, inst, template);
     const result = await firewall.applyInstanceRules(inst, template, {
       switchProfileToPrivate: parsed.data.switchProfileToPrivate,
+      programPath,
+      suppressFirewallPopups: parsed.data.suppressFirewallPopups,
     });
     if (result.ok) {
       db.addAuditLog({

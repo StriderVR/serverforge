@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.8.3',
+    title: 'Popup-Free Least-Privilege Windows Firewall Automation',
+    summary:
+      'Eliminates disruptive Windows Defender Firewall "Allow access" popups during native game server installs and first launches while tightening host firewall security to exact server executables and external game ports.',
+    added: [
+      'Program + Port Scoped Windows Firewall Rules: narrows inbound Private-profile allow rules to each server’s exact binary path (FactoryServer, PalServer, ArkAscendedServer, managed Java) and required external ports only — never opening RCON/REST or Public networks.',
+      'Pre-Launch Automatic Firewall Setup: when running elevated on Windows, silently applies program-scoped allow rules, clears stale exact-path Windows auto-block rules, and sets Private-profile NotifyOnListen=False right before spawning the game binary (zero UAC surprises for standard users).',
+      'Headless Firewall Popup Control: Network & Firewall tab now reports Private-profile NotifyOnListen status and includes a 1-click option (plus updated Windows setup scripts) to silence interactive Firewall desktop prompts while keeping Windows Firewall 100% enabled and default-block inbound.',
+    ],
+  },
+  {
     version: '1.8.2',
     title: 'Game Deep Integrations — Satisfactory 1.1+, Palworld & ARK: Survival Ascended',
     summary:

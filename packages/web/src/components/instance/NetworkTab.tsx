@@ -67,6 +67,7 @@ export function NetworkTab({
   const [removingFw, setRemovingFw] = useState(false);
   const [busyUpnp, setBusyUpnp] = useState(false);
   const [switchPrivate, setSwitchPrivate] = useState(true);
+  const [suppressPopups, setSuppressPopups] = useState(true);
   const [copiedRouter, setCopiedRouter] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
   const [showScript, setShowScript] = useState(false);
@@ -84,6 +85,7 @@ export function NetworkTab({
       setFirewall(fw);
       setUpnp(up);
       setSwitchPrivate(fw.publicProfileWarning);
+      setSuppressPopups(fw.notifyOnListenEnabled !== false);
     } catch (err) {
       onToast?.('error', err instanceof Error ? err.message : 'Failed to load network information');
     } finally {
@@ -124,9 +126,10 @@ export function NetworkTab({
     setFwFeedback(null);
     try {
       const shouldSwitch = forceSwitchPrivate ?? (Boolean(firewall?.publicProfileWarning) && switchPrivate);
-      const res = await api.applyInstanceFirewall(instanceId, shouldSwitch);
+      const res = await api.applyInstanceFirewall(instanceId, shouldSwitch, suppressPopups);
       setFirewall(res.status);
       setSwitchPrivate(res.status.publicProfileWarning);
+      setSuppressPopups(res.status.notifyOnListenEnabled !== false);
       setFwFeedback({ kind: res.ok ? 'success' : 'error', text: res.message });
       onToast?.(res.ok ? 'success' : 'error', res.message);
     } catch (err) {
@@ -443,6 +446,24 @@ export function NetworkTab({
                   {firewall.profileName ? ` (${firewall.profileName})` : ''}
                 </span>
               )}
+              {firewall.supported && firewall.notifyOnListenEnabled === false && (
+                <span
+                  className="badge badge-running"
+                  title="Windows Firewall stays 100% ON (default-block inbound) with Private-profile interactive Allow access desktop popups silenced"
+                >
+                  <span className="badge-dot" />
+                  Popups Silenced
+                </span>
+              )}
+              {firewall.supported && firewall.notifyOnListenEnabled === true && (
+                <span
+                  className="badge badge-starting"
+                  title="Windows may show desktop Allow access modals on first server launch — apply rules below to silence Private-profile popups"
+                >
+                  <span className="badge-dot" />
+                  Popups Active
+                </span>
+              )}
               <button type="button" className="btn btn-sm" onClick={() => void loadData()}>
                 <RefreshCw size={12} /> Refresh
               </button>
@@ -453,6 +474,17 @@ export function NetworkTab({
               <Lock size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
               <strong>Security Lockdown:</strong> ServerForge only opens exact required external ports on your{' '}
               <strong>Private</strong> network profile — never <code>Public</code>, never port ranges, and never internal-only ports (RCON / REST / Dashboard).
+              {firewall.resolvedProgramPath && (
+                <div style={{ marginTop: 6, fontSize: 12.5 }}>
+                  <strong>Scoped binary:</strong>{' '}
+                  <code title={firewall.resolvedProgramPath}>
+                    {firewall.resolvedProgramPath.split(/[\\/]/).pop() ?? firewall.resolvedProgramPath}
+                  </code>{' '}
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    (only this exact executable is allowed on the ports below)
+                  </span>
+                </div>
+              )}
             </div>
 
             {firewall.publicProfileWarning && (
@@ -552,7 +584,7 @@ export function NetworkTab({
             </div>
 
             {firewall.supported && firewall.publicProfileWarning && (
-              <label className="checkbox-row" style={{ marginBottom: 12 }}>
+              <label className="checkbox-row" style={{ marginBottom: 10 }}>
                 <input
                   type="checkbox"
                   checked={switchPrivate}
@@ -561,6 +593,20 @@ export function NetworkTab({
                 <span>
                   Also switch <strong className="mono">{firewall.profileName ?? 'active network'}</strong> from{' '}
                   <strong>Public</strong> to <strong>Private</strong> profile when applying rules
+                </span>
+              </label>
+            )}
+
+            {firewall.supported && firewall.notifyOnListenEnabled !== false && (
+              <label className="checkbox-row" style={{ marginBottom: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={suppressPopups}
+                  onChange={(e) => setSuppressPopups(e.target.checked)}
+                />
+                <span>
+                  Silence Windows Firewall desktop &ldquo;Allow access&rdquo; popups on the <strong>Private</strong> profile
+                  (keeps Windows Firewall 100% ON with default-block inbound)
                 </span>
               </label>
             )}

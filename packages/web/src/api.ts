@@ -399,10 +399,10 @@ export const api = {
     request<InstanceNetworkGuide>(`/api/instances/${id}/network-guide`),
   getInstanceFirewall: (id: string) =>
     request<FirewallStatus>(`/api/instances/${id}/firewall`),
-  applyInstanceFirewall: (id: string, switchProfileToPrivate = false) =>
+  applyInstanceFirewall: (id: string, switchProfileToPrivate = false, suppressFirewallPopups = true) =>
     request<FirewallApplyResult>(`/api/instances/${id}/firewall/apply`, {
       method: 'POST',
-      body: JSON.stringify({ switchProfileToPrivate }),
+      body: JSON.stringify({ switchProfileToPrivate, suppressFirewallPopups }),
     }),
   removeInstanceFirewall: (id: string) =>
     request<FirewallRemoveResult>(`/api/instances/${id}/firewall`, {
