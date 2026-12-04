@@ -8,7 +8,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js",
-    "test": "vitest run --testTimeout=20000 --hookTimeout=20000"
+    "test": "vitest run --exclude '**/*.docker.test.ts' --testTimeout=20000 --hookTimeout=20000",
+    "test:docker": "vitest run --testTimeout=60000 --hookTimeout=60000 src/__tests__/docker-runtime.docker.test.ts",
+    "test:coverage": "vitest run --coverage --exclude '**/*.docker.test.ts' --testTimeout=20000 --hookTimeout=20000"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
@@ -29,6 +31,7 @@
     "@types/archiver": "^6.0.3",
     "@types/dockerode": "^3.3.37",
     "@types/node": "^22.13.10",
+    "@vitest/coverage-v8": "^3.1.1",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.1.1"

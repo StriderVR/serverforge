@@ -40,12 +40,15 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
 
   constructor(
     private readonly queryService: QueryService,
-    private readonly getGlobalVars: () => Record<string, string> = () => ({})
+    private readonly getGlobalVars: () => Record<string, string> = () => ({}),
+    dockerOptions?: Docker.DockerOptions
   ) {
-    this.docker =
-      process.platform === 'win32'
-        ? new Docker({ socketPath: '//./pipe/docker_engine' })
-        : new Docker({ socketPath: '/var/run/docker.sock' });
+    this.docker = new Docker(
+      dockerOptions ??
+        (process.platform === 'win32'
+          ? { socketPath: '//./pipe/docker_engine' }
+          : { socketPath: '/var/run/docker.sock' })
+    );
   }
 
   async isAvailable(): Promise<boolean> {
