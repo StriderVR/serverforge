@@ -36,6 +36,13 @@ const VALID_INSTANCE_TABS = new Set<InstanceTabId>([
   'factorio-settings',
   'factorio-saves',
   'factorio-mods',
+  'satisfactory-settings',
+  'satisfactory-saves',
+  'palworld-settings',
+  'palworld-live',
+  'palworld-saves',
+  'ark-settings',
+  'ark-mods',
   'backups',
 ]);
 const WHATS_NEW_STORAGE_KEY = 'sf_last_seen_release';

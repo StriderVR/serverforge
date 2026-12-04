@@ -196,12 +196,17 @@ export class MaintenanceService extends EventEmitter {
   getRunningServerCapabilities(): MaintenanceServerCapability[] {
     return this.orchestrator.listRunningInstances().map((inst) => {
       const tpl = this.orchestrator.getTemplate(inst.gameId);
+      const pairedSatisfactory =
+        tpl?.query.protocol === 'satisfactory-api' &&
+        Boolean(String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim());
       return {
         id: inst.id,
         name: inst.name,
         gameName: tpl?.shortName ?? inst.gameId,
         inGameWarningsSupported: Boolean(tpl && tpl.maintenance.broadcastCommand !== 'unsupported'),
-        playerCountSupported: Boolean(tpl && tpl.maintenance.playerCount !== 'unsupported'),
+        playerCountSupported: Boolean(
+          (tpl && tpl.maintenance.playerCount !== 'unsupported') || pairedSatisfactory
+        ),
       };
     });
   }
@@ -410,7 +415,10 @@ export class MaintenanceService extends EventEmitter {
     let total = 0;
     for (const inst of this.orchestrator.listRunningInstances()) {
       const tpl = this.orchestrator.getTemplate(inst.gameId);
-      if (tpl && tpl.maintenance.playerCount === 'unsupported') {
+      const pairedSatisfactory =
+        tpl?.query.protocol === 'satisfactory-api' &&
+        Boolean(String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim());
+      if (tpl && tpl.maintenance.playerCount === 'unsupported' && !pairedSatisfactory) {
         continue;
       }
       const stats = await this.orchestrator.refreshInstanceStats(inst.id);

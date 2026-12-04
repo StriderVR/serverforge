@@ -110,4 +110,94 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
     await page.goto(`${sfServer.baseUrl}/#server/${mc.id}/version`, { waitUntil: 'networkidle' });
     await expect(page.locator('body')).toContainText(/Paper|Fabric|Forge|NeoForge|Vanilla/i);
   });
+
+  test('Satisfactory deep integration tabs (Settings & API, Branch Switcher, Saves) render and persist INI settings', async ({
+    authedPage: page,
+    sfServer,
+  }) => {
+    const sat = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E Satisfactory Prime',
+      gameId: 'satisfactory',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    await page.goto(`${sfServer.baseUrl}/#server/${sat.id}/satisfactory-settings`, { waitUntil: 'networkidle' });
+    await expect(page.locator('body')).toContainText(/Satisfactory 1\.1\+ HTTPS API Pairing/i);
+    await expect(page.locator('body')).toContainText(/Steam Release Branch/i);
+    await expect(page.locator('body')).toContainText(/Advanced Game Settings/i);
+
+    // Edit Server Name and save INI settings
+    const serverNameInput = page.locator('#sat-server-name');
+    await serverNameInput.fill('FICSIT Pioneer Hub');
+    await page.getByRole('button', { name: /Save Settings/i }).click();
+    await expect(page.locator('body')).toContainText(/saved/i, { timeout: 10_000 });
+
+    // Switch to Saves (.sav) tab
+    await page.getByRole('button', { name: /Saves \(\.sav\)/i }).click();
+    await expect(page.locator('body')).toContainText(/Satisfactory \.sav Save Manager/i);
+    await expect(page.locator('body')).toContainText(/Upload \.sav File/i);
+  });
+
+  test('Palworld deep integration tabs (PalWorld Settings, Players & Live, Save Import) render and apply presets', async ({
+    authedPage: page,
+    sfServer,
+  }) => {
+    const pal = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E Palworld Friends',
+      gameId: 'palworld',
+      config: { ADMIN_PASSWORD: 'e2e-rest-password' },
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    // 1. PalWorld Settings tab -> apply Casual preset
+    await page.goto(`${sfServer.baseUrl}/#server/${pal.id}/palworld-settings`, { waitUntil: 'networkidle' });
+    await expect(page.locator('body')).toContainText(/PalWorldSettings\.ini Visual Editor/i);
+    await page.getByRole('button', { name: /^Casual$/i }).click();
+    await expect(page.locator('body')).toContainText(/Applied "casual" Palworld preset/i, { timeout: 10_000 });
+
+    // 2. Players & Live REST tab
+    await page.getByRole('button', { name: /Players & Live/i }).click();
+    await expect(page.locator('body')).toContainText(/Palworld Live REST API Controls/i);
+    await expect(page.locator('body')).toContainText(/In-Game Broadcast/i);
+    await expect(page.locator('body')).toContainText(/Graceful Countdown Shutdown/i);
+
+    // 3. Co-Op Save Import tab
+    await page.getByRole('button', { name: /Save Import/i }).click();
+    await expect(page.locator('body')).toContainText(/Co-Op \/ Local Save Import Helper/i);
+    await expect(page.locator('body')).toContainText(/00000000000000000000000000000001\.sav/i);
+  });
+
+  test('ARK: ASA deep integration tabs (Rates/Map/Cluster & CurseForge Mods) persist map, cluster & ordered mods', async ({
+    authedPage: page,
+    sfServer,
+  }) => {
+    const ark = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E ARK Island',
+      gameId: 'ark-survival-ascended',
+      config: { MAP: 'TheIsland_WP' },
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    // 1. Rates, Map & Cluster tab
+    await page.goto(`${sfServer.baseUrl}/#server/${ark.id}/ark-settings`, { waitUntil: 'networkidle' });
+    await expect(page.locator('body')).toContainText(/Map Switcher & Local Cluster Linking/i);
+    await page.locator('#ark-map-select').selectOption('Ragnarok_WP');
+    await page.locator('#ark-cluster-id').fill('e2e-cluster');
+    await page.getByRole('button', { name: /Friend Group 3x/i }).click();
+    await expect(page.locator('body')).toContainText(/Applied "friend group 3x" preset/i, { timeout: 10_000 });
+    await expect(page.locator('body')).toContainText(/ark-clusters[\\/]e2e-cluster/i);
+
+    // 2. CurseForge Mods tab -> add manual numeric Mod IDs and save load order
+    await page.getByRole('button', { name: /CurseForge Mods/i }).click();
+    await expect(page.locator('body')).toContainText(/ARK: ASA Crossplay Mod Load Order/i);
+    await page.getByPlaceholder(/Add CurseForge Mod ID/i).fill('928793, 932975');
+    await page.getByRole('button', { name: /Add Mod ID/i }).click();
+    await expect(page.locator('body')).toContainText('-mods=928793,932975 -automanagedmods');
+    await page.getByRole('button', { name: /Save Mod Order/i }).click();
+    await expect(page.locator('body')).toContainText(/Saved 2 ARK mod\(s\)/i, { timeout: 10_000 });
+  });
 });

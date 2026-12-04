@@ -4,6 +4,12 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ServerInstance } from '@serverforge/shared';
+import {
+  normalizeArkModIds,
+  resolveArkClusterDir,
+  sanitizeArkClusterId,
+} from '../services/ark-settings-service.js';
+import { mergePalworldOptionSettings } from '../services/palworld-settings-service.js';
 
 export interface EnsureSteamCmdOptions {
   fetchImpl?: typeof fetch;
@@ -15,6 +21,35 @@ export interface SteamNativeLaunchPlan {
   exe: string;
   args: string[];
   extraEnv?: NodeJS.ProcessEnv;
+}
+
+/**
+ * Builds SteamCMD `+app_update` arguments, adding `-beta <branch>` for non-public
+ * branches (e.g., Satisfactory `experimental`) and omitting `-beta` for `public`.
+ */
+export function buildSteamCmdAppUpdateArgs(
+  appId: number,
+  installDir: string,
+  beta?: string | null
+): string[] {
+  const resolvedDir = path.resolve(installDir);
+  const args = ['+force_install_dir', resolvedDir, '+login', 'anonymous', '+app_update', String(appId)];
+  const cleanBeta = (beta ?? '').trim();
+  if (cleanBeta && cleanBeta.toLowerCase() !== 'public') {
+    args.push('-beta', cleanBeta);
+  }
+  args.push('validate', '+quit');
+  return args;
+}
+
+/**
+ * Resolves the effective Steam branch (`public` vs `experimental`) for a Satisfactory instance.
+ */
+export function resolveSatisfactoryBranch(instance: ServerInstance): 'public' | 'experimental' {
+  const raw = String(instance.config.STEAM_BRANCH ?? '').trim().toLowerCase();
+  if (raw === 'experimental') return 'experimental';
+  if (raw === 'public') return 'public';
+  return Boolean(instance.config.EXPERIMENTAL) ? 'experimental' : 'public';
 }
 
 /**
@@ -250,37 +285,23 @@ export function writePalworldSettingsIni(
     }
   }
 
-  const updates: Array<{ key: string; value: string; quoted: boolean }> = [
-    { key: 'ServerName', value: escapePalIniString(String(instance.config.SERVER_NAME ?? instance.name)), quoted: true },
+  const updates: Array<{ key: string; rawValue: string }> = [
+    { key: 'ServerName', rawValue: `"${escapePalIniString(String(instance.config.SERVER_NAME ?? instance.name))}"` },
     {
       key: 'ServerDescription',
-      value: escapePalIniString(String(instance.config.SERVER_DESCRIPTION ?? 'Hosted on demand via ServerForge')),
-      quoted: true,
+      rawValue: `"${escapePalIniString(String(instance.config.SERVER_DESCRIPTION ?? 'Hosted on demand via ServerForge'))}"`,
     },
-    { key: 'ServerPlayerMaxNum', value: String(Number(instance.config.MAX_PLAYERS ?? 8)), quoted: false },
-    { key: 'ServerPassword', value: escapePalIniString(String(instance.config.SERVER_PASSWORD ?? '')), quoted: true },
-    { key: 'AdminPassword', value: escapePalIniString(String(instance.config.ADMIN_PASSWORD ?? '')), quoted: true },
-    { key: 'PublicPort', value: String(instance.ports.game ?? 8211), quoted: false },
-    { key: 'RCONEnabled', value: 'True', quoted: false },
-    { key: 'RCONPort', value: String(instance.ports.rcon ?? 25575), quoted: false },
-    { key: 'RESTAPIEnabled', value: 'True', quoted: false },
-    { key: 'RESTAPIPort', value: String(instance.ports.rest ?? 8212), quoted: false },
+    { key: 'ServerPlayerMaxNum', rawValue: String(Number(instance.config.MAX_PLAYERS ?? 8)) },
+    { key: 'ServerPassword', rawValue: `"${escapePalIniString(String(instance.config.SERVER_PASSWORD ?? ''))}"` },
+    { key: 'AdminPassword', rawValue: `"${escapePalIniString(String(instance.config.ADMIN_PASSWORD ?? ''))}"` },
+    { key: 'PublicPort', rawValue: String(instance.ports.game ?? 8211) },
+    { key: 'RCONEnabled', rawValue: 'True' },
+    { key: 'RCONPort', rawValue: String(instance.ports.rcon ?? 25575) },
+    { key: 'RESTAPIEnabled', rawValue: 'True' },
+    { key: 'RESTAPIPort', rawValue: String(instance.ports.rest ?? 8212) },
   ];
 
-  const match = content.match(/OptionSettings=\(([^)]*)\)/);
-  if (match) {
-    let inner = match[1];
-    for (const { key, value, quoted } of updates) {
-      const formatted = quoted ? `${key}="${value}"` : `${key}=${value}`;
-      const keyRegex = new RegExp(`(^|,)(${key})=(\"[^\"]*\"|[^,)]*)`, 'i');
-      if (keyRegex.test(inner)) {
-        inner = inner.replace(keyRegex, `$1${formatted}`);
-      } else {
-        inner = inner.length > 0 ? `${inner},${formatted}` : formatted;
-      }
-    }
-    content = content.replace(/OptionSettings=\([^)]*\)/, `OptionSettings=(${inner})`);
-  }
+  content = mergePalworldOptionSettings(content, updates);
 
   fs.writeFileSync(iniPath, `${content.trim()}\n`, 'utf8');
   return iniPath;
@@ -379,25 +400,33 @@ export function buildPalworldNativeLaunchPlan(
   return null;
 }
 
-/**
- * Builds clean native launch arguments for Ark: Survival Ascended (`ArkAscendedServer.exe`),
- * keeping the Unreal Engine map URL as a single argument and omitting empty password/mod flags.
- */
-export function buildArkAsaNativeLaunchPlan(
-  serverDir: string,
-  instance: ServerInstance
-): SteamNativeLaunchPlan | null {
-  const exePath = path.join(serverDir, 'ShooterGame', 'Binaries', 'Win64', 'ArkAscendedServer.exe');
-  if (!fs.existsSync(exePath)) return null;
+export interface ArkLaunchArgsOptions {
+  dataDir?: string;
+  createClusterDir?: boolean;
+}
 
+/**
+ * Builds the launch argument list for Ark: Survival Ascended (`ArkAscendedServer.exe`),
+ * handling map URL, ordered deduplicated CurseForge `-mods=`, optional `-automanagedmods`,
+ * and optional local multi-server cluster linking (`-clusterid=` & `-ClusterDirOverride=`).
+ */
+export function buildArkAsaLaunchArgs(
+  instance: ServerInstance,
+  options: ArkLaunchArgsOptions = {}
+): string[] {
   const map = String(instance.config.MAP ?? 'TheIsland_WP').trim() || 'TheIsland_WP';
-  const sessionName = String(instance.config.SESSION_NAME ?? instance.name).replace(/[?"]/g, '').trim() || 'ServerForge ASA';
+  const sessionName =
+    String(instance.config.SESSION_NAME ?? instance.name)
+      .replace(/[?"]/g, '')
+      .trim() || 'ServerForge ASA';
   const portGame = instance.ports.game ?? 7777;
   const portRcon = instance.ports.rcon ?? 27020;
   const rconPass = String(instance.config.RCON_PASSWORD ?? '').trim();
   const serverPass = String(instance.config.SERVER_PASSWORD ?? '').trim();
   const maxPlayers = Number(instance.config.MAX_PLAYERS ?? 10);
-  const modIds = String(instance.config.MOD_IDS ?? '').trim();
+  const normalizedMods = normalizeArkModIds(String(instance.config.MOD_IDS ?? ''));
+  const autoManagedMods = Boolean(instance.config.AUTO_MANAGED_MODS);
+  const rawClusterId = String(instance.config.CLUSTER_ID ?? '').trim();
 
   const urlParts = [
     map,
@@ -421,9 +450,45 @@ export function buildArkAsaNativeLaunchPlan(
     '-server',
     '-log',
   ];
-  if (modIds) {
-    args.push(`-mods=${modIds}`);
+
+  if (normalizedMods.length > 0) {
+    args.push(`-mods=${normalizedMods.join(',')}`);
   }
+  if (autoManagedMods) {
+    args.push('-automanagedmods');
+  }
+
+  if (rawClusterId) {
+    const clusterId = sanitizeArkClusterId(rawClusterId);
+    args.push(`-clusterid=${clusterId}`);
+    if (options.dataDir) {
+      const clusterDir = resolveArkClusterDir(options.dataDir, clusterId);
+      if (options.createClusterDir !== false) {
+        fs.mkdirSync(clusterDir, { recursive: true });
+      }
+      args.push(`-ClusterDirOverride=${clusterDir}`);
+    }
+  }
+
+  return args;
+}
+
+/**
+ * Builds clean native launch arguments for Ark: Survival Ascended (`ArkAscendedServer.exe`),
+ * keeping the Unreal Engine map URL as a single argument and omitting empty password/mod flags.
+ */
+export function buildArkAsaNativeLaunchPlan(
+  serverDir: string,
+  instance: ServerInstance,
+  options: ArkLaunchArgsOptions = {}
+): SteamNativeLaunchPlan | null {
+  const exePath = path.join(serverDir, 'ShooterGame', 'Binaries', 'Win64', 'ArkAscendedServer.exe');
+  if (!fs.existsSync(exePath)) return null;
+
+  const args = buildArkAsaLaunchArgs(instance, {
+    dataDir: options.dataDir,
+    createClusterDir: options.createClusterDir ?? true,
+  });
 
   return { exe: exePath, args };
 }

@@ -64,6 +64,8 @@ runtimes:
       ASA_PORT: "{{PORT_GAME}}"
       RCON_PORT: "{{PORT_RCON}}"
       MOD_IDS: "{{MOD_IDS}}"
+      CLUSTER_ID: "{{CLUSTER_ID}}"
+      AUTO_MANAGED_MODS: "{{AUTO_MANAGED_MODS}}"
 query:
   protocol: rcon
   portKey: rcon
@@ -96,6 +98,7 @@ configFields:
       - "TheCenter_WP"
       - "Aberration_WP"
       - "Extinction_WP"
+      - "Ragnarok_WP"
       - "Astraeos_WP"
     required: true
   - key: MAX_PLAYERS
@@ -106,6 +109,14 @@ configFields:
     max: 70
   - key: MOD_IDS
     label: "CurseForge Mod IDs (comma-separated)"
+    type: string
+    default: ""
+  - key: AUTO_MANAGED_MODS
+    label: "Auto-Manage Mods (-automanagedmods)"
+    type: boolean
+    default: false
+  - key: CLUSTER_ID
+    label: "Local Cluster ID (optional)"
     type: string
     default: ""
   - key: SERVER_PASSWORD

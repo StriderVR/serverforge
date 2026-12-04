@@ -61,7 +61,7 @@ query:
 lifecycle:
   bootGraceSeconds: 240
   gracefulStopTimeoutSeconds: 60
-  saveMethod: none
+  saveMethod: satisfactory-api
 maintenance:
   broadcastCommand: unsupported
   playerCount: unsupported

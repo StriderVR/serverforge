@@ -1,6 +1,12 @@
 import type {
   AddonUpdateCandidate,
   AppDiagnosticEvent,
+  ArkClusterSummary,
+  ArkCurseForgeModSummary,
+  ArkModsResponse,
+  ArkModsUpdateInput,
+  ArkSettingsResponse,
+  ArkSettingsUpdateInput,
   AuditLogEntry,
   AuditLogQueryResult,
   AuthSessionSummary,
@@ -54,7 +60,21 @@ import type {
   ModrinthProjectSummary,
   ModrinthVersionSummary,
   NetworkStatus,
+  PalworldImportSaveInput,
+  PalworldImportSaveResult,
+  PalworldLiveStatusResponse,
+  PalworldLocalSavesResponse,
+  PalworldSettingsResponse,
+  PalworldSettingsUpdateInput,
   PublicHostSource,
+  SatisfactoryApiStatusResponse,
+  SatisfactoryBranchSwitchInput,
+  SatisfactoryBranchSwitchResult,
+  SatisfactoryPairInput,
+  SatisfactorySaveEntry,
+  SatisfactorySavesResponse,
+  SatisfactorySettingsResponse,
+  SatisfactorySettingsUpdateInput,
   SecurityHealthReport,
   ServerInstance,
   ServerLease,
@@ -793,6 +813,225 @@ export const api = {
         body: JSON.stringify(payload),
       }
     ),
+
+  // Satisfactory Deep Integration (v1.8.2: #114, #115, #116, #117)
+  getSatisfactoryStatus: (id: string) =>
+    request<SatisfactoryApiStatusResponse>(`/api/instances/${encodeURIComponent(id)}/satisfactory/status`),
+
+  pairSatisfactoryApi: (id: string, payload: SatisfactoryPairInput) =>
+    request<SatisfactoryApiStatusResponse>(`/api/instances/${encodeURIComponent(id)}/satisfactory/pair`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  unpairSatisfactoryApi: (id: string) =>
+    request<{ ok: boolean }>(`/api/instances/${encodeURIComponent(id)}/satisfactory/pair`, {
+      method: 'DELETE',
+    }),
+
+  getSatisfactorySettings: (id: string) =>
+    request<SatisfactorySettingsResponse>(`/api/instances/${encodeURIComponent(id)}/satisfactory/settings`),
+
+  saveSatisfactorySettings: (id: string, payload: SatisfactorySettingsUpdateInput) =>
+    request<SatisfactorySettingsResponse>(`/api/instances/${encodeURIComponent(id)}/satisfactory/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  getSatisfactorySaves: (id: string) =>
+    request<SatisfactorySavesResponse>(`/api/instances/${encodeURIComponent(id)}/satisfactory/saves`),
+
+  uploadSatisfactorySave: (
+    id: string,
+    file: File,
+    loadImmediately = false,
+    onProgress?: (percent: number) => void
+  ): Promise<{
+    uploaded: SatisfactorySaveEntry;
+    backupFile: string | null;
+    loadedViaApi: boolean;
+    saves: SatisfactorySavesResponse;
+  }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const params = new URLSearchParams({
+        filename: file.name,
+        loadImmediately: loadImmediately ? 'true' : 'false',
+      });
+      xhr.open('POST', `/api/instances/${encodeURIComponent(id)}/satisfactory/saves/upload?${params.toString()}`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as {
+            uploaded: SatisfactorySaveEntry;
+            backupFile: string | null;
+            loadedViaApi: boolean;
+            saves: SatisfactorySavesResponse;
+            error?: string;
+          };
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed.error || `Save upload failed (HTTP ${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`Save upload failed (HTTP ${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error while uploading .sav file.'));
+      xhr.send(file);
+    }),
+
+  getSatisfactorySaveDownloadUrl: (id: string, saveName: string) =>
+    `/api/instances/${encodeURIComponent(id)}/satisfactory/saves/${encodeURIComponent(saveName)}/download`,
+
+  createSatisfactorySave: (id: string, saveName: string) =>
+    request<{ created: { saveName: string }; saves: SatisfactorySavesResponse }>(
+      `/api/instances/${encodeURIComponent(id)}/satisfactory/saves/create`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ saveName }),
+      }
+    ),
+
+  loadSatisfactorySave: (id: string, saveName: string, enableAdvancedGameSettings = false) =>
+    request<{ loaded: { saveName: string }; saves: SatisfactorySavesResponse }>(
+      `/api/instances/${encodeURIComponent(id)}/satisfactory/saves/${encodeURIComponent(saveName)}/load`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ enableAdvancedGameSettings }),
+      }
+    ),
+
+  switchSatisfactoryBranch: (id: string, payload: SatisfactoryBranchSwitchInput) =>
+    request<SatisfactoryBranchSwitchResult>(`/api/instances/${encodeURIComponent(id)}/satisfactory/branch`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // Palworld Deep Integration (v1.8.2: #118, #119, #120)
+  getPalworldSettings: (id: string) =>
+    request<PalworldSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/palworld/settings`),
+
+  savePalworldSettings: (id: string, payload: PalworldSettingsUpdateInput) =>
+    request<PalworldSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/palworld/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  getPalworldLive: (id: string) =>
+    request<PalworldLiveStatusResponse>(`/api/instances/${encodeURIComponent(id)}/palworld/live`),
+
+  announcePalworld: (id: string, message: string) =>
+    request<{ ok: boolean }>(`/api/instances/${encodeURIComponent(id)}/palworld/announce`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
+
+  kickPalworldPlayer: (id: string, userId: string, message?: string) =>
+    request<{ ok: boolean }>(`/api/instances/${encodeURIComponent(id)}/palworld/kick`, {
+      method: 'POST',
+      body: JSON.stringify({ userId, message }),
+    }),
+
+  banPalworldPlayer: (id: string, userId: string, message?: string) =>
+    request<{ ok: boolean }>(`/api/instances/${encodeURIComponent(id)}/palworld/ban`, {
+      method: 'POST',
+      body: JSON.stringify({ userId, message }),
+    }),
+
+  savePalworldWorld: (id: string) =>
+    request<{ ok: boolean }>(`/api/instances/${encodeURIComponent(id)}/palworld/save`, {
+      method: 'POST',
+      body: '{}',
+    }),
+
+  shutdownPalworld: (id: string, waittimeSeconds: number, message?: string) =>
+    request<{ ok: boolean; waittimeSeconds: number }>(
+      `/api/instances/${encodeURIComponent(id)}/palworld/shutdown`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ waittimeSeconds, message }),
+      }
+    ),
+
+  getPalworldLocalSaves: (id: string) =>
+    request<PalworldLocalSavesResponse>(`/api/instances/${encodeURIComponent(id)}/palworld/saves/local`),
+
+  importPalworldSaveFolder: (id: string, payload: PalworldImportSaveInput) =>
+    request<PalworldImportSaveResult>(`/api/instances/${encodeURIComponent(id)}/palworld/saves/import`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  importPalworldSaveZip: (
+    id: string,
+    file: File,
+    dedicatedServerName?: string,
+    onProgress?: (percent: number) => void
+  ): Promise<PalworldImportSaveResult> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const params = new URLSearchParams({ filename: file.name });
+      if (dedicatedServerName?.trim()) {
+        params.set('dedicatedServerName', dedicatedServerName.trim());
+      }
+      xhr.open('POST', `/api/instances/${encodeURIComponent(id)}/palworld/saves/import-zip?${params.toString()}`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as PalworldImportSaveResult & { error?: string };
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed.error || `ZIP save import failed (HTTP ${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`ZIP save import failed (HTTP ${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error while uploading Palworld save ZIP.'));
+      xhr.send(file);
+    }),
+
+  // ARK: Survival Ascended Deep Integration (v1.8.2: #124, #125, #126)
+  getArkSettings: (id: string) =>
+    request<ArkSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/settings`),
+
+  saveArkSettings: (id: string, payload: ArkSettingsUpdateInput) =>
+    request<ArkSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  getArkClusters: (id: string) =>
+    request<{ clusters: ArkClusterSummary[] }>(`/api/instances/${encodeURIComponent(id)}/ark/clusters`),
+
+  getArkMods: (id: string) =>
+    request<ArkModsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/mods`),
+
+  saveArkMods: (id: string, payload: ArkModsUpdateInput) =>
+    request<ArkModsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/mods`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  searchArkMods: (query: string, pageSize = 15) => {
+    const params = new URLSearchParams({ q: query, pageSize: String(pageSize) });
+    return request<{ query: string; results: ArkCurseForgeModSummary[] }>(`/api/ark/mods/search?${params.toString()}`);
+  },
 
   // Windows Always-On Host: Sleep Guard (#95) & Desktop Toasts (#96)
   getSleepGuardStatus: () => request<SleepGuardStatus>('/api/host/sleep-guard'),

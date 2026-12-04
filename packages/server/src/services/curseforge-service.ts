@@ -1,7 +1,12 @@
-import type { CurseForgeModpackFile, CurseForgeModpackSummary } from '@serverforge/shared';
+import type {
+  ArkCurseForgeModSummary,
+  CurseForgeModpackFile,
+  CurseForgeModpackSummary,
+} from '@serverforge/shared';
 
 const CURSEFORGE_API_BASE = 'https://api.curseforge.com/v1';
 const MINECRAFT_GAME_ID = 432;
+export const ARK_ASA_GAME_ID = 83374;
 const MODPACKS_CLASS_ID = 4471;
 
 export type JavaImageTag = 'java25' | 'java21' | 'java17' | 'java8' | 'latest';
@@ -493,6 +498,110 @@ export class CurseForgeService {
       recommendedJavaTag: chosenFile.recommendedJavaTag,
       websiteUrl,
     };
+  }
+
+  /**
+   * Searches CurseForge ARK: Survival Ascended crossplay mods (`gameId=83374`).
+   */
+  async searchArkMods(
+    query: string,
+    rawKey: string,
+    pageSize = 15
+  ): Promise<ArkCurseForgeModSummary[]> {
+    const key = this.assertApiKey(rawKey);
+    const params = new URLSearchParams({
+      gameId: String(ARK_ASA_GAME_ID),
+      sortField: '2', // Popularity
+      sortOrder: 'desc',
+      pageSize: String(Math.min(Math.max(pageSize, 1), 25)),
+    });
+    if (query.trim()) {
+      params.set('searchFilter', query.trim());
+    }
+
+    const res = await this.fetchWithRetry(`${CURSEFORGE_API_BASE}/mods/search?${params.toString()}`, key);
+    if (!res.ok) {
+      throw await this.buildHttpError(res, key);
+    }
+
+    const payload = (await res.json()) as {
+      data?: Array<{
+        id: number;
+        name: string;
+        slug: string;
+        summary?: string;
+        downloadCount?: number;
+        logo?: { thumbnailUrl?: string; url?: string } | null;
+        links?: { websiteUrl?: string } | null;
+        authors?: Array<{ name?: string }>;
+      }>;
+    };
+
+    return (payload.data ?? []).map((mod) => ({
+      id: mod.id,
+      name: mod.name,
+      slug: mod.slug,
+      summary: mod.summary ?? '',
+      downloadCount: mod.downloadCount ?? 0,
+      logoUrl: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null,
+      websiteUrl: mod.links?.websiteUrl ?? `https://www.curseforge.com/ark-survival-ascended/mods/${mod.slug}`,
+      authors: (mod.authors ?? []).map((a) => a.name).filter((n): n is string => Boolean(n)),
+    }));
+  }
+
+  /**
+   * Resolves metadata for a list of numeric ARK: ASA CurseForge mod IDs via `POST /v1/mods`.
+   */
+  async getArkModsByIds(
+    modIds: number[],
+    rawKey: string
+  ): Promise<Map<number, ArkCurseForgeModSummary>> {
+    const result = new Map<number, ArkCurseForgeModSummary>();
+    const uniqueIds = Array.from(new Set(modIds.filter((n) => Number.isInteger(n) && n > 0)));
+    if (uniqueIds.length === 0) return result;
+
+    const key = this.assertApiKey(rawKey);
+    const res = await this.fetchImpl(`${CURSEFORGE_API_BASE}/mods`, {
+      method: 'POST',
+      headers: {
+        ...this.buildHeaders(key),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ modIds: uniqueIds }),
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    if (!res.ok) {
+      throw await this.buildHttpError(res, key);
+    }
+
+    const payload = (await res.json()) as {
+      data?: Array<{
+        id: number;
+        name: string;
+        slug: string;
+        summary?: string;
+        downloadCount?: number;
+        logo?: { thumbnailUrl?: string; url?: string } | null;
+        links?: { websiteUrl?: string } | null;
+        authors?: Array<{ name?: string }>;
+      }>;
+    };
+
+    for (const mod of payload.data ?? []) {
+      result.set(mod.id, {
+        id: mod.id,
+        name: mod.name,
+        slug: mod.slug,
+        summary: mod.summary ?? '',
+        downloadCount: mod.downloadCount ?? 0,
+        logoUrl: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null,
+        websiteUrl: mod.links?.websiteUrl ?? `https://www.curseforge.com/ark-survival-ascended/mods/${mod.slug}`,
+        authors: (mod.authors ?? []).map((a) => a.name).filter((n): n is string => Boolean(n)),
+      });
+    }
+
+    return result;
   }
 }
 

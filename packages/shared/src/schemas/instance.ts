@@ -28,6 +28,17 @@ export const ServerLeaseSchema = z.object({
 });
 export type ServerLease = z.infer<typeof ServerLeaseSchema>;
 
+export const SatisfactoryTelemetrySchema = z.object({
+  sessionName: z.string().nullable().default(null),
+  tickRate: z.number().nullable().default(null),
+  gamePhase: z.string().nullable().default(null),
+  isGamePaused: z.boolean().nullable().default(null),
+  techTier: z.number().int().nullable().default(null),
+  totalDurationSeconds: z.number().int().nullable().default(null),
+  autoLoadSessionName: z.string().nullable().default(null),
+});
+export type SatisfactoryTelemetry = z.infer<typeof SatisfactoryTelemetrySchema>;
+
 export const InstanceRuntimeStatsSchema = z.object({
   cpuPercent: z.number(),
   memoryMb: z.number(),
@@ -35,6 +46,7 @@ export const InstanceRuntimeStatsSchema = z.object({
   maxPlayers: z.number().int().nullable(),
   players: z.array(z.string()).default([]),
   uptimeSeconds: z.number().int().nullable(),
+  satisfactory: SatisfactoryTelemetrySchema.nullable().optional(),
 });
 export type InstanceRuntimeStats = z.infer<typeof InstanceRuntimeStatsSchema>;
 
@@ -1121,6 +1133,425 @@ export const FactorioModInstallInputSchema = z.object({
   saveCredentials: z.boolean().optional().default(true),
 });
 export type FactorioModInstallInput = z.input<typeof FactorioModInstallInputSchema>;
+
+// --- Satisfactory Deep Integration Schemas (M18: #114, #115, #116, #117) ---
+
+export const SatisfactoryBranchSchema = z.enum(['public', 'experimental']);
+export type SatisfactoryBranch = z.infer<typeof SatisfactoryBranchSchema>;
+
+export const SatisfactoryPairInputSchema = z
+  .object({
+    mode: z.enum(['password', 'token']).default('password'),
+    password: z.string().max(256).optional(),
+    token: z.string().max(2048).optional(),
+    trustNewCertificate: z.boolean().optional().default(true),
+  })
+  .refine(
+    (v) =>
+      (v.mode === 'password' && Boolean(v.password?.trim())) ||
+      (v.mode === 'token' && Boolean(v.token?.trim())),
+    { message: 'Provide either the server Admin Password or an API Token.' }
+  );
+export type SatisfactoryPairInput = z.input<typeof SatisfactoryPairInputSchema>;
+
+export interface SatisfactoryServerState {
+  activeSessionName: string;
+  numConnectedPlayers: number;
+  playerLimit: number;
+  techTier: number;
+  activeSchematic: string;
+  gamePhase: string;
+  isGameRunning: boolean;
+  totalGameDuration: number;
+  isGamePaused: boolean;
+  averageTickRate: number;
+  autoLoadSessionName: string;
+}
+
+export interface SatisfactoryApiStatusResponse {
+  paired: boolean;
+  tokenPreview: string;
+  certFingerprint: string | null;
+  branch: SatisfactoryBranch;
+  apiPort: number;
+  serverRunning: boolean;
+  reachable: boolean;
+  certMismatch?: {
+    expected: string;
+    received: string;
+  } | null;
+  liveState: SatisfactoryServerState | null;
+  error?: string | null;
+}
+
+export const SatisfactoryServerOptionsSchema = z.object({
+  autoPause: z.boolean().default(true),
+  autosaveOnDisconnect: z.boolean().default(true),
+  autosaveIntervalSeconds: z.number().int().min(0).max(86400).default(300),
+  autosaveCount: z.number().int().min(1).max(20).default(5),
+  networkQuality: z.number().int().min(0).max(3).default(3),
+  disableSeasonalEvents: z.boolean().default(false),
+  sendGameplayData: z.boolean().default(true),
+  maxPlayers: z.number().int().min(1).max(32).default(8),
+  serverName: z.string().max(120).default('ServerForge Satisfactory'),
+  joinPassword: z.string().max(128).optional(),
+  clearJoinPassword: z.boolean().optional().default(false),
+});
+export type SatisfactoryServerOptions = z.infer<typeof SatisfactoryServerOptionsSchema>;
+
+export const SatisfactoryAdvancedGameSettingsSchema = z.object({
+  noPower: z.boolean().default(false),
+  noCost: z.boolean().default(false),
+  noUnlockCost: z.boolean().default(false),
+  flightMode: z.boolean().default(false),
+  godMode: z.boolean().default(false),
+  disableArachnidCreatures: z.boolean().default(false),
+  keepInventoryMode: z.enum(['KeepNothing', 'KeepEquipment', 'KeepEverything']).default('KeepEquipment'),
+  giveAllTiers: z.boolean().default(false),
+  unlockAllResearchSchematics: z.boolean().default(false),
+  unlockInstantAltRecipes: z.boolean().default(false),
+  unlockAllResourceSinkSchematics: z.boolean().default(false),
+  setGamePhase: z.number().int().min(0).max(6).default(0),
+});
+export type SatisfactoryAdvancedGameSettings = z.infer<typeof SatisfactoryAdvancedGameSettingsSchema>;
+
+export const SatisfactorySettingsUpdateInputSchema = z.object({
+  serverOptions: SatisfactoryServerOptionsSchema.partial().optional(),
+  advancedGameSettings: SatisfactoryAdvancedGameSettingsSchema.partial().optional(),
+  enableAdvancedGameSettings: z.boolean().optional(),
+  restartAfterSave: z.boolean().optional().default(false),
+});
+export type SatisfactorySettingsUpdateInput = z.input<typeof SatisfactorySettingsUpdateInputSchema>;
+
+export interface SatisfactorySettingsResponse {
+  source: 'api' | 'ini' | 'hybrid';
+  paired: boolean;
+  serverRunning: boolean;
+  serverOptions: SatisfactoryServerOptions;
+  advancedGameSettings: SatisfactoryAdvancedGameSettings;
+  agsCreativeEnabled: boolean;
+  hasJoinPassword: boolean;
+  iniPaths: {
+    gameUserSettings: string;
+    engine: string;
+    game: string;
+  };
+  apiWarning?: string | null;
+  restarted?: boolean;
+}
+
+export interface SatisfactorySaveEntry {
+  saveName: string;
+  filename: string;
+  sessionName: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  playDurationSeconds: number | null;
+  isActive: boolean;
+  source: 'api' | 'disk' | 'both';
+}
+
+export interface SatisfactorySavesResponse {
+  savesDir: string;
+  source: 'api' | 'disk' | 'hybrid';
+  paired: boolean;
+  serverRunning: boolean;
+  activeSessionName: string | null;
+  saves: SatisfactorySaveEntry[];
+  apiWarning?: string | null;
+}
+
+export const SatisfactoryCreateSaveInputSchema = z.object({
+  saveName: z.string().trim().min(1).max(80),
+});
+export type SatisfactoryCreateSaveInput = z.input<typeof SatisfactoryCreateSaveInputSchema>;
+
+export const SatisfactoryLoadSaveInputSchema = z.object({
+  enableAdvancedGameSettings: z.boolean().optional().default(false),
+});
+export type SatisfactoryLoadSaveInput = z.input<typeof SatisfactoryLoadSaveInputSchema>;
+
+export const SatisfactoryBranchSwitchInputSchema = z.object({
+  branch: SatisfactoryBranchSchema,
+  confirmDowngrade: z.boolean().optional().default(false),
+  restartIfRunning: z.boolean().optional().default(true),
+});
+export type SatisfactoryBranchSwitchInput = z.input<typeof SatisfactoryBranchSwitchInputSchema>;
+
+export interface SatisfactoryBranchSwitchResult {
+  ok: boolean;
+  previousBranch: SatisfactoryBranch;
+  branch: SatisfactoryBranch;
+  backupCreated: string;
+  restarted: boolean;
+  summary: string;
+}
+
+// --- Palworld Deep Integration Schemas (M19: #118, #119, #120) ---
+
+export const PalworldDeathPenaltySchema = z.enum(['None', 'Item', 'ItemAndEquipment', 'All']);
+export type PalworldDeathPenalty = z.infer<typeof PalworldDeathPenaltySchema>;
+
+export const PalworldPresetIdSchema = z.enum(['casual', 'normal', 'hard']);
+export type PalworldPresetId = z.infer<typeof PalworldPresetIdSchema>;
+
+export interface PalworldPresetInfo {
+  id: PalworldPresetId;
+  name: string;
+  description: string;
+}
+
+export const PalworldSettingsDataSchema = z.object({
+  // Rates
+  ExpRate: z.number().min(0.1).max(20).default(1.0),
+  PalCaptureRate: z.number().min(0.1).max(10).default(1.0),
+  PalSpawnNumRate: z.number().min(0.5).max(5).default(1.0),
+  CollectionDropRate: z.number().min(0.5).max(10).default(1.0),
+  CollectionObjectHpRate: z.number().min(0.5).max(5).default(1.0),
+  EnemyDropItemRate: z.number().min(0.5).max(10).default(1.0),
+  WorkSpeedRate: z.number().min(0.1).max(10).default(1.0),
+  // World & Survival
+  DayTimeSpeedRate: z.number().min(0.1).max(5).default(1.0),
+  NightTimeSpeedRate: z.number().min(0.1).max(5).default(1.0),
+  PlayerStaminaDecreaceRate: z.number().min(0.1).max(5).default(1.0),
+  PlayerStomachDecreaceRate: z.number().min(0.1).max(5).default(1.0),
+  PalStaminaDecreaceRate: z.number().min(0.1).max(5).default(1.0),
+  PalStomachDecreaceRate: z.number().min(0.1).max(5).default(1.0),
+  DeathPenalty: PalworldDeathPenaltySchema.default('All'),
+  // Bases & Breeding
+  BaseCampMaxNum: z.number().int().min(1).max(1024).default(128),
+  BaseCampMaxNumInGuild: z.number().int().min(1).max(10).default(4),
+  BaseCampWorkerMaxNum: z.number().int().min(1).max(50).default(15),
+  PalEggDefaultHatchingTime: z.number().min(0).max(240).default(72.0),
+  BuildObjectDeteriorationDamageRate: z.number().min(0).max(10).default(1.0),
+  DropItemMaxNum: z.number().int().min(100).max(10000).default(3000),
+  // Raids & PvP
+  bEnableInvaderEnemy: z.boolean().default(true),
+  bIsPvP: z.boolean().default(false),
+  bEnablePlayerToPlayerDamage: z.boolean().default(false),
+  bEnableFriendlyFire: z.boolean().default(false),
+  bEnableFastTravel: z.boolean().default(true),
+  bExistPlayerAfterLogout: z.boolean().default(false),
+  GuildPlayerMaxNum: z.number().int().min(1).max(100).default(20),
+});
+export type PalworldSettingsData = z.infer<typeof PalworldSettingsDataSchema>;
+
+export const PalworldSettingsUpdateInputSchema = z.object({
+  settings: PalworldSettingsDataSchema.partial().optional(),
+  preset: PalworldPresetIdSchema.optional(),
+  rawContent: z.string().optional(),
+  restartAfterSave: z.boolean().optional().default(false),
+});
+export type PalworldSettingsUpdateInput = z.input<typeof PalworldSettingsUpdateInputSchema>;
+
+export interface PalworldSettingsResponse {
+  exists: boolean;
+  filePath: string;
+  settings: PalworldSettingsData;
+  preservedKeyCount: number;
+  rawContent: string;
+  presets: PalworldPresetInfo[];
+  restarted?: boolean;
+}
+
+export interface PalworldLivePlayer {
+  name: string;
+  accountName: string;
+  playerId: string;
+  userId: string;
+  ip: string;
+  ping: number;
+  level: number;
+  buildingCount: number;
+  locationX?: number;
+  locationY?: number;
+}
+
+export interface PalworldServerInfo {
+  version: string;
+  servername: string;
+  description: string;
+  worldguid?: string;
+}
+
+export interface PalworldLiveStatusResponse {
+  online: boolean;
+  restPort: number;
+  serverInfo: PalworldServerInfo | null;
+  players: PalworldLivePlayer[];
+  error?: string | null;
+}
+
+export const PalworldAnnounceInputSchema = z.object({
+  message: z.string().trim().min(1).max(300),
+});
+export type PalworldAnnounceInput = z.input<typeof PalworldAnnounceInputSchema>;
+
+export const PalworldModeratePlayerInputSchema = z.object({
+  userId: z.string().trim().min(1).max(120),
+  message: z.string().trim().max(240).optional(),
+});
+export type PalworldModeratePlayerInput = z.input<typeof PalworldModeratePlayerInputSchema>;
+
+export const PalworldShutdownInputSchema = z.object({
+  waittimeSeconds: z.number().int().min(1).max(300).default(30),
+  message: z.string().trim().max(240).optional(),
+});
+export type PalworldShutdownInput = z.input<typeof PalworldShutdownInputSchema>;
+
+export interface PalworldLocalSaveCandidate {
+  saveHash: string;
+  steamUserId: string;
+  fullPath: string;
+  modifiedAt: string;
+  sizeBytes: number;
+  playerFileCount: number;
+  hasLevelMeta: boolean;
+}
+
+export interface PalworldLocalSavesResponse {
+  scannedRoot: string;
+  currentDedicatedServerName: string | null;
+  existingDedicatedSavePresent: boolean;
+  hostLockdownActive: boolean;
+  candidates: PalworldLocalSaveCandidate[];
+}
+
+export const PalworldImportSaveInputSchema = z.object({
+  sourcePath: z.string().trim().min(1).max(500),
+  dedicatedServerName: z.string().trim().min(1).max(100).optional(),
+});
+export type PalworldImportSaveInput = z.input<typeof PalworldImportSaveInputSchema>;
+
+export interface PalworldImportSaveResult {
+  ok: boolean;
+  dedicatedServerName: string;
+  targetSaveDir: string;
+  gameUserSettingsPath: string;
+  backupDir: string | null;
+  copiedFiles: number;
+  playerFileCount: number;
+  guidMigrationNote: string;
+}
+
+// --- ARK: Survival Ascended Deep Integration Schemas (M21: #124, #125, #126) ---
+
+export const ArkPresetIdSchema = z.enum(['official_1x', 'friend_group_3x', 'fast_weekend_5x']);
+export type ArkPresetId = z.infer<typeof ArkPresetIdSchema>;
+
+export interface ArkPresetInfo {
+  id: ArkPresetId;
+  name: string;
+  description: string;
+}
+
+export const ARK_OFFICIAL_MAPS = [
+  'TheIsland_WP',
+  'ScorchedEarth_WP',
+  'TheCenter_WP',
+  'Aberration_WP',
+  'Extinction_WP',
+  'Ragnarok_WP',
+  'Astraeos_WP',
+] as const;
+
+export const ArkSettingsDataSchema = z.object({
+  // GameUserSettings.ini [ServerSettings]
+  HarvestAmountMultiplier: z.number().min(0.1).max(100).default(1.0),
+  TamingSpeedMultiplier: z.number().min(0.1).max(100).default(1.0),
+  XPMultiplier: z.number().min(0.1).max(100).default(1.0),
+  DifficultyOffset: z.number().min(0.1).max(10).default(1.0),
+  OverrideOfficialDifficulty: z.number().min(1).max(20).default(5.0),
+  ServerPVE: z.boolean().default(false),
+  AllowFlyerCarryPvE: z.boolean().default(true),
+  AllowCaveBuildingPvE: z.boolean().default(false),
+  AllowCaveBuildingPvP: z.boolean().default(true),
+  AllowThirdPersonPlayer: z.boolean().default(true),
+  ShowMapPlayerLocation: z.boolean().default(true),
+  DayCycleSpeedScale: z.number().min(0.1).max(10).default(1.0),
+  NightTimeSpeedScale: z.number().min(0.1).max(10).default(1.0),
+  PlayerCharacterFoodDrainMultiplier: z.number().min(0.1).max(10).default(1.0),
+  PlayerCharacterWaterDrainMultiplier: z.number().min(0.1).max(10).default(1.0),
+  // Game.ini [/Script/ShooterGame.ShooterGameMode]
+  EggHatchSpeedMultiplier: z.number().min(0.1).max(100).default(1.0),
+  BabyMatureSpeedMultiplier: z.number().min(0.1).max(100).default(1.0),
+  BabyCuddleIntervalMultiplier: z.number().min(0.05).max(10).default(1.0),
+  BabyImprintingStatScaleMultiplier: z.number().min(0.1).max(10).default(1.0),
+  MatingIntervalMultiplier: z.number().min(0.01).max(10).default(1.0),
+  SupplyCrateLootQualityMultiplier: z.number().min(0.1).max(20).default(1.0),
+});
+export type ArkSettingsData = z.infer<typeof ArkSettingsDataSchema>;
+
+export const ArkSettingsUpdateInputSchema = z.object({
+  settings: ArkSettingsDataSchema.partial().optional(),
+  preset: ArkPresetIdSchema.optional(),
+  map: z.string().trim().min(1).max(120).optional(),
+  clusterId: z.string().trim().max(64).optional(),
+  restartAfterSave: z.boolean().optional().default(false),
+});
+export type ArkSettingsUpdateInput = z.input<typeof ArkSettingsUpdateInputSchema>;
+
+export interface ArkClusterSummary {
+  clusterId: string;
+  clusterDir: string;
+  instances: Array<{
+    id: string;
+    name: string;
+    map: string;
+    status: InstanceStatus;
+  }>;
+}
+
+export interface ArkSettingsResponse {
+  gameUserSettingsPath: string;
+  gameIniPath: string;
+  gameUserSettingsExists: boolean;
+  gameIniExists: boolean;
+  settings: ArkSettingsData;
+  preservedCustomSections: string[];
+  map: string;
+  officialMaps: string[];
+  clusterId: string;
+  clusterDir: string | null;
+  launchArgsPreview: string[];
+  presets: ArkPresetInfo[];
+  restarted?: boolean;
+}
+
+export interface ArkCurseForgeModSummary {
+  id: number;
+  name: string;
+  slug: string;
+  summary: string;
+  downloadCount: number;
+  logoUrl: string | null;
+  websiteUrl: string;
+  authors: string[];
+}
+
+export interface ArkModEntry {
+  id: string;
+  name: string | null;
+  summary: string | null;
+  logoUrl: string | null;
+  websiteUrl: string | null;
+  downloadCount: number | null;
+}
+
+export interface ArkModsResponse {
+  mods: ArkModEntry[];
+  modIds: string[];
+  autoManagedMods: boolean;
+  hasCurseForgeApiKey: boolean;
+  launchArgsPreview: string;
+}
+
+export const ArkModsUpdateInputSchema = z.object({
+  modIds: z.array(z.string().trim().regex(/^\d+$/, 'Mod ID must be numeric')).max(100),
+  autoManagedMods: z.boolean().optional(),
+  restartAfterSave: z.boolean().optional().default(false),
+});
+export type ArkModsUpdateInput = z.input<typeof ArkModsUpdateInputSchema>;
 
 export type WsServerEvent =
   | { type: 'console:line'; instanceId: string; line: string; timestamp: string }

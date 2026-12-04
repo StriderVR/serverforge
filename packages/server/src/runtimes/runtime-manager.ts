@@ -20,10 +20,19 @@ export class RuntimeManager {
     getGlobalVars: () => Record<string, string> = () => ({}),
     curseforge?: CurseForgeService,
     fetchImpl: typeof fetch = fetch,
-    modrinth?: ModrinthService
+    modrinth?: ModrinthService,
+    dataDir?: string
   ) {
     this.docker = new DockerRuntimeAdapter(queryService, getGlobalVars);
-    this.native = new NativeProcessRuntimeAdapter(toolsDir, queryService, curseforge, getGlobalVars, fetchImpl, modrinth);
+    this.native = new NativeProcessRuntimeAdapter(
+      toolsDir,
+      queryService,
+      curseforge,
+      getGlobalVars,
+      fetchImpl,
+      modrinth,
+      dataDir
+    );
     this.mock = new MockRuntimeAdapter();
   }
 
