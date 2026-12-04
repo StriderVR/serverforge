@@ -1,41 +1,56 @@
 import {
   ActionRowBuilder,
+  ActivityType,
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
   Client,
   EmbedBuilder,
   GatewayIntentBits,
+  ModalBuilder,
   PermissionFlagsBits,
   REST,
   Routes,
   SlashCommandBuilder,
+  StringSelectMenuBuilder,
+  StringSelectMenuOptionBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Guild,
   type Interaction,
+  type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
   type TextBasedChannel,
 } from 'discord.js';
 import type {
   CrashSummary,
+  DiscordAdminFeedCategory,
   DiscordChannelSummary,
+  DiscordCreateRequest,
   DiscordDiscoveryStatus,
   DiscordGuildSummary,
   DiscordRoleSummary,
+  PlayerActivityEvent,
   ServerInstance,
 } from '@serverforge/shared';
 import type { CatalogService } from '../catalog/catalog-service.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
+import type { CurseForgeService } from '../services/curseforge-service.js';
 import { redactSecrets } from '../services/diagnostics-service.js';
-import type { ServerOrchestrator } from '../services/orchestrator.js';
+import type { InstanceAuditEvent, ServerOrchestrator } from '../services/orchestrator.js';
 import {
   DiscordCommandHandler,
   formatPlayerActivityMessage,
   hasDiscordAdminAccess,
   type CommandOutcome,
+  type CreateSubmissionOutcome,
   type DiscordActorContext,
+  type ServerCardPayload,
   type StatusPanelButtonSpec,
+  type StatusPanelSelectSpec,
 } from './discord-handlers.js';
 
 /**
@@ -198,35 +213,35 @@ export function buildServerSlashCommands() {
   return [
     new SlashCommandBuilder()
       .setName('server')
-      .setDescription('Manage and temporarily boot game servers on ServerForge')
+      .setDescription('Manage, boot, and deploy game servers on ServerForge (replies privately)')
       .addSubcommand((sub) => sub.setName('list').setDescription('List available game servers and status'))
       .addSubcommand((sub) =>
         sub
           .setName('start')
-          .setDescription('Temporarily boot a game server')
+          .setDescription('Boot a game server (stays online while players are connected; auto-stops when empty)')
           .addStringOption((opt) =>
             opt.setName('name').setDescription('Server to boot').setRequired(true).setAutocomplete(true)
           )
-          .addNumberOption((opt) =>
+          .addIntegerOption((opt) =>
             opt
-              .setName('hours')
-              .setDescription('Temporary lease duration in hours (e.g. 2, 3, 4)')
-              .setMinValue(0.5)
-              .setMaxValue(12)
+              .setName('idle_minutes')
+              .setDescription('Optional empty-server idle grace minutes override (0 = stop at nightly reboot)')
+              .setMinValue(0)
+              .setMaxValue(1440)
           )
       )
       .addSubcommand((sub) =>
         sub
           .setName('extend')
-          .setDescription('Extend an active temporary server lease')
+          .setDescription('Extend the empty-server idle grace timer on a running temporary server')
           .addStringOption((opt) =>
             opt.setName('name').setDescription('Running server').setRequired(true).setAutocomplete(true)
           )
           .addIntegerOption((opt) =>
             opt
               .setName('minutes')
-              .setDescription('Minutes to add (default: 60)')
-              .setMinValue(15)
+              .setDescription('Extra idle grace minutes to add (default: 30)')
+              .setMinValue(5)
               .setMaxValue(240)
           )
       )
@@ -241,7 +256,7 @@ export function buildServerSlashCommands() {
       .addSubcommand((sub) =>
         sub
           .setName('status')
-          .setDescription('Check live status, players, and lease countdown for a server')
+          .setDescription('Check live status, players, and idle auto-shutdown state for a server')
           .addStringOption((opt) =>
             opt.setName('name').setDescription('Server name').setRequired(true).setAutocomplete(true)
           )
@@ -256,8 +271,37 @@ export function buildServerSlashCommands() {
       )
       .addSubcommand((sub) =>
         sub
+          .setName('create')
+          .setDescription('Deploy a new game server (instant for Admins & first-of-type Allowed Roles, else Approval)')
+          .addStringOption((opt) =>
+            opt.setName('game').setDescription('Game template to deploy').setRequired(true).setAutocomplete(true)
+          )
+          .addStringOption((opt) =>
+            opt.setName('name').setDescription('Display name for the new server (2-50 chars)').setRequired(true).setMinLength(2).setMaxLength(50)
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('modpack')
+              .setDescription('Optional CurseForge/Modrinth modpack name, shorthand (e.g. ATM10), slug, or URL')
+              .setMaxLength(200)
+          )
+          .addNumberOption((opt) =>
+            opt.setName('ram_gb').setDescription('Optional memory cap in GB (e.g. 4, 8, 12)').setMinValue(1).setMaxValue(64)
+          )
+          .addIntegerOption((opt) =>
+            opt.setName('max_players').setDescription('Optional max players override').setMinValue(1).setMaxValue(200)
+          )
+          .addStringOption((opt) =>
+            opt.setName('version').setDescription('Optional game/Minecraft version override').setMaxLength(40)
+          )
+          .addStringOption((opt) =>
+            opt.setName('password').setDescription('Optional server join password').setMaxLength(80)
+          )
+      )
+      .addSubcommand((sub) =>
+        sub
           .setName('panel')
-          .setDescription('Post or refresh the live auto-updating ServerForge status panel in this channel (Admin)')
+          .setDescription('Post or refresh the live auto-updating App Splash Screen in this channel (Admin)')
       )
       .addSubcommand((sub) =>
         sub
@@ -320,7 +364,7 @@ export function buildServerActionRow(instanceId: string, includeGuide = true): A
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`sf:extend:${instanceId}`)
-      .setLabel('Extend +1h')
+      .setLabel('+30m Idle Grace')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`sf:stop:${instanceId}`)
@@ -348,23 +392,39 @@ export class DiscordBotService {
   private lastError: string | null = null;
   private panelDebounceTimer: NodeJS.Timeout | null = null;
   private panelRefreshInterval: NodeJS.Timeout | null = null;
-  private playerPollInterval: NodeJS.Timeout | null = null;
-  private readonly lastKnownPlayers = new Map<string, Set<string>>();
+  private currentPanelPage = 0;
+  private maintenanceBanner: string | null = null;
   public readonly handler: DiscordCommandHandler;
 
   constructor(
     private readonly config: AppConfig,
     private readonly db: AppDatabase,
-    catalog: CatalogService,
+    private readonly catalog: CatalogService,
     private readonly orchestrator: ServerOrchestrator,
-    private readonly fetchImpl: typeof fetch = fetch
+    private readonly fetchImpl: typeof fetch = fetch,
+    curseforge?: CurseForgeService
   ) {
-    this.handler = new DiscordCommandHandler(config, db, catalog, orchestrator);
+    this.handler = new DiscordCommandHandler(config, db, catalog, orchestrator, curseforge);
     this.bindOrchestratorEvents();
   }
 
   getStatus(): { connected: boolean; botTag: string | null } {
     return { connected: this.connected, botTag: this.botTag };
+  }
+
+  /**
+   * Surfaces live host notices (e.g. scheduled maintenance reboot warning) right inside
+   * the updating App Splash Screen instead of posting clutter into the Player App Channel (#191).
+   */
+  setMaintenanceBanner(banner: string | null): void {
+    const clean = banner?.trim() || null;
+    if (this.maintenanceBanner === clean) return;
+    this.maintenanceBanner = clean;
+    this.scheduleStatusPanelUpdate();
+  }
+
+  getMaintenanceBanner(): string | null {
+    return this.maintenanceBanner;
   }
 
   getEffectiveToken(): { token: string; source: 'settings' | 'env' | 'none' } {
@@ -429,6 +489,7 @@ export class DiscordBotService {
         try {
           const fetchedChannels = await activeGuild.channels.fetch();
           const me = activeGuild.members.me ?? (await activeGuild.members.fetchMe().catch(() => null));
+          const everyoneRole = activeGuild.roles.everyone;
           const list: DiscordChannelSummary[] = [];
           for (const ch of fetchedChannels.values()) {
             if (!ch) continue;
@@ -439,11 +500,16 @@ export class DiscordBotService {
                 perms.has(PermissionFlagsBits.SendMessages) &&
                 perms.has(PermissionFlagsBits.EmbedLinks)
               : true;
+            const everyonePerms = everyoneRole ? ch.permissionsFor(everyoneRole) : null;
+            const everyoneCanSend = everyonePerms
+              ? everyonePerms.has(PermissionFlagsBits.SendMessages)
+              : undefined;
             list.push({
               id: ch.id,
               name: ch.name,
               categoryName: ch.parent?.name ?? null,
               canSend,
+              everyoneCanSend,
             });
           }
           channels = list.sort((a, b) => {
@@ -494,32 +560,93 @@ export class DiscordBotService {
     };
   }
 
-  async sendChannelNotice(title: string, description: string, color = 0xf59e0b): Promise<void> {
-    if (!this.client || !this.connected) return;
+  /**
+   * Resolves the optional Admin Channel ID. Strictly isolated: returns null if unconfigured
+   * (NEVER falls back to the Player App Channel) (#191, #192).
+   */
+  getAdminChannelId(): string | null {
     const settings = this.db.getSettings(this.config.publicHost);
-    if (!settings.discordNotifyChannelId) return;
-    try {
-      const ch = (await this.client.channels.fetch(settings.discordNotifyChannelId)) as TextBasedChannel | null;
-      if (!ch || !('send' in ch)) return;
-      const embed = new EmbedBuilder()
-        .setTitle(title)
-        .setDescription(description)
-        .setColor(color)
-        .setTimestamp();
-      await ch.send({ embeds: [embed] });
-    } catch (err) {
-      console.error('[DiscordBot] Failed to send channel notice:', err);
+    const id = (settings.discordAdminChannelId || settings.discordNotifyChannelId || '').trim();
+    if (!id) return null;
+    return id;
+  }
+
+  isAdminFeedCategoryEnabled(category: DiscordAdminFeedCategory): boolean {
+    const settings = this.db.getSettings(this.config.publicHost);
+    switch (category) {
+      case 'player_activity':
+        return Boolean(settings.discordAdminFeedPlayerActivity);
+      case 'server_audit':
+        return Boolean(settings.discordAdminFeedServerAudit);
+      case 'crashes':
+        return Boolean(settings.discordAdminFeedCrashes);
+      case 'security_maintenance':
+        return Boolean(settings.discordAdminFeedSecurityMaintenance);
+      case 'approvals':
+        return true;
     }
+  }
+
+  /**
+   * Dispatches a categorized embed exclusively to the optional Admin Channel (#192).
+   * Silently skips if the bot is offline, no Admin Channel is configured, or the category toggle is off.
+   */
+  async sendAdminNotice(
+    category: DiscordAdminFeedCategory,
+    payload: {
+      title: string;
+      description: string;
+      color?: number;
+      fields?: Array<{ name: string; value: string; inline?: boolean }>;
+      components?: ActionRowBuilder<ButtonBuilder>[];
+    }
+  ): Promise<{ channelId: string; messageId: string } | null> {
+    if (!this.client || !this.connected) return null;
+    if (!this.isAdminFeedCategoryEnabled(category)) return null;
+    const targetChannelId = this.getAdminChannelId();
+    if (!targetChannelId) return null;
+
+    try {
+      const ch = (await this.client.channels.fetch(targetChannelId)) as TextBasedChannel | null;
+      if (!ch || !('send' in ch)) return null;
+      const embed = new EmbedBuilder()
+        .setTitle(payload.title)
+        .setDescription(payload.description)
+        .setColor(payload.color ?? 0x475569)
+        .setTimestamp();
+      if (payload.fields && payload.fields.length > 0) {
+        embed.addFields(payload.fields);
+      }
+      const sent = await ch.send({
+        embeds: [embed],
+        ...(payload.components && payload.components.length > 0 ? { components: payload.components } : {}),
+      });
+      return { channelId: targetChannelId, messageId: sent.id };
+    } catch (err) {
+      console.error(`[DiscordBot] Failed to send admin notice (${category}):`, err);
+      return null;
+    }
+  }
+
+  /**
+   * Backward-compatible wrapper routing notices to the optional Admin Channel under the specified category.
+   */
+  async sendChannelNotice(
+    title: string,
+    description: string,
+    color = 0xf59e0b,
+    category: DiscordAdminFeedCategory = 'security_maintenance'
+  ): Promise<void> {
+    await this.sendAdminNotice(category, { title, description, color });
   }
 
   async sendTestNotification(channelId?: string): Promise<{ ok: boolean; channelName: string }> {
     if (!this.client || !this.connected) {
       throw new Error('Discord bot is not connected. Connect your bot first.');
     }
-    const settings = this.db.getSettings(this.config.publicHost);
-    const targetId = (channelId ?? settings.discordNotifyChannelId).trim();
+    const targetId = (channelId ?? this.getAdminChannelId() ?? '').trim();
     if (!targetId) {
-      throw new Error('Select a Notification Channel first before sending a test message.');
+      throw new Error('Select an Admin Channel first before sending a test notice.');
     }
 
     const ch = (await this.client.channels.fetch(targetId)) as TextBasedChannel | null;
@@ -528,14 +655,14 @@ export class DiscordBotService {
     }
 
     const embed = new EmbedBuilder()
-      .setTitle('ServerForge Discord Connected')
+      .setTitle('ServerForge Admin Channel Connected')
       .setDescription(
-        `Test alert succeeded! **ServerForge v${this.config.appVersion}** can post auto-shutdown warnings, crash alerts, daily reboot notices, and player activity here.`
+        `Test notice succeeded! **ServerForge v${this.config.appVersion}** will route enabled admin feeds (player join/leave, server audit, crashes, security, maintenance, and approval cards) here — keeping your Player App Channel completely clutter-free.`
       )
       .setColor(0x10b981)
       .addFields(
         { name: 'Bot Account', value: this.botTag ?? 'Connected', inline: true },
-        { name: 'Slash Commands', value: '`/server list`, `/server guide`, `/server start`, `/server panel`', inline: true }
+        { name: 'Mode', value: 'Zero-Clutter App + Optional Admin Feed', inline: true }
       )
       .setTimestamp();
 
@@ -544,7 +671,12 @@ export class DiscordBotService {
     return { ok: true, channelName };
   }
 
-  private buildEmbed(outcome: CommandOutcome): EmbedBuilder {
+  private buildEmbed(outcome: {
+    title: string;
+    description: string;
+    color: number;
+    fields?: Array<{ name: string; value: string; inline?: boolean }>;
+  }): EmbedBuilder {
     const embed = new EmbedBuilder()
       .setTitle(outcome.title)
       .setDescription(outcome.description)
@@ -570,7 +702,7 @@ export class DiscordBotService {
     return [];
   }
 
-  private buildStatusPanelComponents(rows: StatusPanelButtonSpec[][]): ActionRowBuilder<ButtonBuilder>[] {
+  private buildButtonRows(rows: StatusPanelButtonSpec[][]): ActionRowBuilder<ButtonBuilder>[] {
     const styleMap: Record<StatusPanelButtonSpec['style'], ButtonStyle> = {
       primary: ButtonStyle.Primary,
       secondary: ButtonStyle.Secondary,
@@ -578,21 +710,89 @@ export class DiscordBotService {
       danger: ButtonStyle.Danger,
     };
 
-    return rows.slice(0, 5).map((row) =>
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        ...row.slice(0, 5).map((btn) =>
-          new ButtonBuilder()
-            .setCustomId(btn.customId)
-            .setLabel(btn.label.slice(0, 80))
-            .setStyle(styleMap[btn.style])
+    return rows
+      .filter((r) => r.length > 0)
+      .slice(0, 5)
+      .map((row) =>
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          ...row.slice(0, 5).map((btn) => {
+            const builder = new ButtonBuilder()
+              .setCustomId(btn.customId)
+              .setLabel(btn.label.slice(0, 80))
+              .setStyle(styleMap[btn.style]);
+            if (btn.disabled) builder.setDisabled(true);
+            return builder;
+          })
         )
-      )
-    );
+      );
+  }
+
+  private buildSelectRow(select: StatusPanelSelectSpec): ActionRowBuilder<StringSelectMenuBuilder> {
+    const menu = new StringSelectMenuBuilder()
+      .setCustomId(select.customId)
+      .setPlaceholder(select.placeholder.slice(0, 150))
+      .addOptions(
+        select.options.slice(0, 25).map((opt) => {
+          const item = new StringSelectMenuOptionBuilder()
+            .setLabel(opt.label.slice(0, 100))
+            .setValue(opt.value.slice(0, 100));
+          if (opt.description) item.setDescription(opt.description.slice(0, 100));
+          return item;
+        })
+      );
+    return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
+  }
+
+  private buildStatusPanelComponents(
+    selectMenu: StatusPanelSelectSpec | null,
+    buttonRows: StatusPanelButtonSpec[][]
+  ): Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>> {
+    const rows: Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>> = [];
+    if (selectMenu && selectMenu.options.length > 0) {
+      rows.push(this.buildSelectRow(selectMenu));
+    }
+    const remainingSlots = Math.max(0, 5 - rows.length);
+    for (const btnRow of this.buildButtonRows(buttonRows).slice(0, remainingSlots)) {
+      rows.push(btnRow);
+    }
+    return rows;
+  }
+
+  private buildServerCardReply(card: ServerCardPayload): {
+    embeds: EmbedBuilder[];
+    components: ActionRowBuilder<ButtonBuilder>[];
+  } {
+    return {
+      embeds: [this.buildEmbed(card)],
+      components: this.buildButtonRows(card.buttonRows),
+    };
+  }
+
+  /**
+   * Updates the bot's Discord activity presence with live online servers & player counts (#191).
+   */
+  updateBotPresence(): void {
+    if (!this.client?.user || !this.connected) return;
+    try {
+      const instances = this.orchestrator.listInstances().filter((i) => i.discordEnabled);
+      const running = instances.filter((i) => i.status === 'running');
+      const totalPlayers = running.reduce((acc, inst) => acc + (inst.stats?.playerCount ?? 0), 0);
+      const activityText =
+        running.length > 0
+          ? `${running.length}/${instances.length} online • ${totalPlayers} player${totalPlayers === 1 ? '' : 's'}`
+          : instances.length > 0
+            ? `${instances.length} server${instances.length === 1 ? '' : 's'} ready`
+            : 'ServerForge';
+      this.client.user.setActivity(activityText, { type: ActivityType.Watching });
+    } catch {
+      // Non-fatal presence update error
+    }
   }
 
   async postOrUpdateStatusPanel(
     channelIdOverride?: string,
-    forceNewMessage = false
+    forceNewMessage = false,
+    pageOverride?: number
   ): Promise<{ ok: boolean; channelId: string; messageId: string; updatedExisting: boolean }> {
     if (!this.client || !this.connected) {
       throw new Error('Discord bot is not connected. Connect your bot first.');
@@ -601,7 +801,7 @@ export class DiscordBotService {
     const settings = this.db.getSettings(this.config.publicHost);
     const targetChannelId = (channelIdOverride ?? settings.discordStatusPanelChannelId).trim();
     if (!targetChannelId) {
-      throw new Error('Select a Live Status Panel Channel first.');
+      throw new Error('Select a Player App Channel (Splash Screen) first.');
     }
 
     const ch = (await this.client.channels.fetch(targetChannelId)) as TextBasedChannel | null;
@@ -609,17 +809,23 @@ export class DiscordBotService {
       throw new Error(`Channel ${targetChannelId} was not found or cannot receive messages.`);
     }
 
-    const payload = this.handler.buildStatusPanelPayload();
+    if (pageOverride !== undefined) {
+      this.currentPanelPage = Math.max(0, pageOverride);
+    }
+
+    const payload = this.handler.buildStatusPanelPayload(this.currentPanelPage, this.maintenanceBanner);
+    this.currentPanelPage = payload.page;
+
     const embed = new EmbedBuilder()
       .setTitle(payload.title)
       .setDescription(payload.description)
       .setColor(payload.color)
-      .setFooter({ text: `ServerForge v${this.config.appVersion} • Auto-updates live` })
+      .setFooter({ text: `ServerForge v${this.config.appVersion} • Auto-updates live • All interactions are private` })
       .setTimestamp();
     if (payload.fields.length > 0) {
       embed.addFields(payload.fields);
     }
-    const components = this.buildStatusPanelComponents(payload.buttonRows);
+    const components = this.buildStatusPanelComponents(payload.selectMenu, payload.buttonRows);
 
     const canTryEdit =
       !forceNewMessage &&
@@ -638,7 +844,7 @@ export class DiscordBotService {
           updatedExisting: true,
         };
       } catch {
-        // Message was deleted in Discord — fall through and post a fresh panel
+        // Message was deleted in Discord — fall through and post a fresh splash screen
       }
     }
 
@@ -659,6 +865,7 @@ export class DiscordBotService {
   }
 
   scheduleStatusPanelUpdate(): void {
+    this.updateBotPresence();
     if (!this.client || !this.connected) return;
     const settings = this.db.getSettings(this.config.publicHost);
     if (!settings.discordStatusPanelChannelId || !settings.discordStatusPanelMessageId) return;
@@ -669,30 +876,64 @@ export class DiscordBotService {
     this.panelDebounceTimer = setTimeout(() => {
       this.panelDebounceTimer = null;
       void this.postOrUpdateStatusPanel(undefined, false).catch((err) => {
-        console.error('[DiscordBot] Auto-updating status panel failed:', err);
+        console.error('[DiscordBot] Auto-updating splash screen failed:', err);
       });
-    }, 2500);
+    }, 2000);
     this.panelDebounceTimer.unref?.();
+  }
+
+  /**
+   * Posts a pending creation request approval card to the optional Admin Channel (#87, #192)
+   * and saves its channel/message IDs so Web UI approvals sync the Discord card in-place.
+   */
+  async postApprovalCard(request: DiscordCreateRequest): Promise<void> {
+    const card = this.handler.buildApprovalCardPayload(request);
+    const sent = await this.sendAdminNotice('approvals', {
+      title: card.title,
+      description: card.description,
+      color: card.color,
+      fields: card.fields,
+      components: this.buildButtonRows(card.buttonRows),
+    });
+    if (sent) {
+      this.db.updateDiscordCreateRequestMessage(request.id, sent.channelId, sent.messageId);
+    }
+  }
+
+  /**
+   * Edits an existing Admin Channel approval card in-place once approved or denied (from Discord or Web UI) (#87).
+   */
+  async syncApprovalCard(request: DiscordCreateRequest): Promise<void> {
+    this.scheduleStatusPanelUpdate();
+    if (!this.client || !this.connected) return;
+    if (!request.discordChannelId || !request.discordMessageId) return;
+    try {
+      const ch = (await this.client.channels.fetch(request.discordChannelId)) as TextBasedChannel | null;
+      if (!ch || !('messages' in ch)) return;
+      const msg = await ch.messages.fetch(request.discordMessageId);
+      const card = this.handler.buildApprovalCardPayload(request);
+      await msg.edit({
+        embeds: [this.buildEmbed(card)],
+        components: this.buildButtonRows(card.buttonRows),
+      });
+    } catch {
+      // Non-fatal if original Admin Channel message was deleted
+    }
   }
 
   private startBackgroundTimers(): void {
     this.stopBackgroundTimers();
 
-    // Refresh live status panel every 60s for player counts & lease countdowns
+    // Refresh live splash screen every 60s for idle countdowns & live player counts
     this.panelRefreshInterval = setInterval(() => {
       if (!this.client || !this.connected) return;
       const settings = this.db.getSettings(this.config.publicHost);
       if (settings.discordStatusPanelChannelId && settings.discordStatusPanelMessageId) {
         void this.postOrUpdateStatusPanel(undefined, false).catch(() => {});
       }
+      this.updateBotPresence();
     }, 60_000);
     this.panelRefreshInterval.unref?.();
-
-    // Optional player join/leave notification polling every 30s
-    this.playerPollInterval = setInterval(() => {
-      void this.pollPlayerActivity();
-    }, 30_000);
-    this.playerPollInterval.unref?.();
   }
 
   private stopBackgroundTimers(): void {
@@ -703,55 +944,6 @@ export class DiscordBotService {
     if (this.panelRefreshInterval) {
       clearInterval(this.panelRefreshInterval);
       this.panelRefreshInterval = null;
-    }
-    if (this.playerPollInterval) {
-      clearInterval(this.playerPollInterval);
-      this.playerPollInterval = null;
-    }
-    this.lastKnownPlayers.clear();
-  }
-
-  private async pollPlayerActivity(): Promise<void> {
-    if (!this.client || !this.connected) return;
-    const settings = this.db.getSettings(this.config.publicHost);
-    if (!settings.discordPlayerActivityEnabled || !settings.discordNotifyChannelId) return;
-
-    const runningInstances = this.orchestrator
-      .listInstances()
-      .filter((inst) => inst.discordEnabled && inst.status === 'running');
-    const activeIds = new Set(runningInstances.map((i) => i.id));
-    for (const id of this.lastKnownPlayers.keys()) {
-      if (!activeIds.has(id)) {
-        this.lastKnownPlayers.delete(id);
-      }
-    }
-
-    for (const inst of runningInstances) {
-      try {
-        const stats = await this.orchestrator.refreshInstanceStats(inst.id);
-        if (!stats || !Array.isArray(stats.players)) continue;
-        const currentSet = new Set(stats.players.map((p) => p.trim()).filter(Boolean));
-        const previousSet = this.lastKnownPlayers.get(inst.id);
-        this.lastKnownPlayers.set(inst.id, currentSet);
-
-        // Skip the very first snapshot so booting or connecting doesn't emit false join spam
-        if (!previousSet) continue;
-
-        const joined = [...currentSet].filter((p) => !previousSet.has(p));
-        const left = [...previousSet].filter((p) => !currentSet.has(p));
-        const notice = formatPlayerActivityMessage(
-          inst.name,
-          joined,
-          left,
-          stats.playerCount,
-          stats.maxPlayers
-        );
-        if (notice) {
-          await this.sendChannelNotice(notice.title, notice.description, notice.color);
-        }
-      } catch {
-        // non-fatal per-instance query error
-      }
     }
   }
 
@@ -785,86 +977,85 @@ export class DiscordBotService {
       this.scheduleStatusPanelUpdate();
     });
 
-    this.orchestrator.on('lease:warning', async ({ lease, instance, reason, minutesRemaining }) => {
-      if (!this.client || !this.connected) return;
-      const settings = this.db.getSettings(this.config.publicHost);
-      const targetChannelId = lease.channelId || settings.discordNotifyChannelId;
-      if (!targetChannelId) return;
+    this.orchestrator.on('instance:deleted', () => {
+      this.scheduleStatusPanelUpdate();
+    });
 
-      try {
-        const ch = (await this.client.channels.fetch(targetChannelId)) as TextBasedChannel | null;
-        if (!ch || !('send' in ch)) return;
-
-        const reasonText =
-          reason === 'idle'
-            ? `No players have been detected on **${instance.name}**.`
-            : `The temporary lease for **${instance.name}** is almost up.`;
-
-        const embed = new EmbedBuilder()
-          .setTitle(`Auto-Shutdown Warning — ${instance.name}`)
-          .setDescription(
-            `${reasonText} The world will automatically save and shut down in **${minutesRemaining} minute(s)** unless extended.`
-          )
-          .setColor(0xf59e0b)
-          .setTimestamp();
-
-        await ch.send({
-          embeds: [embed],
-          components: [this.buildActionRow(instance.id, false)],
+    // Unified cross-game player activity events (#193 -> #192 Admin Channel + #191 Splash)
+    this.orchestrator.on('player:activity', async (ev: PlayerActivityEvent) => {
+      this.scheduleStatusPanelUpdate();
+      const notice = formatPlayerActivityMessage(
+        ev.instanceName,
+        ev.joined,
+        ev.left,
+        ev.playerCount,
+        ev.maxPlayers,
+        ev.countDelta
+      );
+      if (notice) {
+        await this.sendAdminNotice('player_activity', {
+          title: notice.title,
+          description: notice.description,
+          color: notice.color,
         });
-      } catch (err) {
-        console.error('[DiscordBot] Failed to send lease warning:', err);
       }
     });
 
-    this.orchestrator.on('lease:expired', async ({ lease, instance, reason }) => {
-      if (!this.client || !this.connected) return;
-      const settings = this.db.getSettings(this.config.publicHost);
-      const targetChannelId = lease.channelId || settings.discordNotifyChannelId;
-      if (!targetChannelId) return;
-
-      try {
-        const ch = (await this.client.channels.fetch(targetChannelId)) as TextBasedChannel | null;
-        if (!ch || !('send' in ch)) return;
-
-        const embed = new EmbedBuilder()
-          .setTitle(`Auto-Shutdown Complete — ${instance.name}`)
-          .setDescription(
-            reason === 'idle'
-              ? `**${instance.name}** was empty past the idle timeout, so ServerForge saved the world and shut it down.`
-              : `Temporary lease for **${instance.name}** expired. ServerForge saved the world and shut it down.`
-          )
-          .setColor(0x475569)
-          .setTimestamp();
-
-        await ch.send({ embeds: [embed] });
-      } catch (err) {
-        console.error('[DiscordBot] Failed to send shutdown confirmation:', err);
-      }
+    // Server lifecycle & Discord/Web user audit events -> Optional Admin Channel (#192)
+    this.orchestrator.on('instance:audit', async (ev: InstanceAuditEvent) => {
+      const iconMap: Record<InstanceAuditEvent['action'], string> = {
+        create: '🛠️',
+        start: '▶️',
+        stop: '⏹️',
+        backup: '💾',
+        say: '📢',
+        whitelist: '📋',
+        promote_permanent: '📌',
+      };
+      const colorMap: Record<InstanceAuditEvent['action'], number> = {
+        create: 0x3b82f6,
+        start: 0x10b981,
+        stop: 0x475569,
+        backup: 0x10b981,
+        say: 0x6366f1,
+        whitelist: 0x6366f1,
+        promote_permanent: 0x10b981,
+      };
+      await this.sendAdminNotice('server_audit', {
+        title: `${iconMap[ev.action]} Server Activity — ${ev.instance.name}`,
+        description: `${ev.summary}\n**Actor:** ${ev.actor} (\`${ev.source}\`)`,
+        color: colorMap[ev.action],
+      });
     });
 
-    this.orchestrator.on('instance:crash', async ({ instance, crash, channelId }) => {
-      if (!this.client || !this.connected) return;
-      const settings = this.db.getSettings(this.config.publicHost);
-      const targetChannelId = channelId || settings.discordNotifyChannelId;
-      if (!targetChannelId) return;
+    // Idle shutdown warnings surface inside the live App Splash Screen — NEVER post channel spam (#184, #191)
+    this.orchestrator.on('lease:warning', () => {
+      this.scheduleStatusPanelUpdate();
+    });
 
-      try {
-        const ch = (await this.client.channels.fetch(targetChannelId)) as TextBasedChannel | null;
-        if (!ch || !('send' in ch)) return;
+    // Idle auto-shutdown completions log cleanly to the Optional Admin Channel only (#184, #191, #192)
+    this.orchestrator.on('lease:expired', async ({ instance, reason }) => {
+      this.scheduleStatusPanelUpdate();
+      await this.sendAdminNotice('server_audit', {
+        title: `Auto-Shutdown Complete — ${instance.name}`,
+        description:
+          reason === 'idle'
+            ? `**${instance.name}** stayed empty past its idle grace timer, so ServerForge saved the world and shut it down.`
+            : `Temporary session for **${instance.name}** ended. ServerForge saved the world and shut it down.`,
+        color: 0x475569,
+      });
+    });
 
-        const payload = buildCrashAlertEmbedData(instance, crash);
-        const embed = new EmbedBuilder()
-          .setTitle(payload.title)
-          .setDescription(payload.description)
-          .setColor(payload.color)
-          .addFields(payload.fields)
-          .setTimestamp();
-
-        await ch.send({ embeds: [embed] });
-      } catch (err) {
-        console.error('[DiscordBot] Failed to send crash alert:', err);
-      }
+    // Crash alerts route exclusively to the Optional Admin Channel — NEVER the Player App Channel (#191, #192)
+    this.orchestrator.on('instance:crash', async ({ instance, crash }) => {
+      this.scheduleStatusPanelUpdate();
+      const payload = buildCrashAlertEmbedData(instance, crash);
+      await this.sendAdminNotice('crashes', {
+        title: payload.title,
+        description: payload.description,
+        color: payload.color,
+        fields: payload.fields,
+      });
     });
   }
 
@@ -898,6 +1089,7 @@ export class DiscordBotService {
         this.lastError = null;
         console.log(`[DiscordBot] Connected as ${this.botTag}`);
         this.startBackgroundTimers();
+        this.updateBotPresence();
         await this.registerSlashCommands(this.applicationId, token);
         this.scheduleStatusPanelUpdate();
         resolve();
@@ -920,8 +1112,22 @@ export class DiscordBotService {
     client.on('interactionCreate', async (interaction) => {
       try {
         if (interaction.isAutocomplete()) {
-          const focused = interaction.options.getFocused();
-          await interaction.respond(this.handler.getAutocompleteChoices(focused));
+          const focused = interaction.options.getFocused(true);
+          if (focused.name === 'game') {
+            await interaction.respond(this.handler.getGameAutocompleteChoices(String(focused.value)));
+          } else {
+            await interaction.respond(this.handler.getAutocompleteChoices(String(focused.value)));
+          }
+          return;
+        }
+
+        if (interaction.isStringSelectMenu()) {
+          await this.handleSelectMenuInteraction(interaction);
+          return;
+        }
+
+        if (interaction.isModalSubmit()) {
+          await this.handleModalSubmitInteraction(interaction);
           return;
         }
 
@@ -958,28 +1164,477 @@ export class DiscordBotService {
     }
   }
 
+  private buildCreateModal(gameId: string): ModalBuilder {
+    const template = this.catalog.getTemplate(gameId);
+    const titleName = template?.shortName ?? gameId;
+    const modal = new ModalBuilder()
+      .setCustomId(`sf:modal_create:${gameId}`)
+      .setTitle(`New ${titleName} Server`.slice(0, 45));
+
+    const nameInput = new TextInputBuilder()
+      .setCustomId('server_name')
+      .setLabel('Server Display Name')
+      .setPlaceholder(`e.g. Weekend ${titleName}`)
+      .setStyle(TextInputStyle.Short)
+      .setRequired(true)
+      .setMinLength(2)
+      .setMaxLength(50);
+
+    const rows: ActionRowBuilder<TextInputBuilder>[] = [
+      new ActionRowBuilder<TextInputBuilder>().addComponents(nameInput),
+    ];
+
+    if (gameId === 'minecraft-curseforge' || gameId === 'minecraft-modrinth') {
+      rows.push(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder()
+            .setCustomId('modpack')
+            .setLabel(gameId === 'minecraft-curseforge' ? 'Modpack (Name, Shorthand like ATM10, or URL)' : 'Modrinth Modpack Slug or ID')
+            .setPlaceholder(gameId === 'minecraft-curseforge' ? 'e.g. ATM10, Prominence II, or CurseForge URL' : 'e.g. fabulously-optimized')
+            .setStyle(TextInputStyle.Short)
+            .setRequired(true)
+            .setMaxLength(200)
+        )
+      );
+    } else if (gameId === 'minecraft') {
+      rows.push(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder()
+            .setCustomId('version')
+            .setLabel('Minecraft Version (optional, default: LATEST)')
+            .setPlaceholder('e.g. 1.21.4 or LATEST')
+            .setStyle(TextInputStyle.Short)
+            .setRequired(false)
+            .setMaxLength(32)
+        )
+      );
+    }
+
+    rows.push(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId('ram_gb')
+          .setLabel(`RAM Limit in GB (optional, min ${template?.resources.minRamGb ?? 2} GB)`)
+          .setPlaceholder(String(template?.resources.recommendedRamGb ?? 4))
+          .setStyle(TextInputStyle.Short)
+          .setRequired(false)
+          .setMaxLength(8)
+      )
+    );
+
+    rows.push(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId('password')
+          .setLabel('Join Password (optional)')
+          .setPlaceholder('Leave blank for no server password')
+          .setStyle(TextInputStyle.Short)
+          .setRequired(false)
+          .setMaxLength(64)
+      )
+    );
+
+    modal.addComponents(...rows.slice(0, 5));
+    return modal;
+  }
+
+  private async buildCreateOutcomePayload(result: CreateSubmissionOutcome): Promise<{
+    embeds: EmbedBuilder[];
+    components: Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>>;
+  }> {
+    if (result.kind === 'created') {
+      this.scheduleStatusPanelUpdate();
+      return {
+        embeds: [this.buildEmbed(result.outcome)],
+        components: this.buildButtonRows([
+          [
+            { customId: `sf:card_start:${result.instance.id}`, label: 'Start Now', style: 'success' },
+            { customId: `sf:card_guide:${result.instance.id}`, label: 'How to Connect', style: 'secondary' },
+          ],
+        ]),
+      };
+    }
+
+    if (result.kind === 'queued_approval') {
+      await this.postApprovalCard(result.request);
+      return {
+        embeds: [this.buildEmbed(result.outcome)],
+        components: [],
+      };
+    }
+
+    if (result.kind === 'disambiguate_modpack') {
+      const desc = result.fuzzyMatched
+        ? `Searched CurseForge for **${result.expandedQuery}** (from \`${result.originalQuery}\`). Pick the exact modpack below so ServerForge never guesses the wrong pack:`
+        : `Multiple CurseForge modpacks match \`${result.originalQuery}\`. Pick the exact modpack below:`;
+      const embed = new EmbedBuilder()
+        .setTitle('Pick Exact CurseForge Modpack')
+        .setDescription(desc)
+        .setColor(0xf59e0b)
+        .setFooter({ text: 'Selection expires in 10 minutes' })
+        .setTimestamp();
+
+      const components: Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>> = [
+        this.buildSelectRow(result.selectMenu),
+        ...this.buildButtonRows([
+          [{ customId: `sf:modpack_cancel:${result.draftId}`, label: 'Cancel', style: 'secondary' }],
+        ]),
+      ];
+      return { embeds: [embed], components };
+    }
+
+    return {
+      embeds: [this.buildEmbed(result.outcome)],
+      components: [],
+    };
+  }
+
+  async handleSelectMenuInteraction(interaction: StringSelectMenuInteraction): Promise<void> {
+    const actor = this.extractActor(interaction);
+    const customId = interaction.customId;
+    const selected = interaction.values[0];
+    if (!selected) return;
+
+    // 1. Splash Screen server selector -> opens ONE private ephemeral Server Card (#191)
+    if (customId === 'sf:select_server') {
+      await interaction.deferReply({ ephemeral: true });
+      const inst = this.orchestrator.getInstance(selected);
+      if (inst && inst.status === 'running') {
+        await this.orchestrator.refreshInstanceStats(inst.id).catch(() => null);
+      }
+      const card = this.handler.buildServerCardPayload(actor, selected);
+      await interaction.editReply(this.buildServerCardReply(card));
+      return;
+    }
+
+    // 2. Game Picker dropdown from + New Server -> opens tailored Discord Modal (#46)
+    if (customId === 'sf:create_pick_game') {
+      await interaction.showModal(this.buildCreateModal(selected));
+      return;
+    }
+
+    // 3. Modpack disambiguation dropdown -> updates ephemeral message in-place (#89)
+    if (customId.startsWith('sf:modpack_pick:')) {
+      const draftId = customId.slice('sf:modpack_pick:'.length);
+      await interaction.deferUpdate();
+      const result = await this.handler.handleModpackDraftSelection(actor, draftId, selected);
+      const replyPayload = await this.buildCreateOutcomePayload(result);
+      await interaction.editReply(replyPayload);
+    }
+  }
+
+  async handleModalSubmitInteraction(interaction: ModalSubmitInteraction): Promise<void> {
+    const actor = this.extractActor(interaction);
+    const customId = interaction.customId;
+
+    // 1. Admin Broadcast Modal (#192)
+    if (customId.startsWith('sf:modal_say:')) {
+      const instanceId = customId.slice('sf:modal_say:'.length);
+      await interaction.deferReply({ ephemeral: true });
+      const msg = interaction.fields.getTextInputValue('message');
+      const outcome = await this.handler.handleSay(actor, instanceId, msg);
+      const card = this.handler.buildServerCardPayload(actor, instanceId, {
+        notice: outcome.ok ? `Broadcast sent: "${msg.trim()}"` : outcome.description,
+        noticeTone: outcome.ok ? 'success' : 'error',
+      });
+      await interaction.editReply(this.buildServerCardReply(card));
+      return;
+    }
+
+    // 2. Admin Whitelist Modal (#192)
+    if (customId.startsWith('sf:modal_whitelist:')) {
+      const instanceId = customId.slice('sf:modal_whitelist:'.length);
+      await interaction.deferReply({ ephemeral: true });
+      const rawAction = interaction.fields.getTextInputValue('action').trim().toLowerCase();
+      const action: 'add' | 'remove' | 'list' =
+        rawAction === 'remove' ? 'remove' : rawAction === 'list' ? 'list' : 'add';
+      const player = interaction.fields.getTextInputValue('player').trim() || undefined;
+      const outcome = await this.handler.handleWhitelist(actor, instanceId, action, player);
+      const card = this.handler.buildServerCardPayload(actor, instanceId, {
+        notice: outcome.ok ? `${outcome.title}: ${outcome.description}` : outcome.description,
+        noticeTone: outcome.ok ? 'success' : 'error',
+      });
+      await interaction.editReply(this.buildServerCardReply(card));
+      return;
+    }
+
+    // 3. New Server Modal (#46, #87, #89)
+    if (customId.startsWith('sf:modal_create:')) {
+      const gameId = customId.slice('sf:modal_create:'.length);
+      await interaction.deferReply({ ephemeral: true });
+      const getOptionalField = (fieldId: string): string | undefined => {
+        try {
+          const val = interaction.fields.getTextInputValue(fieldId).trim();
+          return val || undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      const name = interaction.fields.getTextInputValue('server_name');
+      const modpack = getOptionalField('modpack');
+      const version = getOptionalField('version');
+      const password = getOptionalField('password');
+      const rawRam = getOptionalField('ram_gb');
+      const ramGb = rawRam ? Number.parseFloat(rawRam) : undefined;
+
+      const result = await this.handler.handleCreateSubmission(actor, {
+        gameId,
+        name,
+        modpack,
+        version,
+        password,
+        ramGb: Number.isFinite(ramGb) ? ramGb : undefined,
+      });
+      const replyPayload = await this.buildCreateOutcomePayload(result);
+      await interaction.editReply(replyPayload);
+    }
+  }
+
   async handleButtonInteraction(interaction: ButtonInteraction): Promise<void> {
-    const [, action, instanceId] = interaction.customId.split(':');
+    const parts = interaction.customId.split(':');
+    const action = parts[1];
+    const targetId = parts[2];
     const actor = this.extractActor(interaction);
 
+    // --- Splash Screen utility buttons ---
     if (action === 'panel_refresh') {
       await interaction.deferUpdate();
       await this.postOrUpdateStatusPanel(interaction.channelId, false);
       return;
     }
 
-    if (action === 'guide' && instanceId) {
+    if (action === 'panel_page' && targetId !== undefined) {
+      await interaction.deferUpdate();
+      const nextPage = Number.parseInt(targetId, 10) || 0;
+      await this.postOrUpdateStatusPanel(interaction.channelId, false, nextPage);
+      return;
+    }
+
+    if (action === 'create_open') {
+      const picker = this.handler.buildGamePickerPayload(actor);
+      await interaction.reply({
+        embeds: [this.buildEmbed(picker)],
+        components: [this.buildSelectRow(picker.selectMenu)],
+        ephemeral: true,
+      });
+      return;
+    }
+
+    // --- Ephemeral Server Card in-place buttons (#191, #192) ---
+    if (action === 'card_start' && targetId) {
+      // Acknowledge immediately and show live booting state inside the SAME ephemeral message
+      const bootingCard = this.handler.buildServerCardPayload(actor, targetId, {
+        isBooting: true,
+        notice: 'Booting server… this card will update once it is online.',
+        noticeTone: 'info',
+      });
+      await interaction.update(this.buildServerCardReply(bootingCard));
+      const outcome = await this.handler.handleStart(actor, targetId);
+      const finalCard = this.handler.buildServerCardPayload(actor, targetId, {
+        notice: outcome.ok
+          ? `Online! Copy the join address above or click **How to Connect**.`
+          : outcome.description,
+        noticeTone: outcome.ok ? 'success' : 'error',
+      });
+      await interaction.editReply(this.buildServerCardReply(finalCard));
+      this.scheduleStatusPanelUpdate();
+      return;
+    }
+
+    if (action === 'card_stop' && targetId) {
+      const stoppingCard = this.handler.buildServerCardPayload(actor, targetId, {
+        notice: 'Saving world and shutting down…',
+        noticeTone: 'info',
+      });
+      await interaction.update(this.buildServerCardReply(stoppingCard));
+      const outcome = await this.handler.handleStop(actor, targetId);
+      const finalCard = this.handler.buildServerCardPayload(actor, targetId, {
+        notice: outcome.ok ? `Saved and stopped by **${actor.username}**.` : outcome.description,
+        noticeTone: outcome.ok ? 'success' : 'error',
+      });
+      await interaction.editReply(this.buildServerCardReply(finalCard));
+      this.scheduleStatusPanelUpdate();
+      return;
+    }
+
+    if (action === 'card_extend' && targetId) {
+      await interaction.deferUpdate();
+      const outcome = this.handler.handleExtend(actor, targetId, 30);
+      const card = this.handler.buildServerCardPayload(actor, targetId, {
+        notice: outcome.ok ? outcome.description : outcome.description,
+        noticeTone: outcome.ok ? 'success' : 'warn',
+      });
+      await interaction.editReply(this.buildServerCardReply(card));
+      this.scheduleStatusPanelUpdate();
+      return;
+    }
+
+    if (action === 'card_guide' && targetId) {
+      await interaction.deferUpdate();
+      const outcome = await this.handler.handleGuide(targetId);
+      await interaction.editReply({
+        embeds: [this.buildEmbed(outcome)],
+        components: this.buildButtonRows([
+          [{ customId: `sf:card_back:${targetId}`, label: '← Back to Server Card', style: 'secondary' }],
+        ]),
+      });
+      return;
+    }
+
+    if ((action === 'card_back' || action === 'card_refresh') && targetId) {
+      await interaction.deferUpdate();
+      const inst = this.orchestrator.getInstance(targetId);
+      if (inst && inst.status === 'running') {
+        await this.orchestrator.refreshInstanceStats(inst.id).catch(() => null);
+      }
+      const card = this.handler.buildServerCardPayload(actor, targetId);
+      await interaction.editReply(this.buildServerCardReply(card));
+      return;
+    }
+
+    // --- Role-Aware Admin Controls on Ephemeral Server Card (#192) ---
+    if (action === 'card_backup' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordAdminAccess(actor, settings)) {
+        const deniedCard = this.handler.buildServerCardPayload(actor, targetId, {
+          notice: 'Admin permission required to create backups.',
+          noticeTone: 'error',
+        });
+        await interaction.update(this.buildServerCardReply(deniedCard));
+        return;
+      }
+      await interaction.deferUpdate();
+      const outcome = await this.handler.handleBackup(actor, targetId);
+      const sizeField = outcome.fields?.find((f) => f.name === 'Size')?.value;
+      const card = this.handler.buildServerCardPayload(actor, targetId, {
+        notice: outcome.ok
+          ? `Backup saved${sizeField ? ` (${sizeField})` : ''}!`
+          : outcome.description,
+        noticeTone: outcome.ok ? 'success' : 'error',
+      });
+      await interaction.editReply(this.buildServerCardReply(card));
+      return;
+    }
+
+    if (action === 'card_permanent' && targetId) {
+      await interaction.deferUpdate();
+      const outcome = this.handler.handleMakePermanent(actor, targetId);
+      const card = this.handler.buildServerCardPayload(actor, targetId, {
+        notice: outcome.ok ? 'Promoted to permanent — idle auto-shutdown removed.' : outcome.description,
+        noticeTone: outcome.ok ? 'success' : 'error',
+      });
+      await interaction.editReply(this.buildServerCardReply(card));
+      this.scheduleStatusPanelUpdate();
+      return;
+    }
+
+    if (action === 'card_say_modal' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordAdminAccess(actor, settings)) {
+        await interaction.reply({ content: 'Admin permission required.', ephemeral: true });
+        return;
+      }
+      const modal = new ModalBuilder()
+        .setCustomId(`sf:modal_say:${targetId}`)
+        .setTitle('Broadcast In-Game Announcement')
+        .addComponents(
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder()
+              .setCustomId('message')
+              .setLabel('Announcement Message')
+              .setStyle(TextInputStyle.Paragraph)
+              .setRequired(true)
+              .setMaxLength(200)
+          )
+        );
+      await interaction.showModal(modal);
+      return;
+    }
+
+    if (action === 'card_whitelist_modal' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordAdminAccess(actor, settings)) {
+        await interaction.reply({ content: 'Admin permission required.', ephemeral: true });
+        return;
+      }
+      const modal = new ModalBuilder()
+        .setCustomId(`sf:modal_whitelist:${targetId}`)
+        .setTitle('Manage Minecraft Whitelist')
+        .addComponents(
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder()
+              .setCustomId('action')
+              .setLabel('Action (add, remove, or list)')
+              .setValue('add')
+              .setStyle(TextInputStyle.Short)
+              .setRequired(true)
+              .setMaxLength(10)
+          ),
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder()
+              .setCustomId('player')
+              .setLabel('Minecraft Username (leave blank for list)')
+              .setStyle(TextInputStyle.Short)
+              .setRequired(false)
+              .setMaxLength(32)
+          )
+        );
+      await interaction.showModal(modal);
+      return;
+    }
+
+    // --- Modpack disambiguation cancel (#89) ---
+    if (action === 'modpack_cancel' && targetId) {
+      const outcome = this.handler.cancelModpackDraft(actor, targetId);
+      await interaction.update({
+        embeds: [this.buildEmbed(outcome)],
+        components: [],
+      });
+      return;
+    }
+
+    // --- Admin Channel Approval Queue buttons (#87) ---
+    if ((action === 'req_approve' || action === 'req_deny') && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordAdminAccess(actor, settings)) {
+        await interaction.reply({
+          content: 'Only Discord admins or configured Admin Roles can approve or deny server creation requests.',
+          ephemeral: true,
+        });
+        return;
+      }
+      await interaction.deferUpdate();
+      const res =
+        action === 'req_approve'
+          ? this.handler.approveCreateRequest(targetId, actor.username, 'discord')
+          : this.handler.denyCreateRequest(targetId, actor.username);
+
+      if (res.request) {
+        const card = this.handler.buildApprovalCardPayload(res.request);
+        await interaction.editReply({
+          embeds: [this.buildEmbed(card)],
+          components: this.buildButtonRows(card.buttonRows),
+        });
+      }
+      if (res.ok) {
+        this.scheduleStatusPanelUpdate();
+      }
+      return;
+    }
+
+    // --- Legacy button compatibility (strictly ephemeral for zero clutter, #191) ---
+    if (action === 'guide' && targetId) {
       await interaction.deferReply({ ephemeral: true });
-      const outcome = await this.handler.handleGuide(instanceId);
+      const outcome = await this.handler.handleGuide(targetId);
       await interaction.editReply({
         embeds: [this.buildEmbed(outcome)],
       });
       return;
     }
 
-    if (action === 'panel_start' && instanceId) {
+    if (action === 'panel_start' && targetId) {
       await interaction.deferReply({ ephemeral: true });
-      const outcome = await this.handler.handleStart(actor, instanceId);
+      const outcome = await this.handler.handleStart(actor, targetId);
       await interaction.editReply({
         embeds: [this.buildEmbed(outcome)],
         components: this.buildOutcomeComponents(outcome),
@@ -988,19 +1643,19 @@ export class DiscordBotService {
       return;
     }
 
-    if (action === 'extend' && instanceId) {
-      const outcome = this.handler.handleExtend(actor, instanceId, 60);
+    if (action === 'extend' && targetId) {
+      const outcome = this.handler.handleExtend(actor, targetId, 30);
       await interaction.reply({
         embeds: [this.buildEmbed(outcome)],
-        ephemeral: outcome.ephemeral ?? false,
+        ephemeral: true,
       });
       this.scheduleStatusPanelUpdate();
       return;
     }
 
-    if (action === 'stop' && instanceId) {
-      await interaction.deferReply();
-      const outcome = await this.handler.handleStop(actor, instanceId);
+    if (action === 'stop' && targetId) {
+      await interaction.deferReply({ ephemeral: true });
+      const outcome = await this.handler.handleStop(actor, targetId);
       await interaction.editReply({ embeds: [this.buildEmbed(outcome)] });
       this.scheduleStatusPanelUpdate();
     }
@@ -1067,9 +1722,10 @@ export class DiscordBotService {
     const sub = interaction.options.getSubcommand();
     const actor = this.extractActor(interaction);
 
+    // Strict zero-clutter: ALL /server slash commands reply ephemerally by default (#191)
     if (sub === 'list') {
       const outcome = this.handler.handleList();
-      await interaction.reply({ embeds: [this.buildEmbed(outcome)] });
+      await interaction.reply({ embeds: [this.buildEmbed(outcome)], ephemeral: true });
       return;
     }
 
@@ -1079,11 +1735,9 @@ export class DiscordBotService {
         await interaction.reply({
           embeds: [
             this.buildEmbed({
-              ok: false,
               title: 'Admin Permission Required',
-              description: 'Only Discord admins or configured Admin Roles can post the live status panel.',
+              description: 'Only Discord admins or configured Admin Roles can post the App Splash Screen.',
               color: 0xef4444,
-              ephemeral: true,
             }),
           ],
           ephemeral: true,
@@ -1093,17 +1747,41 @@ export class DiscordBotService {
       await interaction.deferReply({ ephemeral: true });
       const res = await this.postOrUpdateStatusPanel(interaction.channelId, true);
       await interaction.editReply({
-        content: `Live auto-updating ServerForge Status Panel posted in <#${res.channelId}>.`,
+        content: `Live auto-updating ServerForge App Splash Screen posted in <#${res.channelId}>.`,
       });
+      return;
+    }
+
+    if (sub === 'create') {
+      await interaction.deferReply({ ephemeral: true });
+      const gameId = interaction.options.getString('game', true);
+      const name = interaction.options.getString('name', true);
+      const modpack = interaction.options.getString('modpack') ?? undefined;
+      const ramGb = interaction.options.getNumber('ram_gb') ?? undefined;
+      const maxPlayers = interaction.options.getInteger('max_players') ?? undefined;
+      const version = interaction.options.getString('version') ?? undefined;
+      const password = interaction.options.getString('password') ?? undefined;
+
+      const result = await this.handler.handleCreateSubmission(actor, {
+        gameId,
+        name,
+        modpack,
+        ramGb,
+        maxPlayers,
+        version,
+        password,
+      });
+      const replyPayload = await this.buildCreateOutcomePayload(result);
+      await interaction.editReply(replyPayload);
       return;
     }
 
     const serverName = interaction.options.getString('name', true);
 
     if (sub === 'start') {
-      await interaction.deferReply();
-      const hours = interaction.options.getNumber('hours') ?? undefined;
-      const outcome = await this.handler.handleStart(actor, serverName, hours);
+      await interaction.deferReply({ ephemeral: true });
+      const idleMins = interaction.options.getInteger('idle_minutes') ?? undefined;
+      const outcome = await this.handler.handleStart(actor, serverName, idleMins);
       await interaction.editReply({
         embeds: [this.buildEmbed(outcome)],
         components: this.buildOutcomeComponents(outcome),
@@ -1113,18 +1791,18 @@ export class DiscordBotService {
     }
 
     if (sub === 'extend') {
-      const mins = interaction.options.getInteger('minutes') ?? 60;
+      const mins = interaction.options.getInteger('minutes') ?? 30;
       const outcome = this.handler.handleExtend(actor, serverName, mins);
       await interaction.reply({
         embeds: [this.buildEmbed(outcome)],
-        ephemeral: outcome.ephemeral ?? false,
+        ephemeral: true,
       });
       this.scheduleStatusPanelUpdate();
       return;
     }
 
     if (sub === 'stop') {
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const outcome = await this.handler.handleStop(actor, serverName);
       await interaction.editReply({ embeds: [this.buildEmbed(outcome)] });
       this.scheduleStatusPanelUpdate();
@@ -1132,7 +1810,7 @@ export class DiscordBotService {
     }
 
     if (sub === 'status') {
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const outcome = await this.handler.handleStatus(serverName);
       await interaction.editReply({
         embeds: [this.buildEmbed(outcome)],
@@ -1142,7 +1820,7 @@ export class DiscordBotService {
     }
 
     if (sub === 'guide') {
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const outcome = await this.handler.handleGuide(serverName);
       await interaction.editReply({
         embeds: [this.buildEmbed(outcome)],
@@ -1151,7 +1829,7 @@ export class DiscordBotService {
     }
 
     if (sub === 'backup') {
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const note = interaction.options.getString('note') ?? undefined;
       const outcome = await this.handler.handleBackup(actor, serverName, note);
       await interaction.editReply({ embeds: [this.buildEmbed(outcome)] });
@@ -1159,7 +1837,7 @@ export class DiscordBotService {
     }
 
     if (sub === 'say') {
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const message = interaction.options.getString('message', true);
       const outcome = await this.handler.handleSay(actor, serverName, message);
       await interaction.editReply({ embeds: [this.buildEmbed(outcome)] });
@@ -1167,7 +1845,7 @@ export class DiscordBotService {
     }
 
     if (sub === 'whitelist') {
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const action = interaction.options.getString('action', true) as 'add' | 'remove' | 'list';
       const player = interaction.options.getString('player') ?? undefined;
       const outcome = await this.handler.handleWhitelist(actor, serverName, action, player);

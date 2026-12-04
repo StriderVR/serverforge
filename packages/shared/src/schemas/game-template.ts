@@ -69,8 +69,15 @@ export const QuerySpecSchema = z.object({
   listPlayersCommand: z.string().optional(),
   listPlayersPattern: z.string().optional(),
   listPlayersCountRegex: z.string().optional(),
+  listPlayersNameRegex: z.string().optional(),
 });
 export type QuerySpec = z.infer<typeof QuerySpecSchema>;
+
+export const PlayerEventsSpecSchema = z.object({
+  joinRegex: z.string().min(1).optional(),
+  leaveRegex: z.string().min(1).optional(),
+});
+export type PlayerEventsSpec = z.infer<typeof PlayerEventsSpecSchema>;
 
 export const LifecycleSpecSchema = z.object({
   bootGraceSeconds: z.number().int().min(15).max(1800).default(180),
@@ -152,6 +159,7 @@ export const GameTemplateSchema = z.object({
       message: 'At least one runtime (docker or native) must be configured',
     }),
   query: QuerySpecSchema.default({ protocol: 'none' }),
+  playerEvents: PlayerEventsSpecSchema.optional(),
   lifecycle: LifecycleSpecSchema.default({
     bootGraceSeconds: 180,
     gracefulStopTimeoutSeconds: 60,

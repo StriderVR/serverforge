@@ -867,11 +867,16 @@ export function SecurityTab({
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 13 }}>
             <input
               type="checkbox"
-              checked={settings.discordSecurityAlertsEnabled}
-              onChange={(e) => onChange({ discordSecurityAlertsEnabled: e.target.checked })}
+              checked={settings.discordAdminFeedSecurityMaintenance}
+              onChange={(e) =>
+                onChange({
+                  discordSecurityAlertsEnabled: e.target.checked,
+                  discordAdminFeedSecurityMaintenance: e.target.checked,
+                })
+              }
             />
             <span>
-              <strong>Send Discord security alerts</strong> when repeated failed logins trigger a lockout, a new IP signs into the dashboard, or the admin password is changed (uses your configured Discord notification channel).
+              <strong>Send Discord security alerts</strong> when repeated failed logins trigger a lockout, a new IP signs into the dashboard, or the admin password is changed (uses your optional Discord Admin Channel).
             </span>
           </label>
         </div>

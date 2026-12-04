@@ -78,6 +78,9 @@ query:
   passwordField: RCON_PASSWORD
   listPlayersCommand: "list"
   listPlayersCountRegex: "There are (\\d+) of a max"
+playerEvents:
+  joinRegex: ":\\s+([A-Za-z0-9_]{2,32})\\s+joined the game\\s*$"
+  leaveRegex: ":\\s+([A-Za-z0-9_]{2,32})\\s+left the game\\s*$"
 lifecycle:
   bootGraceSeconds: 180
   gracefulStopTimeoutSeconds: 45

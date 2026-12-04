@@ -32,13 +32,11 @@ describe('Cross-Service Orchestration Workflows', () => {
     }
   });
 
-  it('lease lifecycle: start -> 10-min warning -> extend clears warning -> final expiry saves & stops', async () => {
+  it('lease lifecycle: start -> idle 10-min warning -> extend clears warning -> final idle expiry saves & stops (#184)', async () => {
     const { sf } = await makeApp();
     sf.db.saveSettings({
       warningBeforeStopMinutes: 10,
-      defaultLeaseMinutes: 60,
-      maxLeaseMinutes: 240,
-      defaultIdleTimeoutMinutes: 0,
+      defaultIdleTimeoutMinutes: 30,
     });
 
     const mc = sf.orchestrator.createInstance({
@@ -51,8 +49,7 @@ describe('Cross-Service Orchestration Workflows', () => {
 
     const started = await sf.orchestrator.startInstance(mc.id, {
       temporary: true,
-      durationMinutes: 60,
-      idleTimeoutMinutes: 0,
+      idleTimeoutMinutes: 30,
       requestedBy: 'discord-user-1',
       source: 'discord',
     });
@@ -64,24 +61,30 @@ describe('Cross-Service Orchestration Workflows', () => {
 
     const t0 = new Date(started.activeLease!.startedAt).getTime();
 
-    // 52 min elapsed -> 8 min remaining (<= 10 min warning window)
-    await sf.leaseReaper.runSweep(t0 + 52 * 60_000);
+    // Past boot grace (200s) with 0 players -> begins idle countdown
+    const emptyStart = t0 + 200_000;
+    await sf.leaseReaper.runSweep(emptyStart);
+    expect(sf.db.getActiveLeaseForInstance(mc.id)?.emptySince).toBe(new Date(emptyStart).toISOString());
+
+    // 22 min empty -> 8 min remaining (<= 10 min warning window)
+    await sf.leaseReaper.runSweep(emptyStart + 22 * 60_000);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0].reason).toBe('ttl');
+    expect(warnings[0].reason).toBe('idle');
 
-    // Extend lease by +60 min -> clears warning and pushes expiry to 120 min
-    const extended = sf.orchestrator.extendLease(mc.id, 60, 'discord-user-1');
+    // Extend idle grace by +30 min -> clears warning and pushes idle timeout to 60 min
+    const extended = sf.orchestrator.extendLease(mc.id, 30, 'discord-user-1');
     expect(extended.warningSentAt).toBeNull();
+    expect(extended.idleTimeoutMinutes).toBe(60);
 
-    // At 65 min (past original 60 min expiry), server MUST still be running
-    await sf.leaseReaper.runSweep(t0 + 65 * 60_000);
+    // At 35 min empty (past original 30 min idle timeout), server MUST still be running
+    await sf.leaseReaper.runSweep(emptyStart + 35 * 60_000);
     expect(sf.orchestrator.getInstance(mc.id)?.status).toBe('running');
     expect(expirations).toHaveLength(0);
 
-    // At 121 min (past extended 120 min expiry), reaper saves & stops cleanly
-    await sf.leaseReaper.runSweep(t0 + 121 * 60_000);
+    // At 61 min empty (past extended 60 min idle timeout), reaper saves & stops cleanly
+    await sf.leaseReaper.runSweep(emptyStart + 61 * 60_000);
     expect(expirations).toHaveLength(1);
-    expect(expirations[0].reason).toBe('ttl');
+    expect(expirations[0].reason).toBe('idle');
     expect(sf.orchestrator.getInstance(mc.id)?.status).toBe('stopped');
   });
 

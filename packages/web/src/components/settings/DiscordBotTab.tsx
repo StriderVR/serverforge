@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bot,
   Check,
@@ -9,18 +9,29 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Inbox,
   LayoutGrid,
+  Lock,
   Plug,
   RefreshCw,
   Send,
   Shield,
   Sparkles,
   Unplug,
+  X,
 } from 'lucide-react';
-import type { DiscordDiscoveryStatus, HostMetrics, SystemSettings, SystemSettingsResponse } from '@serverforge/shared';
+import type {
+  DiscordCreateRequest,
+  DiscordDiscoveryStatus,
+  GameTemplate,
+  HostMetrics,
+  SystemSettings,
+  SystemSettingsResponse,
+} from '@serverforge/shared';
 import { api } from '../../api';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { PushToastFn } from '../ToastStack';
+import { ToggleSwitch } from '../ToggleSwitch';
 
 interface DiscordBotTabProps {
   metrics: HostMetrics | null;
@@ -55,19 +66,28 @@ const SLASH_COMMANDS: Array<{
   desc: string;
   role: 'Everyone' | 'Allowed Role' | 'Admin';
 }> = [
-  { cmd: '/server list', desc: 'List all Discord-enabled servers, join info & slots', role: 'Everyone' },
-  { cmd: '/server status <name>', desc: 'Check live players, memory & lease timer', role: 'Everyone' },
+  { cmd: '/server list', desc: 'List all Discord-enabled servers, join info & slots (private reply)', role: 'Everyone' },
+  { cmd: '/server status <name>', desc: 'Check live players, memory & idle auto-shutdown state', role: 'Everyone' },
   {
     cmd: '/server guide <name>',
     desc: 'Show live status, copyable join address, modpack & game-specific connect steps',
     role: 'Everyone',
   },
-  { cmd: '/server start <name> [hours]', desc: 'Temporarily boot a game server with idle auto-stop', role: 'Allowed Role' },
-  { cmd: '/server extend <name> [minutes]', desc: 'Add extra time to an active temporary lease', role: 'Allowed Role' },
+  {
+    cmd: '/server start <name> [idle_minutes]',
+    desc: 'Boot a server (stays up while players are connected; auto-stops once empty)',
+    role: 'Allowed Role',
+  },
+  { cmd: '/server extend <name> [minutes]', desc: 'Add extra empty-server idle grace time (default +30m)', role: 'Allowed Role' },
   { cmd: '/server stop <name>', desc: 'Gracefully save & stop (starter or Admin)', role: 'Allowed Role' },
-  { cmd: '/server panel', desc: 'Post or refresh the live auto-updating Status Panel', role: 'Admin' },
+  {
+    cmd: '/server create <game> <name> [modpack]',
+    desc: 'Instant-deploy for Admins & first-of-type Allowed Roles; otherwise queues Admin approval',
+    role: 'Allowed Role',
+  },
+  { cmd: '/server panel', desc: 'Post or re-anchor the updating App Splash Screen in this channel', role: 'Admin' },
   { cmd: '/server backup <name> [note]', desc: 'Create a world backup snapshot ZIP from Discord', role: 'Admin' },
-  { cmd: '/server say <name> <message>', desc: 'Broadcast an in-game announcement via RCON', role: 'Admin' },
+  { cmd: '/server say <name> <message>', desc: 'Broadcast an in-game announcement via RCON/REST', role: 'Admin' },
   { cmd: '/server whitelist <name> <action> [player]', desc: 'Add, remove, or list Minecraft whitelist players', role: 'Admin' },
 ];
 
@@ -98,6 +118,10 @@ export function DiscordBotTab({
   const [postingPanel, setPostingPanel] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [catalogGames, setCatalogGames] = useState<GameTemplate[]>([]);
+  const [createRequests, setCreateRequests] = useState<DiscordCreateRequest[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(false);
+  const [resolvingReqId, setResolvingReqId] = useState<string | null>(null);
 
   useEffect(() => {
     setTokenInput(settings.discordBotToken ?? '');
@@ -110,6 +134,26 @@ export function DiscordBotTab({
     }
   }, [isConnected, hasGuilds]);
 
+  const loadCreateRequests = useCallback(async () => {
+    setLoadingRequests(true);
+    try {
+      const res = await api.listDiscordRequests();
+      setCreateRequests(res.requests ?? []);
+    } catch {
+      // non-fatal
+    } finally {
+      setLoadingRequests(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void api
+      .getCatalog()
+      .then((list) => setCatalogGames(list))
+      .catch(() => {});
+    void loadCreateRequests();
+  }, [loadCreateRequests]);
+
   const allowedSet = new Set(parseIds(allowedRolesText));
   const adminSet = new Set(parseIds(adminRolesText));
   const botTag = discordStatus?.botTag ?? metrics?.discordBotTag ?? null;
@@ -117,6 +161,43 @@ export function DiscordBotTab({
   const roles = discordStatus?.roles ?? [];
   const guilds = discordStatus?.guilds ?? [];
   const effectiveGuildId = settings.discordGuildId || discordStatus?.selectedGuildId || '';
+  const effectiveAdminChannelId = settings.discordAdminChannelId || settings.discordNotifyChannelId || '';
+  const selectedAppChannel = channels.find((c) => c.id === settings.discordStatusPanelChannelId);
+  const allowedGamesList = settings.discordUserCreateAllowedGames ?? [];
+  const pendingRequests = createRequests.filter((r) => r.status === 'pending');
+  const resolvedRequests = createRequests.filter((r) => r.status !== 'pending');
+
+  const toggleAllowedGame = (gameId: string) => {
+    const exists = allowedGamesList.includes(gameId);
+    const next = exists ? allowedGamesList.filter((g) => g !== gameId) : [...allowedGamesList, gameId];
+    onChange({ discordUserCreateAllowedGames: next });
+  };
+
+  const handleApproveRequest = async (req: DiscordCreateRequest) => {
+    setResolvingReqId(req.id);
+    try {
+      const res = await api.approveDiscordRequest(req.id);
+      onToast('success', `Approved & created "${res.request.serverName}" (${res.request.gameName})!`);
+      await loadCreateRequests();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Failed to approve request');
+    } finally {
+      setResolvingReqId(null);
+    }
+  };
+
+  const handleDenyRequest = async (req: DiscordCreateRequest) => {
+    setResolvingReqId(req.id);
+    try {
+      await api.denyDiscordRequest(req.id);
+      onToast('info', `Denied request for "${req.serverName}".`);
+      await loadCreateRequests();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Failed to deny request');
+    } finally {
+      setResolvingReqId(null);
+    }
+  };
 
   const refreshStatus = async (silent = false) => {
     setRefreshing(true);
@@ -207,10 +288,10 @@ export function DiscordBotTab({
   const handleSendTest = async () => {
     setSendingTest(true);
     try {
-      const res = await api.sendDiscordTestMessage(settings.discordNotifyChannelId || undefined);
-      onToast('success', `Test alert sent to ${res.channelName}!`);
+      const res = await api.sendDiscordTestMessage(effectiveAdminChannelId || undefined);
+      onToast('success', `Test admin notice sent to ${res.channelName}!`);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to send test alert');
+      onToast('error', err instanceof Error ? err.message : 'Failed to send test admin notice');
     } finally {
       setSendingTest(false);
     }
@@ -227,10 +308,10 @@ export function DiscordBotTab({
       await refreshStatus(true);
       onToast(
         'success',
-        res.updatedExisting ? 'Live Discord Status Panel refreshed!' : 'Live Discord Status Panel posted!'
+        res.updatedExisting ? 'App Splash Screen refreshed in-place!' : 'App Splash Screen posted!'
       );
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to post status panel');
+      onToast('error', err instanceof Error ? err.message : 'Failed to post App Splash Screen');
     } finally {
       setPostingPanel(false);
     }
@@ -497,17 +578,17 @@ export function DiscordBotTab({
         </div>
       </section>
 
-      {/* Panel 2 & 3: Channels/Panel + Role Permissions */}
+      {/* Panel 2 & 3: Two-Channel Setup + Role Permissions & Self-Service Guardrails */}
       <div className="settings-grid-two">
-        {/* Left: Server, Channels, Live Status Panel & Activity Toggle */}
+        {/* Left: Two-Channel Architecture (Player App Channel + Optional Admin Channel) */}
         <section className="panel">
           <div className="panel-header">
             <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <LayoutGrid size={16} /> Server, Channels &amp; Live Status Panel
+              <LayoutGrid size={16} /> Server &amp; Two-Channel Setup
             </h2>
             {discordStatus?.statusPanelActive && (
               <span className="badge badge-running">
-                <span className="badge-dot" /> PANEL ACTIVE
+                <span className="badge-dot" /> SPLASH LIVE
               </span>
             )}
           </div>
@@ -562,54 +643,9 @@ export function DiscordBotTab({
                 </span>
               </div>
 
-              {/* Alerts / Notifications Channel Picker */}
+              {/* Channel 1: Player App Channel (Zero-Clutter Updating Splash Screen) */}
               <div className="field full">
-                <label htmlFor="set-channel">Alerts &amp; Notifications Channel</label>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {channels.length > 0 ? (
-                    <select
-                      id="set-channel"
-                      className="select"
-                      style={{ flex: '1 1 160px', minWidth: 0 }}
-                      value={settings.discordNotifyChannelId}
-                      onChange={(e) => onChange({ discordNotifyChannelId: e.target.value })}
-                    >
-                      <option value="">— Select a text channel —</option>
-                      {channels.map((ch) => (
-                        <option key={ch.id} value={ch.id} disabled={!ch.canSend}>
-                          #{ch.name}
-                          {ch.categoryName ? ` (${ch.categoryName})` : ''}
-                          {!ch.canSend ? ' [no Send permission]' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      id="set-channel"
-                      className="input mono"
-                      style={{ flex: '1 1 160px', minWidth: 0 }}
-                      value={settings.discordNotifyChannelId}
-                      onChange={(e) => onChange({ discordNotifyChannelId: e.target.value })}
-                      placeholder="Channel ID for crash, auto-stop & reboot alerts"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={!isConnected || sendingTest || !settings.discordNotifyChannelId}
-                    onClick={() => void handleSendTest()}
-                  >
-                    <Send size={12} /> {sendingTest ? 'Sending...' : 'Send Test Alert'}
-                  </button>
-                </div>
-                <span className="field-hint">
-                  Receives crash alerts, auto-shutdown warnings, daily reboot notices, and optional player activity.
-                </span>
-              </div>
-
-              {/* Live Auto-Updating Status Panel Channel Picker */}
-              <div className="field full">
-                <label htmlFor="set-panel-channel">Live Auto-Updating Status Panel Channel</label>
+                <label htmlFor="set-panel-channel">1. Player App Channel (Updating Splash Screen)</label>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {channels.length > 0 ? (
                     <select
@@ -635,7 +671,7 @@ export function DiscordBotTab({
                       style={{ flex: '1 1 160px', minWidth: 0 }}
                       value={settings.discordStatusPanelChannelId}
                       onChange={(e) => onChange({ discordStatusPanelChannelId: e.target.value })}
-                      placeholder="Optional channel ID for persistent live status board"
+                      placeholder="Channel ID for the persistent Player App Splash Screen"
                     />
                   )}
                   <button
@@ -648,8 +684,8 @@ export function DiscordBotTab({
                     {postingPanel
                       ? 'Posting...'
                       : discordStatus?.statusPanelActive
-                        ? 'Refresh Panel'
-                        : 'Post Live Panel'}
+                        ? 'Refresh Splash'
+                        : 'Post Splash Screen'}
                   </button>
                   {discordStatus?.statusPanelActive && (
                     <button
@@ -657,54 +693,212 @@ export function DiscordBotTab({
                       className="btn btn-sm"
                       disabled={!isConnected || postingPanel}
                       onClick={() => void handlePostPanel(true)}
-                      title="Post a brand-new status panel message in this channel"
+                      title="Post a brand-new splash screen message in this channel"
                     >
                       Repost New
                     </button>
                   )}
                 </div>
                 <span className="field-hint">
-                  Posts a persistent embed with live player counts, join addresses &amp; Start/Extend/Stop/How to Connect
-                  buttons that auto-updates whenever servers change or every 60s.
+                  Maintains a single auto-updating Splash Screen with a server selector and private ephemeral Server
+                  Cards. Never receives crash, warning, or shutdown posts.
+                </span>
+                {selectedAppChannel && selectedAppChannel.everyoneCanSend === false && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      padding: '7px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      border: '1px solid rgba(16, 185, 129, 0.3)',
+                      color: '#6ee7b7',
+                      fontSize: 12,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Lock size={12} />
+                    <span>
+                      <strong>#{selectedAppChannel.name}</strong> is read-only for <code className="mono">@everyone</code>{' '}
+                      — ideal zero-clutter App Channel setup.
+                    </span>
+                  </div>
+                )}
+                {selectedAppChannel && selectedAppChannel.everyoneCanSend === true && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      padding: '7px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'rgba(99, 102, 241, 0.12)',
+                      border: '1px solid rgba(99, 102, 241, 0.3)',
+                      color: '#c7d2fe',
+                      fontSize: 12,
+                    }}
+                  >
+                    <strong>Zero-clutter tip:</strong> Deny <em>Send Messages</em> for{' '}
+                    <code className="mono">@everyone</code> on <strong>#{selectedAppChannel.name}</strong> so only the
+                    updating Splash Screen stays visible. Members can still click buttons, pick servers, and run{' '}
+                    <code className="mono">/server</code> commands.
+                  </div>
+                )}
+              </div>
+
+              {/* Channel 2: Optional Admin Channel & Categorized Feed */}
+              <div
+                className="field full"
+                style={{
+                  marginTop: 6,
+                  paddingTop: 14,
+                  borderTop: '1px solid var(--border-subtle)',
+                }}
+              >
+                <label htmlFor="set-admin-channel">2. Optional Admin Channel (Ops Feed &amp; Approvals)</label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {channels.length > 0 ? (
+                    <select
+                      id="set-admin-channel"
+                      className="select"
+                      style={{ flex: '1 1 160px', minWidth: 0 }}
+                      value={effectiveAdminChannelId}
+                      onChange={(e) =>
+                        onChange({
+                          discordAdminChannelId: e.target.value,
+                          discordNotifyChannelId: e.target.value,
+                        })
+                      }
+                    >
+                      <option value="">— Disabled (optional — never falls back to App Channel) —</option>
+                      {channels.map((ch) => (
+                        <option key={ch.id} value={ch.id} disabled={!ch.canSend}>
+                          #{ch.name}
+                          {ch.categoryName ? ` (${ch.categoryName})` : ''}
+                          {!ch.canSend ? ' [no Send permission]' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="set-admin-channel"
+                      className="input mono"
+                      style={{ flex: '1 1 160px', minWidth: 0 }}
+                      value={effectiveAdminChannelId}
+                      onChange={(e) =>
+                        onChange({
+                          discordAdminChannelId: e.target.value,
+                          discordNotifyChannelId: e.target.value,
+                        })
+                      }
+                      placeholder="Optional private Admin Channel ID"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!isConnected || sendingTest || !effectiveAdminChannelId}
+                    onClick={() => void handleSendTest()}
+                  >
+                    <Send size={12} /> {sendingTest ? 'Sending...' : 'Send Test Notice'}
+                  </button>
+                </div>
+                <span className="field-hint">
+                  Private ops channel for player join/leave logs, start/stop audit, crash reports, security notices, and
+                  server creation approval cards. Leave unset to keep Discord silent for ops feeds.
                 </span>
               </div>
 
-              {/* Player Join/Leave Activity Toggle */}
-              <div className="field full" style={{ marginTop: 4 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={settings.discordPlayerActivityEnabled}
-                    onChange={(e) => onChange({ discordPlayerActivityEnabled: e.target.checked })}
-                  />
-                  <span>Post Player Join / Leave Notifications</span>
-                </label>
-                <span className="field-hint">
-                  Monitors online player lists every 30s and posts join/leave notices in your Alerts channel.
-                </span>
+              {/* Admin Channel Event Feed Category Toggles */}
+              <div
+                className="field full"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  padding: 12,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  opacity: effectiveAdminChannelId ? 1 : 0.72,
+                }}
+              >
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>
+                  Admin Channel Feed Categories
+                  {!effectiveAdminChannelId && (
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
+                      {' '}
+                      (select an Admin Channel above to activate)
+                    </span>
+                  )}
+                </div>
+
+                <ToggleSwitch
+                  id="toggle-admin-feed-player"
+                  checked={settings.discordAdminFeedPlayerActivity}
+                  label="Player Join & Leave Activity"
+                  description="Posts real-time player joins/leaves detected via RCON, query polling, count deltas, and console log hooks."
+                  onChange={(checked) =>
+                    onChange({
+                      discordAdminFeedPlayerActivity: checked,
+                      discordPlayerActivityEnabled: checked,
+                    })
+                  }
+                />
+
+                <ToggleSwitch
+                  id="toggle-admin-feed-audit"
+                  checked={settings.discordAdminFeedServerAudit}
+                  label="Server Start / Stop & User Audit"
+                  description="Logs who started, stopped, extended idle grace, promoted to permanent, or created servers."
+                  onChange={(checked) => onChange({ discordAdminFeedServerAudit: checked })}
+                />
+
+                <ToggleSwitch
+                  id="toggle-admin-feed-crashes"
+                  checked={settings.discordAdminFeedCrashes}
+                  label="Crashes & Idle Auto-Shutdowns"
+                  description="Posts unexpected server crashes, exit codes, and empty-server idle auto-stop notices."
+                  onChange={(checked) => onChange({ discordAdminFeedCrashes: checked })}
+                />
+
+                <ToggleSwitch
+                  id="toggle-admin-feed-security"
+                  checked={settings.discordAdminFeedSecurityMaintenance}
+                  label="Security Alerts & Maintenance / Reboots"
+                  description="Posts login lockouts, new dashboard logins, nightly reboot windows, and self-update completions."
+                  onChange={(checked) =>
+                    onChange({
+                      discordAdminFeedSecurityMaintenance: checked,
+                      discordSecurityAlertsEnabled: checked,
+                    })
+                  }
+                />
               </div>
             </div>
           </div>
         </section>
 
-        {/* Right: Role Permissions Picker */}
+        {/* Right: Role Permissions & Self-Service Creation Guardrails */}
         <section className="panel">
           <div className="panel-header">
             <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Shield size={16} /> Discord Role Permissions
+              <Shield size={16} /> Role Permissions &amp; Self-Service Creation
             </h2>
           </div>
           <div className="panel-body">
             <p className="settings-card-desc">
-              Pick which Discord roles can boot servers or run admin commands. Discord Server Administrators always have
-              full access automatically.
+              Pick which Discord roles can boot/create servers or access in-card Admin Controls. Discord Server
+              Administrators always have full Admin access automatically.
             </p>
 
             {roles.length > 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
                   <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 8 }}>
-                    Allowed Roles <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(Can Boot &amp; Extend)</span>
+                    Allowed Roles{' '}
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
+                      (Boot, Extend Idle Grace &amp; First-of-Type Create)
+                    </span>
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                     {roles.map((role) => {
@@ -748,7 +942,7 @@ export function DiscordBotTab({
                   <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 8 }}>
                     Admin Roles{' '}
                     <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
-                      (Can Stop Any, Backup, Say, Whitelist &amp; Panel)
+                      (In-Card Admin Row, Instant Create, Approvals &amp; Panel)
                     </span>
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
@@ -800,7 +994,9 @@ export function DiscordBotTab({
                     onChange={(e) => onAllowedRolesChange(e.target.value)}
                     placeholder="Connect & invite bot to pick roles visually, or paste IDs"
                   />
-                  <span className="field-hint">Members with these roles can run /server start and /server extend.</span>
+                  <span className="field-hint">
+                    Members with these roles can boot servers, extend idle grace, and deploy first-of-type servers.
+                  </span>
                 </div>
 
                 <div className="field full">
@@ -813,14 +1009,15 @@ export function DiscordBotTab({
                     placeholder="Optional admin override role IDs"
                   />
                   <span className="field-hint">
-                    Can stop any server and run /server backup, /server say, /server whitelist, and /server panel.
+                    Unlocks in-card Admin Controls (Backup, Broadcast, Whitelist, Make Permanent), instant server
+                    creation, and approval queue decisions.
                   </span>
                 </div>
               </div>
             )}
 
             {roles.length > 0 && (
-              <details style={{ marginTop: 16, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              <details style={{ marginTop: 14, fontSize: 12.5, color: 'var(--text-secondary)' }}>
                 <summary style={{ cursor: 'pointer', color: 'var(--text-muted)' }}>
                   Edit raw Role IDs manually
                 </summary>
@@ -848,17 +1045,257 @@ export function DiscordBotTab({
                 </div>
               </details>
             )}
+
+            {/* Self-Service First-of-Type Server Creation Guardrails (#46) */}
+            <div
+              style={{
+                marginTop: 18,
+                paddingTop: 16,
+                borderTop: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Self-Service Server Creation Guardrails</div>
+
+              <ToggleSwitch
+                id="toggle-user-first-create"
+                checked={settings.discordAllowUserFirstCreate}
+                label="Allow Allowed-Role First-of-Type Instant Deploy"
+                description="Allowed Roles can deploy a new server immediately via + New Server or /server create when 0 instances of that game exist. Duplicates or restricted titles automatically route to the Admin Approval Queue."
+                onChange={(checked) => onChange({ discordAllowUserFirstCreate: checked })}
+              />
+
+              <div className="field full" style={{ marginBottom: 0 }}>
+                <label htmlFor="set-user-create-min-disk">Minimum Free Disk Space Guardrail (GB)</label>
+                <input
+                  id="set-user-create-min-disk"
+                  type="number"
+                  min={0}
+                  max={5000}
+                  className="input mono"
+                  style={{ maxWidth: 160 }}
+                  value={settings.discordUserCreateMinFreeDiskGb}
+                  onChange={(e) =>
+                    onChange({
+                      discordUserCreateMinFreeDiskGb: Math.max(0, Math.min(5000, Number(e.target.value) || 0)),
+                    })
+                  }
+                />
+                <span className="field-hint">
+                  Blocks non-admin instant deploys if free disk drops below this threshold (0 = disabled).
+                </span>
+              </div>
+
+              {catalogGames.length > 0 && (
+                <div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                      Allowed Games for Non-Admin Instant Deploy{' '}
+                      <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
+                        ({allowedGamesList.length === 0 ? 'All Games' : `${allowedGamesList.length} selected`})
+                      </span>
+                    </span>
+                    {allowedGamesList.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: '2px 8px', fontSize: 11.5 }}
+                        onClick={() => onChange({ discordUserCreateAllowedGames: [] })}
+                      >
+                        Allow All Games
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {catalogGames.map((game) => {
+                      const active = allowedGamesList.includes(game.id);
+                      return (
+                        <button
+                          key={`allow-game-${game.id}`}
+                          type="button"
+                          onClick={() => toggleAllowedGame(game.id)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            padding: '4px 9px',
+                            borderRadius: 999,
+                            fontSize: 12,
+                            cursor: 'pointer',
+                            border: active ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
+                            background: active ? 'rgba(99, 102, 241, 0.2)' : 'var(--bg-elevated)',
+                            color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {game.name}
+                          {active && <Check size={11} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="field-hint" style={{ display: 'block', marginTop: 6 }}>
+                    Leave unselected to allow all catalog games for first-of-type deploys, or pick an explicit allowlist.
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
         </section>
       </div>
 
-      {/* Panel 4: Expanded Slash Commands Reference */}
+      {/* Panel 4: Pending Discord Server Creation Requests (#87) */}
+      <section className="panel">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Inbox size={16} /> Discord Server Creation Approval Queue
+            {pendingRequests.length > 0 && (
+              <span className="badge badge-warning">{pendingRequests.length} PENDING</span>
+            )}
+          </h2>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={loadingRequests}
+            onClick={() => void loadCreateRequests()}
+          >
+            <RefreshCw size={12} className={loadingRequests ? 'spin' : ''} /> Refresh Queue
+          </button>
+        </div>
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {pendingRequests.length === 0 ? (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              No pending server creation requests. When non-admin Discord members request a duplicate server or
+              restricted game, approval cards appear right here and in your Admin Channel.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {pendingRequests.map((req) => {
+                const busy = resolvingReqId === req.id;
+                const modpackVal = String(
+                  req.config.CF_SLUG || req.config.CF_PAGE_URL || req.config.MODRINTH_MODPACK || ''
+                ).trim();
+                const reasonLabel =
+                  req.reason === 'duplicate_game'
+                    ? 'Duplicate game'
+                    : req.reason === 'restricted_game'
+                      ? 'Restricted game'
+                      : req.reason === 'self_service_disabled'
+                        ? 'Self-service disabled'
+                        : 'Requires Admin approval';
+                return (
+                  <div
+                    key={req.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid rgba(245, 158, 11, 0.3)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 220, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 13.5 }}>{req.serverName}</strong>
+                        <span className="badge">{req.gameName}</span>
+                        {modpackVal && (
+                          <span style={{ fontSize: 12, color: '#a5b4fc' }}>Modpack: {modpackVal}</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        Requested by <strong>{req.requestedBy}</strong> ·{' '}
+                        {new Date(req.createdAt).toLocaleString()} · {reasonLabel}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={resolvingReqId !== null}
+                        onClick={() => void handleApproveRequest(req)}
+                      >
+                        <Check size={13} /> {busy ? 'Working...' : 'Approve & Create'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        disabled={resolvingReqId !== null}
+                        onClick={() => void handleDenyRequest(req)}
+                      >
+                        <X size={13} /> Deny
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {resolvedRequests.length > 0 && (
+            <details style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              <summary style={{ cursor: 'pointer', color: 'var(--text-muted)' }}>
+                Recent resolved requests ({resolvedRequests.length})
+              </summary>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                {resolvedRequests.slice(0, 10).map((req) => (
+                  <div
+                    key={req.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: 12,
+                    }}
+                  >
+                    <div>
+                      <strong>{req.serverName}</strong> ({req.gameName}) — requested by {req.requestedBy}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span
+                        className={`badge ${req.status === 'approved' ? 'badge-running' : 'badge-stopped'}`}
+                      >
+                        {req.status.toUpperCase()}
+                      </span>
+                      {req.resolvedBy && (
+                        <span style={{ color: 'var(--text-muted)' }}>by {req.resolvedBy}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+      </section>
+
+      {/* Panel 5: Expanded Slash Commands Reference */}
       <section className="panel">
         <div className="panel-header">
           <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Sparkles size={16} /> Available Slash Commands
           </h2>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{SLASH_COMMANDS.length} commands</span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            {SLASH_COMMANDS.length} commands · all replies are private (ephemeral)
+          </span>
         </div>
         <div className="panel-body">
           <div

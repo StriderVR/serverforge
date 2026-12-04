@@ -60,6 +60,10 @@ query:
   passwordField: RCON_PASSWORD
   listPlayersCommand: "/players online"
   listPlayersCountRegex: "Online players \\((\\d+)\\)"
+  listPlayersNameRegex: "^\\s+(.+?)(?:\\s+\\(online\\))?\\s*$"
+playerEvents:
+  joinRegex: "\\[JOIN\\]\\s+(.+?)\\s+joined the game\\s*$"
+  leaveRegex: "\\[LEAVE\\]\\s+(.+?)\\s+left the game\\s*$"
 lifecycle:
   bootGraceSeconds: 90
   gracefulStopTimeoutSeconds: 45

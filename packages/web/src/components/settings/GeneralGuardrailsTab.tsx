@@ -101,42 +101,18 @@ export function GeneralGuardrailsTab({ settings, onChange, onToast }: GeneralGua
         <section className="panel">
           <div className="panel-header">
             <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Clock size={16} /> Temporary Leases &amp; Idle Shutdown
+              <Clock size={16} /> Temp Boot &amp; Idle Auto-Shutdown
             </h2>
           </div>
           <div className="panel-body">
             <p className="settings-card-desc">
-              Control how long temporary Discord or web-booted sessions run and when empty servers save and shut down.
+              Temp-booted servers stay online indefinitely while players are connected (never hard-kicked) and save &amp;
+              shut down automatically after remaining empty for the grace window below. Games without live player counts
+              clean up at the scheduled nightly reboot.
             </p>
             <div className="form-grid">
               <div className="field">
-                <label htmlFor="set-default-lease">Default Temporary Lease (minutes)</label>
-                <input
-                  id="set-default-lease"
-                  type="number"
-                  min={15}
-                  max={1440}
-                  className="input tabular"
-                  value={settings.defaultLeaseMinutes}
-                  onChange={(e) => onChange({ defaultLeaseMinutes: Number(e.target.value) })}
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="set-max-lease">Max Temporary Lease Cap (minutes)</label>
-                <input
-                  id="set-max-lease"
-                  type="number"
-                  min={30}
-                  max={2880}
-                  className="input tabular"
-                  value={settings.maxLeaseMinutes}
-                  onChange={(e) => onChange({ maxLeaseMinutes: Number(e.target.value) })}
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="set-idle">Idle Auto-Shutdown (minutes at 0 players)</label>
+                <label htmlFor="set-idle">Empty-Server Auto-Shutdown (minutes at 0 players)</label>
                 <input
                   id="set-idle"
                   type="number"
@@ -146,11 +122,14 @@ export function GeneralGuardrailsTab({ settings, onChange, onToast }: GeneralGua
                   value={settings.defaultIdleTimeoutMinutes}
                   onChange={(e) => onChange({ defaultIdleTimeoutMinutes: Number(e.target.value) })}
                 />
-                <span className="field-hint">Set to 0 to disable idle shutdown.</span>
+                <span className="field-hint">
+                  After boot grace, temp-booted servers save &amp; stop once empty this long. Set to 0 to keep up until
+                  nightly reboot.
+                </span>
               </div>
 
               <div className="field">
-                <label htmlFor="set-warn">Shutdown Warning Lead Time (minutes)</label>
+                <label htmlFor="set-warn">Countdown Warning Lead Time (minutes)</label>
                 <input
                   id="set-warn"
                   type="number"
@@ -160,7 +139,9 @@ export function GeneralGuardrailsTab({ settings, onChange, onToast }: GeneralGua
                   value={settings.warningBeforeStopMinutes}
                   onChange={(e) => onChange({ warningBeforeStopMinutes: Number(e.target.value) })}
                 />
-                <span className="field-hint">Posted to Discord before auto-stopping a server.</span>
+                <span className="field-hint">
+                  Surfaced live inside the Discord App Splash Screen when a server approaches idle auto-shutdown.
+                </span>
               </div>
             </div>
           </div>

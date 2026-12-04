@@ -224,6 +224,11 @@ export class UpdaterService {
       const nowMs = Date.now();
       for (const inst of this.orchestrator.listRunningInstances()) {
         const lease = inst.activeLease;
+        // Nightly/daily host reboots clean up all temp-booted servers (even when resume_running is enabled),
+        // while ServerForge self-updates still preserve & resume active temp-booted sessions (#184).
+        if (reason === 'reboot' && lease) {
+          continue;
+        }
         const remainingMinutes = lease
           ? Math.max(15, Math.ceil((new Date(lease.expiresAt).getTime() - nowMs) / 60_000))
           : undefined;

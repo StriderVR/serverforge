@@ -173,7 +173,7 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
     expect(wlList.ok).toBe(true);
   });
 
-  it('builds persistent Live Status Panel payload with interactive rows capped at Discord 5-row limit (Issue #16)', async () => {
+  it('builds persistent App Splash Screen payload with select dropdown and compact utility row (Issues #16, #191)', async () => {
     const sf = await makeApp();
     sf.db.saveSettings({ publicHost: 'play.example.com', maxConcurrentServers: 4 });
 
@@ -195,17 +195,14 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
     expect(payload.fields).toHaveLength(7);
     expect(payload.fields[0].value).toContain('ONLINE');
     expect(payload.fields[0].value).toContain('play.example.com');
+    expect(payload.selectMenu?.customId).toBe('sf:select_server');
+    expect(payload.selectMenu?.options).toHaveLength(7);
+    expect(payload.selectMenu?.options[0].value).toBe(instances[0].id);
     expect(payload.buttonRows.length).toBeLessThanOrEqual(5);
-
-    // Running server has Extend, Stop & Guide buttons; stopped servers have Start & Guide buttons; last row has Refresh Now
-    const allButtons = payload.buttonRows.flat();
-    expect(allButtons.some((b) => b.customId === `sf:extend:${instances[0].id}`)).toBe(true);
-    expect(allButtons.some((b) => b.customId === `sf:stop:${instances[0].id}`)).toBe(true);
-    const runningGuideBtn = allButtons.find((b) => b.customId === `sf:guide:${instances[0].id}`);
-    expect(runningGuideBtn).toBeDefined();
-    expect(runningGuideBtn?.style).toBe('secondary');
-    expect(allButtons.some((b) => b.customId.startsWith('sf:panel_start:'))).toBe(true);
-    expect(payload.buttonRows[payload.buttonRows.length - 1][0].customId).toBe('sf:panel_refresh');
+    expect(payload.buttonRows[payload.buttonRows.length - 1].map((b) => b.customId)).toEqual([
+      'sf:create_open',
+      'sf:panel_refresh',
+    ]);
 
     // Player activity formatter
     expect(formatPlayerActivityMessage('ATM11', [], [], 0, 8)).toBeNull();
@@ -711,7 +708,7 @@ maintenance:
       expect(hasConfiguredPublicHost('', 'duckdns')).toBe(false);
     });
 
-    it('packs Live Status Panel Guide buttons within Discord 5-row / 5-button limits and hides discordEnabled: false servers', async () => {
+    it('packs App Splash Screen select options within Discord limits, sorts running first, and hides discordEnabled: false servers (#109, #191)', async () => {
       const sf = await makeApp(undefined, {
         publicHost: 'play.example.com',
         detectDuckDnsDomainsImpl: async () => [],
@@ -737,49 +734,30 @@ maintenance:
         );
       }
 
-      // Case 1: 0 running + 10 stopped -> 4 compact rows (2 servers * 2 buttons = 4 buttons/row) + Refresh row = 5 rows
+      // Case 1: 0 running + 10 stopped -> 1 select menu (10 options, hiding discordEnabled: false) + 1 utility row
       const allStopped = sf.discord.handler.buildStatusPanelPayload();
-      expect(allStopped.buttonRows).toHaveLength(5);
+      expect(allStopped.buttonRows).toHaveLength(1);
       expect(allStopped.fields.some((f) => f.name.includes(hidden.name))).toBe(false);
-      for (const row of allStopped.buttonRows) {
-        expect(row.length).toBeLessThanOrEqual(5);
-        for (const btn of row) {
-          expect(btn.label.length).toBeLessThanOrEqual(80);
-          expect(btn.customId.length).toBeLessThanOrEqual(100);
-        }
+      expect(allStopped.selectMenu?.customId).toBe('sf:select_server');
+      expect(allStopped.selectMenu?.options).toHaveLength(10);
+      expect(allStopped.selectMenu?.options.some((o) => o.value === hidden.id)).toBe(false);
+      for (const opt of allStopped.selectMenu?.options ?? []) {
+        expect(opt.label.length).toBeLessThanOrEqual(100);
+        expect((opt.description ?? '').length).toBeLessThanOrEqual(100);
       }
-      const orderedStopped = sf.orchestrator.listInstances().filter((i) => i.discordEnabled);
-      expect(allStopped.buttonRows[0]).toHaveLength(4);
-      expect(allStopped.buttonRows[0].map((b) => b.customId)).toEqual([
-        `sf:panel_start:${orderedStopped[0].id}`,
-        `sf:guide:${orderedStopped[0].id}`,
-        `sf:panel_start:${orderedStopped[1].id}`,
-        `sf:guide:${orderedStopped[1].id}`,
-      ]);
-      expect(allStopped.buttonRows[4][0].customId).toBe('sf:panel_refresh');
+      expect(allStopped.buttonRows[0].map((b) => b.customId)).toEqual(['sf:create_open', 'sf:panel_refresh']);
 
-      // Case 2: 4 running + 6 stopped -> 4 running rows ([+1h, Stop, Guide]) + Refresh row = 5 rows
+      // Case 2: 4 running + 6 stopped -> running servers appear first in both fields & select dropdown
       const runningIds = new Set<string>();
       for (let i = 0; i < 4; i++) {
         await sf.orchestrator.startInstance(created[i].id);
         runningIds.add(created[i].id);
       }
       const fourRunning = sf.discord.handler.buildStatusPanelPayload();
-      expect(fourRunning.buttonRows).toHaveLength(5);
-      const seenRunningIds = new Set<string>();
-      for (let i = 0; i < 4; i++) {
-        expect(fourRunning.buttonRows[i]).toHaveLength(3);
-        const id = fourRunning.buttonRows[i][0].customId.replace('sf:extend:', '');
-        expect(runningIds.has(id)).toBe(true);
-        seenRunningIds.add(id);
-        expect(fourRunning.buttonRows[i].map((b) => b.customId)).toEqual([
-          `sf:extend:${id}`,
-          `sf:stop:${id}`,
-          `sf:guide:${id}`,
-        ]);
-      }
-      expect(seenRunningIds.size).toBe(4);
-      expect(fourRunning.buttonRows[4][0].customId).toBe('sf:panel_refresh');
+      expect(fourRunning.selectMenu?.options).toHaveLength(10);
+      const topFourIds = new Set(fourRunning.selectMenu?.options.slice(0, 4).map((o) => o.value));
+      expect(topFourIds).toEqual(runningIds);
+      expect(fourRunning.buttonRows[0].map((b) => b.customId)).toEqual(['sf:create_open', 'sf:panel_refresh']);
     });
 
     it('registers /server guide slash command with autocomplete, builds How to Connect rows, and handles ephemeral sf:guide button clicks', async () => {

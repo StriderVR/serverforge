@@ -100,3 +100,15 @@ Automated unit, integration, and SEA bundle tests verify parsing, API contracts,
 ### F. Windows 11 `ServerForge.exe` Live Upgrade (`v1.4.7` → `v1.5.0`)
 - [ ] **In-App Self-Update:** On your Windows 11 PC running `v1.4.7`, open **Settings → Updates & Maintenance**, verify `v1.5.0` appears only after `ServerForge.exe` is attached to the GitHub Release, click **Update**, and confirm running servers gracefully save & stop, `ServerForge.exe` swaps cleanly, servers auto-resume, and the **"What's New in v1.5.0"** modal appears once.
 
+---
+
+## 6. `v1.9.0` Manual Verification Checklist — Discord App Experience & Admin Channel
+
+- [ ] **Zero-Clutter Player App Splash Screen (#191):** Set a Player App Channel (optionally deny `Send Messages` for `@everyone`), click **Post Splash Screen**, select a server from `Select a server...`, click **Start Server**, **How to Connect** → **← Back to Server**, **+30m Idle Grace**, and **Save & Stop**.
+  - *Expected:* Zero public channel replies are posted; the Splash Screen edits itself in-place with live status/players; your private ephemeral Server Card transitions `Starting...` → `ONLINE` in-place.
+- [ ] **Optional Admin Channel & Categorized Feeds (#192, #193):** Configure a private Admin Channel, click **Send Test Notice**, toggle individual feed categories, join/leave a live Minecraft/Factorio/Palworld/ARK/Satisfactory server, and verify clean player join/leave notices and Start/Stop audit posts land exclusively in the Admin Channel (and never leak to the Player App Channel when unset).
+- [ ] **Role-Aware In-Card Admin Controls (#192):** Open a Server Card as an Admin vs a standard Allowed Role.
+  - *Expected:* Admin sees the extra Admin row (**Backup Now**, **Broadcast** modal, **Whitelist** modal on Minecraft, **Make Permanent** on temp-booted servers); non-admin never sees those buttons.
+- [ ] **Self-Service First-of-Type Creation, Approval Queue & Smart Modpacks (#46, #87, #89):** Click **+ New Server** as an Allowed Role for a game with 0 instances (instant deploy), then request a 2nd instance of the same game (routes to Approval Queue with synced **Approve & Create** / **Deny** card in Admin Channel & Settings → Discord Bot), and test `/server create` with CurseForge shorthand (`ATM10`, `BMC4`) and a typo (`prominance`) to verify the ephemeral **Pick Exact Modpack** dropdown.
+
+

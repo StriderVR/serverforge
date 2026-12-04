@@ -21,8 +21,20 @@ describe('Protocol Parsers & RCON Framing', () => {
     expect(packets[1]).toEqual({ id: 11, type: RCON_TYPE_EXEC, body: 'ListPlayers' });
   });
 
-  it('parses player counts for Ark ASA, Factorio, and Minecraft RCON responses', () => {
+  it('parses player counts and clean usernames for Ark ASA, Factorio, and Minecraft RCON responses (#193)', () => {
     const asaOutput = '0. Alex, 00024a8bc1234\n1. Jordan, 00024a8bc9999\n';
+    // With listPlayersNameRegex (as configured in ark-survival-ascended.yaml), strips index and EOS ID
+    expect(
+      parseRconPlayerCount(asaOutput, {
+        listPlayersPattern: '^\\d+\\.\\s+([^,]+),',
+        listPlayersNameRegex: '^\\d+\\.\\s+([^,]+),',
+      })
+    ).toEqual({
+      count: 2,
+      players: ['Alex', 'Jordan'],
+    });
+
+    // Without capture group, falls back to raw matched lines
     expect(
       parseRconPlayerCount(asaOutput, { listPlayersPattern: '^\\d+\\.\\s+.+,' })
     ).toEqual({
@@ -31,20 +43,42 @@ describe('Protocol Parsers & RCON Framing', () => {
     });
 
     expect(
-      parseRconPlayerCount('No Players Connected', { listPlayersPattern: '^\\d+\\.\\s+.+,' })
+      parseRconPlayerCount('No Players Connected', {
+        listPlayersPattern: '^\\d+\\.\\s+([^,]+),',
+        listPlayersNameRegex: '^\\d+\\.\\s+([^,]+),',
+      })
     ).toEqual({ count: 0, players: [] });
 
+    // Factorio /players online response (with optional "(online)" suffix)
     expect(
-      parseRconPlayerCount('Online players (3):\n  Engineer1\n  Engineer2\n  Engineer3', {
-        listPlayersCountRegex: 'Online players \\((\\d+)\\)',
-      })
-    ).toEqual({ count: 3, players: [] });
+      parseRconPlayerCount(
+        'Online players (3):\n  Engineer1 (online)\n  Engineer2 (online)\n  Engineer3',
+        {
+          listPlayersCountRegex: 'Online players \\((\\d+)\\)',
+          listPlayersNameRegex: '^\\s+(.+?)(?:\\s+\\(online\\))?$',
+        }
+      )
+    ).toEqual({ count: 3, players: ['Engineer1', 'Engineer2', 'Engineer3'] });
 
     expect(
-      parseRconPlayerCount('There are 4 of a max of 20 players online: a, b, c, d', {
+      parseRconPlayerCount('Online players (0):\n', {
+        listPlayersCountRegex: 'Online players \\((\\d+)\\)',
+        listPlayersNameRegex: '^\\s+(.+?)(?:\\s+\\(online\\))?$',
+      })
+    ).toEqual({ count: 0, players: [] });
+
+    // Minecraft RCON `list` command comma-separated fallback extraction
+    expect(
+      parseRconPlayerCount('There are 4 of a max of 20 players online: Alex, Jordan, Sam, Riley', {
         listPlayersCountRegex: 'There are (\\d+) of a max',
       })
-    ).toEqual({ count: 4, players: [] });
+    ).toEqual({ count: 4, players: ['Alex', 'Jordan', 'Sam', 'Riley'] });
+
+    expect(
+      parseRconPlayerCount('There are 0 of a max of 20 players online:', {
+        listPlayersCountRegex: 'There are (\\d+) of a max',
+      })
+    ).toEqual({ count: 0, players: [] });
   });
 
   it('encodes and decodes Minecraft VarInts accurately', () => {

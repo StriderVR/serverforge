@@ -5,6 +5,9 @@ import type {
   BackupPolicy,
   BackupRecord,
   CrashSummary,
+  DiscordCreateRequest,
+  DiscordCreateRequestReason,
+  DiscordCreateRequestStatus,
   InstanceStatus,
   RuntimeKind,
   ServerInstance,
@@ -218,6 +221,30 @@ export class AppDatabase {
       );
 
       CREATE INDEX IF NOT EXISTS idx_upnp_mappings_inst ON upnp_mappings(instance_id);
+
+      CREATE TABLE IF NOT EXISTS discord_create_requests (
+        id TEXT PRIMARY KEY,
+        requested_by TEXT NOT NULL,
+        requested_by_id TEXT NOT NULL,
+        game_id TEXT NOT NULL,
+        game_name TEXT NOT NULL,
+        server_name TEXT NOT NULL,
+        config_json TEXT NOT NULL DEFAULT '{}',
+        memory_limit_mb INTEGER,
+        reason TEXT NOT NULL DEFAULT 'duplicate_game',
+        status TEXT NOT NULL DEFAULT 'pending',
+        discord_channel_id TEXT,
+        discord_message_id TEXT,
+        resolved_by TEXT,
+        resolved_at TEXT,
+        created_instance_id TEXT,
+        denial_reason TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_discord_req_status ON discord_create_requests(status, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_discord_req_user ON discord_create_requests(requested_by_id, status);
     `);
 
     // Safe additive column migrations for existing SQLite databases
@@ -452,7 +479,24 @@ export class AppDatabase {
       const decryptedObj = this.secretVault
         ? this.secretVault.decryptSettingsObject(rawObj).decrypted
         : rawObj;
-      const parsed = SystemSettingsSchema.parse(decryptedObj);
+      // Seamless migration from legacy Discord notification fields (#192)
+      const migratedObj: Record<string, unknown> = { ...decryptedObj };
+      if (migratedObj.discordAdminChannelId === undefined && typeof migratedObj.discordNotifyChannelId === 'string') {
+        migratedObj.discordAdminChannelId = migratedObj.discordNotifyChannelId;
+      }
+      if (
+        migratedObj.discordAdminFeedPlayerActivity === undefined &&
+        typeof migratedObj.discordPlayerActivityEnabled === 'boolean'
+      ) {
+        migratedObj.discordAdminFeedPlayerActivity = migratedObj.discordPlayerActivityEnabled;
+      }
+      if (
+        migratedObj.discordAdminFeedSecurityMaintenance === undefined &&
+        typeof migratedObj.discordSecurityAlertsEnabled === 'boolean'
+      ) {
+        migratedObj.discordAdminFeedSecurityMaintenance = migratedObj.discordSecurityAlertsEnabled;
+      }
+      const parsed = SystemSettingsSchema.parse(migratedObj);
       const trimmedDefault = defaultPublicHost.trim();
       if (
         (!parsed.publicHost.trim() || parsed.publicHost.trim().toLowerCase() === 'localhost') &&
@@ -469,7 +513,28 @@ export class AppDatabase {
 
   saveSettings(patch: Partial<SystemSettings>, defaultPublicHost = 'localhost'): SystemSettings {
     const current = this.getSettings(defaultPublicHost);
-    const merged = SystemSettingsSchema.parse({ ...current, ...patch });
+    const normalizedPatch: Partial<SystemSettings> = { ...patch };
+
+    // Keep legacy Discord notification aliases synchronized with new Admin Channel & category toggles
+    if (patch.discordAdminChannelId !== undefined) {
+      normalizedPatch.discordNotifyChannelId = patch.discordAdminChannelId;
+    } else if (patch.discordNotifyChannelId !== undefined) {
+      normalizedPatch.discordAdminChannelId = patch.discordNotifyChannelId;
+    }
+
+    if (patch.discordAdminFeedPlayerActivity !== undefined) {
+      normalizedPatch.discordPlayerActivityEnabled = patch.discordAdminFeedPlayerActivity;
+    } else if (patch.discordPlayerActivityEnabled !== undefined) {
+      normalizedPatch.discordAdminFeedPlayerActivity = patch.discordPlayerActivityEnabled;
+    }
+
+    if (patch.discordAdminFeedSecurityMaintenance !== undefined) {
+      normalizedPatch.discordSecurityAlertsEnabled = patch.discordAdminFeedSecurityMaintenance;
+    } else if (patch.discordSecurityAlertsEnabled !== undefined) {
+      normalizedPatch.discordAdminFeedSecurityMaintenance = patch.discordSecurityAlertsEnabled;
+    }
+
+    const merged = SystemSettingsSchema.parse({ ...current, ...normalizedPatch });
     if (merged.dailyRebootMaxGraceMinutes === 0) {
       merged.dailyRebootDelayIfPlayersOnline = false;
     }
@@ -755,6 +820,7 @@ export class AppDatabase {
     id: string,
     patch: Partial<{
       expiresAt: string;
+      idleTimeoutMinutes: number;
       emptySince: string | null;
       warningSentAt: string | null;
       active: boolean;
@@ -765,10 +831,11 @@ export class AppDatabase {
     const updated: ServerLease = { ...existing, ...patch };
     this.db
       .prepare(
-        'UPDATE leases SET expires_at = ?, empty_since = ?, warning_sent_at = ?, active = ? WHERE id = ?'
+        'UPDATE leases SET expires_at = ?, idle_timeout_minutes = ?, empty_since = ?, warning_sent_at = ?, active = ? WHERE id = ?'
       )
       .run(
         updated.expiresAt,
+        updated.idleTimeoutMinutes,
         updated.emptySince,
         updated.warningSentAt,
         updated.active ? 1 : 0,
@@ -1010,5 +1077,149 @@ export class AppDatabase {
   deleteUpnpMappingsForInstance(instanceId: string): number {
     const res = this.db.prepare('DELETE FROM upnp_mappings WHERE instance_id = ?').run(instanceId);
     return Number(res.changes);
+  }
+
+  // --- Discord Server Creation Approval Requests (#87) ---
+
+  private mapDiscordCreateRequestRow(row: Record<string, unknown>): DiscordCreateRequest {
+    let rawConfig: Record<string, string | number | boolean> = {};
+    try {
+      rawConfig = JSON.parse(String(row.config_json ?? '{}')) as Record<string, string | number | boolean>;
+    } catch {
+      rawConfig = {};
+    }
+    const config = this.secretVault
+      ? this.secretVault.decryptInstanceConfig(rawConfig, `req-${String(row.id)}`).decrypted
+      : rawConfig;
+    return {
+      id: String(row.id),
+      requestedBy: String(row.requested_by),
+      requestedById: String(row.requested_by_id),
+      gameId: String(row.game_id),
+      gameName: String(row.game_name),
+      serverName: String(row.server_name),
+      config,
+      memoryLimitMb: row.memory_limit_mb != null ? Number(row.memory_limit_mb) : null,
+      reason: String(row.reason || 'duplicate_game') as DiscordCreateRequestReason,
+      status: String(row.status || 'pending') as DiscordCreateRequestStatus,
+      discordChannelId: row.discord_channel_id ? String(row.discord_channel_id) : null,
+      discordMessageId: row.discord_message_id ? String(row.discord_message_id) : null,
+      resolvedBy: row.resolved_by ? String(row.resolved_by) : null,
+      resolvedAt: row.resolved_at ? String(row.resolved_at) : null,
+      createdInstanceId: row.created_instance_id ? String(row.created_instance_id) : null,
+      denialReason: row.denial_reason ? String(row.denial_reason) : null,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  createDiscordCreateRequest(
+    input: Omit<
+      DiscordCreateRequest,
+      'id' | 'status' | 'resolvedBy' | 'resolvedAt' | 'createdInstanceId' | 'denialReason' | 'createdAt' | 'updatedAt'
+    > & { id?: string }
+  ): DiscordCreateRequest {
+    const id = input.id || crypto.randomUUID();
+    const now = new Date().toISOString();
+    const storedConfig = this.secretVault
+      ? this.secretVault.encryptInstanceConfig(input.config ?? {}, `req-${id}`)
+      : (input.config ?? {});
+    this.db
+      .prepare(
+        `INSERT INTO discord_create_requests (
+          id, requested_by, requested_by_id, game_id, game_name, server_name, config_json,
+          memory_limit_mb, reason, status, discord_channel_id, discord_message_id,
+          resolved_by, resolved_at, created_instance_id, denial_reason, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL, NULL, NULL, NULL, ?, ?)`
+      )
+      .run(
+        id,
+        input.requestedBy,
+        input.requestedById,
+        input.gameId,
+        input.gameName,
+        input.serverName,
+        JSON.stringify(storedConfig),
+        input.memoryLimitMb ?? null,
+        input.reason,
+        input.discordChannelId ?? null,
+        input.discordMessageId ?? null,
+        now,
+        now
+      );
+    return this.getDiscordCreateRequestById(id)!;
+  }
+
+  getDiscordCreateRequestById(id: string): DiscordCreateRequest | null {
+    const row = this.db.prepare('SELECT * FROM discord_create_requests WHERE id = ?').get(id) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? this.mapDiscordCreateRequestRow(row) : null;
+  }
+
+  listDiscordCreateRequests(status?: DiscordCreateRequestStatus, limit = 50): DiscordCreateRequest[] {
+    const rows = status
+      ? (this.db
+          .prepare('SELECT * FROM discord_create_requests WHERE status = ? ORDER BY created_at DESC LIMIT ?')
+          .all(status, limit) as Record<string, unknown>[])
+      : (this.db
+          .prepare('SELECT * FROM discord_create_requests ORDER BY created_at DESC LIMIT ?')
+          .all(limit) as Record<string, unknown>[]);
+    return rows.map((r) => this.mapDiscordCreateRequestRow(r));
+  }
+
+  countPendingDiscordCreateRequestsByUser(userId: string): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) as cnt FROM discord_create_requests WHERE requested_by_id = ? AND status = 'pending'")
+      .get(userId) as { cnt?: number } | undefined;
+    return Number(row?.cnt ?? 0);
+  }
+
+  updateDiscordCreateRequestMessage(id: string, channelId: string, messageId: string): DiscordCreateRequest | null {
+    const now = new Date().toISOString();
+    this.db
+      .prepare('UPDATE discord_create_requests SET discord_channel_id = ?, discord_message_id = ?, updated_at = ? WHERE id = ?')
+      .run(channelId, messageId, now, id);
+    return this.getDiscordCreateRequestById(id);
+  }
+
+  /**
+   * Atomically transitions a pending request to approved or denied.
+   * Returns null if the request was already resolved (prevents duplicate-deploy double-click races).
+   */
+  resolveDiscordCreateRequest(
+    id: string,
+    status: 'approved' | 'denied',
+    resolvedBy: string,
+    options: { createdInstanceId?: string | null; denialReason?: string | null } = {}
+  ): DiscordCreateRequest | null {
+    const now = new Date().toISOString();
+    const res = this.db
+      .prepare(
+        `UPDATE discord_create_requests
+         SET status = ?, resolved_by = ?, resolved_at = ?, created_instance_id = ?, denial_reason = ?, updated_at = ?
+         WHERE id = ? AND status = 'pending'`
+      )
+      .run(
+        status,
+        resolvedBy,
+        now,
+        options.createdInstanceId ?? null,
+        options.denialReason ?? null,
+        now,
+        id
+      );
+    if (Number(res.changes) === 0) {
+      return null;
+    }
+    return this.getDiscordCreateRequestById(id);
+  }
+
+  setDiscordCreateRequestInstanceId(id: string, createdInstanceId: string): DiscordCreateRequest | null {
+    const now = new Date().toISOString();
+    this.db
+      .prepare('UPDATE discord_create_requests SET created_instance_id = ?, updated_at = ? WHERE id = ?')
+      .run(createdInstanceId, now, id);
+    return this.getDiscordCreateRequestById(id);
   }
 }

@@ -16,7 +16,7 @@ import {
   Timer,
 } from 'lucide-react';
 import type { GameTemplate, HostMetrics } from '@serverforge/shared';
-import { api, formatHostSourceLabel, formatRemaining, type InstanceWithJoin } from '../api';
+import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { PushToastFn } from './ToastStack';
 
@@ -307,7 +307,7 @@ export function OverviewPage({
                     {inst.activeLease && (
                       <span className="badge badge-lease tabular" title={`Booted by ${inst.activeLease.requestedBy}`}>
                         <Clock size={11} />
-                        {formatRemaining(inst.activeLease.expiresAt)} left
+                        {formatIdleLeaseBadge(inst, tpl)}
                       </span>
                     )}
                   </div>
@@ -420,13 +420,13 @@ export function OverviewPage({
                       <button
                         className="btn btn-sm"
                         disabled={isBusy}
-                        title="Start with automatic idle & TTL shutdown"
+                        title="Stays online while players are connected; saves & stops automatically once empty"
                         onClick={() =>
-                          runAction(inst.id, () => api.startInstance(inst.id, { temporary: true, durationMinutes: 180 }))
+                          runAction(inst.id, () => api.startInstance(inst.id, { temporary: true }))
                         }
                       >
                         <Timer size={13} />
-                        Temp Boot (3h)
+                        Temp Boot
                       </button>
                     </>
                   ) : (

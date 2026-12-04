@@ -73,6 +73,10 @@ query:
   passwordField: RCON_PASSWORD
   listPlayersCommand: "ListPlayers"
   listPlayersPattern: "^\\d+\\.\\s+.+,"
+  listPlayersNameRegex: "^\\d+\\.\\s+(.+?),\\s*"
+playerEvents:
+  joinRegex: "(.+?)\\s+joined this ARK!\\s*$"
+  leaveRegex: "(.+?)\\s+left this ARK!\\s*$"
 lifecycle:
   bootGraceSeconds: 360
   gracefulStopTimeoutSeconds: 90

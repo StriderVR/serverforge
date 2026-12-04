@@ -352,4 +352,57 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
     expect(await sf.maintenance.runTick(new Date(2026, 10, 26, 6, 0, 5))).toBe('rebooted');
     expect(rebootReasons).toHaveLength(1);
   });
+
+  it('skips temp-booted servers during nightly reboot resume while preserving them across self-updates (#184)', async () => {
+    const rebootReasons: string[] = [];
+    const sf = await makeApp((r) => rebootReasons.push(r));
+
+    sf.db.saveSettings({
+      dailyRebootEnabled: true,
+      dailyRebootTime: '06:00',
+      dailyRebootResumePolicy: 'resume_running',
+    });
+
+    const permanentMc = sf.orchestrator.createInstance({
+      name: 'Permanent SMP',
+      gameId: 'minecraft',
+      config: {},
+      autoStart: false,
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    const tempPal = sf.orchestrator.createInstance({
+      name: 'Temp Palworld',
+      gameId: 'palworld',
+      config: {},
+      autoStart: false,
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    // Boot one permanent server and one temporary Discord server
+    await sf.orchestrator.startInstance(permanentMc.id);
+    await sf.orchestrator.startInstance(tempPal.id, {
+      temporary: true,
+      idleTimeoutMinutes: 45,
+      requestedBy: 'Alex',
+      source: 'discord',
+    });
+
+    // 1. Self-update ('update') preserves BOTH permanent and temp-booted servers
+    const updateState = sf.updater.saveResumeState('update', { includeRunning: true });
+    expect(updateState.servers.map((s) => s.instanceId).sort()).toEqual([permanentMc.id, tempPal.id].sort());
+
+    // 2. Nightly reboot ('reboot') skips temp-booted servers even under resume_running!
+    expect(await sf.maintenance.runTick(new Date(2026, 10, 26, 6, 0, 5))).toBe('rebooted');
+    expect(rebootReasons).toHaveLength(1);
+    expect(sf.orchestrator.getInstance(permanentMc.id)?.status).toBe('stopped');
+    expect(sf.orchestrator.getInstance(tempPal.id)?.status).toBe('stopped');
+
+    const resumed = await sf.updater.resumeServersOnStartup();
+    expect(resumed.postRebootNotify).toBe(true);
+    expect(resumed.resumedIds).toEqual([permanentMc.id]);
+    expect(sf.orchestrator.getInstance(permanentMc.id)?.status).toBe('running');
+    expect(sf.orchestrator.getInstance(tempPal.id)?.status).toBe('stopped');
+  });
 });

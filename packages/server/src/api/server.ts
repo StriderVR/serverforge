@@ -329,7 +329,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   diagnostics.attachConnectivity(connectivity);
   const backupScheduler = new BackupSchedulerService(db, orchestrator);
   const leaseReaper = new LeaseReaper(config, db, catalog, orchestrator);
-  const discord = new DiscordBotService(config, db, catalog, orchestrator, fetchImpl);
+  const discord = new DiscordBotService(config, db, catalog, orchestrator, fetchImpl, curseforge);
   const smartImport = new SmartImportService();
   const sleepGuard = new SleepGuardService({
     platform: platformOverride,
@@ -537,8 +537,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
 
   const sendSecurityDiscordAlert = (title: string, description: string, color = 0xf59e0b) => {
     const settings = db.getSettings(config.publicHost);
-    if (!settings.discordSecurityAlertsEnabled) return;
-    void discord.sendChannelNotice(title, description, color).catch(() => {});
+    if (!settings.discordSecurityAlertsEnabled && !settings.discordAdminFeedSecurityMaintenance) return;
+    void discord.sendAdminNotice('security_maintenance', { title, description, color }).catch(() => {});
   };
 
   app.post('/api/auth/setup', async (req, reply) => {
@@ -1060,14 +1060,75 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
         source: 'web',
         action: 'discord.panel',
         instanceId: null,
-        details: `${res.updatedExisting ? 'Refreshed' : 'Posted'} live Discord status panel in channel ${res.channelId}`,
+        details: `${res.updatedExisting ? 'Refreshed' : 'Posted'} live Discord App Splash Screen in channel ${res.channelId}`,
       });
       return res;
     } catch (err) {
       return reply.status(400).send({
-        error: err instanceof Error ? err.message : 'Failed to post Discord status panel',
+        error: err instanceof Error ? err.message : 'Failed to post Discord App Splash Screen',
       });
     }
+  });
+
+  // --- Discord Server Creation Approval Queue (#87) ---
+
+  app.get('/api/discord/requests', { preHandler: requireAuth }, async (req) => {
+    const query = req.query as { status?: string } | undefined;
+    const status =
+      query?.status === 'pending' || query?.status === 'approved' || query?.status === 'denied'
+        ? query.status
+        : undefined;
+    return {
+      requests: db.listDiscordCreateRequests(status, 50),
+    };
+  });
+
+  app.post('/api/discord/requests/:id/approve', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const actor = req.authUser?.username || 'admin';
+    const res = discord.handler.approveCreateRequest(id, actor, 'web');
+    if (!res.ok || !res.request) {
+      return reply.status(res.error?.includes('not found') ? 404 : 409).send({
+        error: res.error || 'Could not approve request.',
+      });
+    }
+    await discord.syncApprovalCard(res.request);
+    db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'discord.request_approve',
+      instanceId: res.instance?.id ?? null,
+      details: `Approved Discord creation request for ${res.request.serverName} (${res.request.gameName}) requested by ${res.request.requestedBy}`,
+    });
+    return {
+      ok: true,
+      request: res.request,
+      instance: res.instance ?? null,
+    };
+  });
+
+  app.post('/api/discord/requests/:id/deny', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = req.body as { reason?: string } | undefined;
+    const actor = req.authUser?.username || 'admin';
+    const res = discord.handler.denyCreateRequest(id, actor, body?.reason);
+    if (!res.ok || !res.request) {
+      return reply.status(res.error?.includes('not found') ? 404 : 409).send({
+        error: res.error || 'Could not deny request.',
+      });
+    }
+    await discord.syncApprovalCard(res.request);
+    db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'discord.request_deny',
+      instanceId: null,
+      details: `Denied Discord creation request for ${res.request.serverName} (${res.request.gameName}) requested by ${res.request.requestedBy}${body?.reason ? ` — ${body.reason}` : ''}`,
+    });
+    return {
+      ok: true,
+      request: res.request,
+    };
   });
 
   // --- Network & DuckDNS Public Address Discovery ---
@@ -4094,7 +4155,12 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       const settings = db.getSettings(config.publicHost);
       windowsToast.notify('reboot_warning', titleMap[notice.kind], notice.message, settings);
     }
-    void discord.sendChannelNotice(titleMap[notice.kind], notice.message, colorMap[notice.kind]);
+    discord.setMaintenanceBanner(notice.kind === 'online' ? null : notice.message);
+    void discord.sendAdminNotice('security_maintenance', {
+      title: titleMap[notice.kind],
+      description: notice.message,
+      color: colorMap[notice.kind],
+    });
   });
 
   const metricsTimer = setInterval(async () => {
