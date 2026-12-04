@@ -77,7 +77,7 @@ export const LifecycleSpecSchema = z.object({
   gracefulStopTimeoutSeconds: z.number().int().min(5).max(300).default(60),
   saveCommand: z.string().optional(),
   stopCommand: z.string().optional(),
-  saveMethod: z.enum(['rcon', 'palworld-rest', 'stdin', 'none']).default('none'),
+  saveMethod: z.enum(['rcon', 'palworld-rest', 'satisfactory-api', 'stdin', 'none']).default('none'),
 });
 export type LifecycleSpec = z.infer<typeof LifecycleSpecSchema>;
 

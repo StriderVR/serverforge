@@ -45,7 +45,9 @@ import {
   buildArkAsaNativeLaunchPlan,
   buildPalworldNativeLaunchPlan,
   buildSatisfactoryNativeLaunchPlan,
+  buildSteamCmdAppUpdateArgs,
   ensureSteamCmd,
+  resolveSatisfactoryBranch,
   writePalworldSettingsIni,
 } from './steamcmd-helper.js';
 import {
@@ -709,6 +711,7 @@ export function applySafeModpackUpgrade(
 export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
   public readonly kind = 'native' as const;
   private readonly processes = new Map<string, ManagedProcess>();
+  private readonly dataDir: string;
 
   constructor(
     private readonly toolsDir: string,
@@ -716,8 +719,11 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     private readonly curseforge?: CurseForgeService,
     private readonly getGlobalVars: () => Record<string, string> = () => ({}),
     private readonly fetchImpl: typeof fetch = fetch,
-    private readonly modrinth?: ModrinthService
-  ) {}
+    private readonly modrinth?: ModrinthService,
+    dataDir?: string
+  ) {
+    this.dataDir = dataDir ?? path.dirname(toolsDir);
+  }
 
   async isAvailable(): Promise<boolean> {
     return true;
@@ -734,15 +740,11 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     });
     const resolvedDir = path.resolve(installDir);
     fs.mkdirSync(resolvedDir, { recursive: true });
+    const args = buildSteamCmdAppUpdateArgs(appId, resolvedDir, beta);
+    const effectiveBeta = beta && beta.trim().toLowerCase() !== 'public' ? beta.trim() : undefined;
     onLog(
-      `[SteamCMD] Updating/verifying Steam AppID ${appId}${beta ? ` (branch: ${beta})` : ''} in ${resolvedDir}...`
+      `[SteamCMD] Updating/verifying Steam AppID ${appId}${effectiveBeta ? ` (branch: ${effectiveBeta})` : ' (branch: public)'} in ${resolvedDir}...`
     );
-
-    const args = ['+force_install_dir', resolvedDir, '+login', 'anonymous', '+app_update', String(appId)];
-    if (beta) {
-      args.push('-beta', beta);
-    }
-    args.push('validate', '+quit');
 
     const runOnce = () =>
       new Promise<{ code: number | null; sawSuccess: boolean }>((resolve, reject) => {
@@ -1215,8 +1217,10 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       throw new Error(`Template "${template.name}" does not have a SteamCMD AppID.`);
     }
     const steamBeta =
-      template.id === 'satisfactory' && Boolean(instance.config.EXPERIMENTAL)
-        ? 'experimental'
+      template.id === 'satisfactory'
+        ? resolveSatisfactoryBranch(instance) === 'experimental'
+          ? 'experimental'
+          : undefined
         : template.runtimes.native?.steamBeta;
     await this.ensureSteamCmdInstalled(appId, serverDir, steamBeta, onLog);
   }
@@ -1790,8 +1794,10 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       } else if (nativeSpec.installer === 'steamcmd' && nativeSpec.steamAppId) {
         onStatus?.('installing');
         const steamBeta =
-          template.id === 'satisfactory' && Boolean(instance.config.EXPERIMENTAL)
-            ? 'experimental'
+          template.id === 'satisfactory'
+            ? resolveSatisfactoryBranch(instance) === 'experimental'
+              ? 'experimental'
+              : undefined
             : nativeSpec.steamBeta;
         await this.ensureSteamCmdInstalled(nativeSpec.steamAppId, serverDir, steamBeta, onLog);
 
@@ -1802,7 +1808,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           onLog('[Palworld] Synced PalWorldSettings.ini (Admin Password, RCON & REST API enabled).');
           customLaunch = buildPalworldNativeLaunchPlan(serverDir, instance);
         } else if (template.id === 'ark-survival-ascended') {
-          customLaunch = buildArkAsaNativeLaunchPlan(serverDir, instance);
+          customLaunch = buildArkAsaNativeLaunchPlan(serverDir, instance, { dataDir: this.dataDir });
         }
 
         onStatus?.('starting');
@@ -1999,6 +2005,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       maxPlayers: query.maxPlayers,
       players: query.players,
       uptimeSeconds,
+      ...(query.satisfactory ? { satisfactory: query.satisfactory } : {}),
     };
   }
 

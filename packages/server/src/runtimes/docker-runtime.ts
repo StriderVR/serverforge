@@ -300,6 +300,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         maxPlayers: query.maxPlayers,
         players: query.players,
         uptimeSeconds,
+        ...(query.satisfactory ? { satisfactory: query.satisfactory } : {}),
       };
     } catch {
       return null;

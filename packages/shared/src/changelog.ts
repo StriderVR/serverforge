@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.8.2',
+    title: 'Game Deep Integrations — Satisfactory 1.1+, Palworld & ARK: Survival Ascended',
+    summary:
+      'Brings first-class visual settings, save management, live player/telemetry controls, mod management, and cluster tooling across Satisfactory 1.1+, Palworld, and ARK: Survival Ascended.',
+    added: [
+      'Satisfactory 1.1+ Deep Integration: pure-Node HTTPS Dedicated Server API client with TOFU TLS certificate pinning and SecretVault token encryption, live session/player/tick-rate telemetry, graceful SaveGame + Shutdown, hybrid visual Server Settings & Advanced Game Settings (AGS) editor, .sav Save Manager (upload, download, named save, load/switch with automatic pre-overwrite safety backup), and 1-click Stable vs Experimental Steam branch switcher with mandatory pre-switch backup (#114, #115, #116, #117).',
+      'Palworld Deep Integration: lossless single-line PalWorldSettings.ini visual editor (Rates, World & Survival, Bases & Breeding, Raids/PvP) with Casual/Normal/Hard presets, live loopback REST API controls (player roster with SteamID/PlayerUID/Level/Ping, Kick/Ban, Broadcast, Manual Save, Countdown Shutdown), and a guided Co-Op/Local Save Import helper supporting %LOCALAPPDATA% scanning, manual folder paths, and .zip uploads with automatic DedicatedServerName sync (#118, #119, #120).',
+      'ARK: Survival Ascended Deep Integration: comment- and mod-section-preserving visual GameUserSettings.ini & Game.ini editor with Official 1x / Friend Group 3x / Fast Weekend 5x presets, CurseForge crossplay Mod Manager (gameId=83374 + manual numeric Mod ID fallback, ordered -mods= list & -automanagedmods toggle), and Map Switcher with 1-click local multi-server Cluster Linking (-clusterid & -ClusterDirOverride) (#124, #125, #126).',
+    ],
+  },
+  {
     version: '1.8.0',
     title: 'Windows Native Polish — System Tray, Sleep/Hibernation Guard & Desktop Toast Alerts',
     summary:

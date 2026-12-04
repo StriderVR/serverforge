@@ -1,4 +1,5 @@
-import type { GameTemplate, ServerInstance } from '@serverforge/shared';
+import type { GameTemplate, SatisfactoryTelemetry, ServerInstance } from '@serverforge/shared';
+import { SatisfactoryApiClient } from '../services/satisfactory-api-client.js';
 import { queryMinecraftSlp } from './minecraft-slp.js';
 import { queryPalworldRestPlayers, saveAndShutdownPalworldRest } from './palworld-rest.js';
 import { parseRconPlayerCount, sendSourceRconCommand } from './rcon-client.js';
@@ -8,6 +9,7 @@ export interface PlayerQueryResult {
   playerCount: number | null;
   maxPlayers: number | null;
   players: string[];
+  satisfactory?: SatisfactoryTelemetry | null;
 }
 
 export class QueryService {
@@ -69,6 +71,38 @@ export class QueryService {
       }
 
       if (query.protocol === 'satisfactory-api') {
+        const apiToken = String(instance.config.SATISFACTORY_API_TOKEN ?? '').trim();
+        const certFingerprint = String(instance.config.SATISFACTORY_CERT_FINGERPRINT ?? '').trim() || null;
+        if (apiToken) {
+          try {
+            const client = new SatisfactoryApiClient({
+              host,
+              port,
+              token: apiToken,
+              expectedCertFingerprint: certFingerprint,
+              timeoutMs: 4000,
+            });
+            const { state } = await client.queryServerState();
+            return {
+              playerCount: state.numConnectedPlayers,
+              maxPlayers: state.playerLimit || maxPlayers,
+              players: [],
+              satisfactory: {
+                sessionName: state.activeSessionName || null,
+                tickRate: Number.isFinite(state.averageTickRate)
+                  ? Number(state.averageTickRate.toFixed(1))
+                  : null,
+                gamePhase: state.gamePhase || null,
+                isGamePaused: state.isGamePaused,
+                techTier: state.techTier,
+                totalDurationSeconds: state.totalGameDuration,
+                autoLoadSessionName: state.autoLoadSessionName || null,
+              },
+            };
+          } catch {
+            // Fall back to UDP lightweight query if HTTPS API is temporarily unreachable
+          }
+        }
         await querySatisfactoryLightweight(host, port);
         return { playerCount: null, maxPlayers, players: [] };
       }
@@ -110,6 +144,27 @@ export class QueryService {
           password,
           waittimeSeconds: 3,
         });
+        return true;
+      }
+
+      if (saveMethod === 'satisfactory-api') {
+        const port = template.query.portKey ? instance.ports[template.query.portKey] : instance.ports.game;
+        const apiToken = String(instance.config.SATISFACTORY_API_TOKEN ?? '').trim();
+        const certFingerprint = String(instance.config.SATISFACTORY_CERT_FINGERPRINT ?? '').trim() || null;
+        if (!port || !apiToken) return false;
+        const client = new SatisfactoryApiClient({
+          host: '127.0.0.1',
+          port,
+          token: apiToken,
+          expectedCertFingerprint: certFingerprint,
+          timeoutMs: 10_000,
+        });
+        try {
+          await client.saveGame(`ServerForge_AutoSave_${instance.slug}`);
+        } catch {
+          // Proceed to API Shutdown even if no session is loaded yet
+        }
+        await client.shutdown();
         return true;
       }
 

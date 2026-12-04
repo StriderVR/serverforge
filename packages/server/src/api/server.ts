@@ -6,6 +6,8 @@ import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
+  ArkModsUpdateInputSchema,
+  ArkSettingsUpdateInputSchema,
   BackupPolicySchema,
   CreateInstanceInputSchema,
   FactorioCreateMapInputSchema,
@@ -15,12 +17,26 @@ import {
   FactorioServerSettingsUpdateSchema,
   FirewallApplyInputSchema,
   ImportServerInputSchema,
+  PalworldAnnounceInputSchema,
+  PalworldImportSaveInputSchema,
+  PalworldModeratePlayerInputSchema,
+  PalworldSettingsUpdateInputSchema,
+  PalworldShutdownInputSchema,
+  SatisfactoryBranchSwitchInputSchema,
+  SatisfactoryCreateSaveInputSchema,
+  SatisfactoryLoadSaveInputSchema,
+  SatisfactoryPairInputSchema,
+  SatisfactorySettingsUpdateInputSchema,
   SECRET_MASK_SENTINEL,
   StartInstanceInputSchema,
   SystemSettingsSchema,
   UpdateInstanceConfigInputSchema,
   UpnpModeSchema,
+  type ArkModEntry,
+  type ArkModsResponse,
   type DiagnosticLevel,
+  type PalworldLiveStatusResponse,
+  type SatisfactoryApiStatusResponse,
   type WsServerEvent,
 } from '@serverforge/shared';
 interface WsClient {
@@ -34,6 +50,15 @@ import { loadConfig, type AppConfig } from '../config.js';
 import { AppDatabase } from '../db/database.js';
 import { DiscordBotService } from '../discord/bot.js';
 import { EMBEDDED_WEB_ASSETS } from '../embedded-assets.js';
+import {
+  announcePalworldRest,
+  banPalworldRest,
+  getPalworldRestPlayers,
+  getPalworldServerInfo,
+  kickPalworldRest,
+  savePalworldRest,
+  shutdownPalworldRest,
+} from '../query/palworld-rest.js';
 import { QueryService } from '../query/query-service.js';
 import {
   enableWindowsWslRuntime,
@@ -42,6 +67,11 @@ import {
   type ProbeFactorioReadinessOptions,
 } from '../runtimes/factorio-helper.js';
 import { RuntimeManager } from '../runtimes/runtime-manager.js';
+import { buildArkAsaLaunchArgs, resolveSatisfactoryBranch } from '../runtimes/steamcmd-helper.js';
+import {
+  ArkSettingsService,
+  normalizeArkModIds,
+} from '../services/ark-settings-service.js';
 import { BackupSchedulerService } from '../services/backup-scheduler.js';
 import { ConnectivityService } from '../services/connectivity-service.js';
 import { CurseForgeService, normalizeCurseForgeApiKey } from '../services/curseforge-service.js';
@@ -70,6 +100,14 @@ import {
 import { ModrinthService, resolveWorldDatapacksDir } from '../services/modrinth-service.js';
 import { NetworkAddressService, normalizeDuckDnsDomain } from '../services/network-service.js';
 import { GuardrailError, ServerOrchestrator } from '../services/orchestrator.js';
+import { PalworldSavesService } from '../services/palworld-saves-service.js';
+import { PalworldSettingsService } from '../services/palworld-settings-service.js';
+import {
+  SatisfactoryApiClient,
+  SatisfactoryCertMismatchError,
+} from '../services/satisfactory-api-client.js';
+import { SatisfactorySavesService } from '../services/satisfactory-saves-service.js';
+import { SatisfactorySettingsService } from '../services/satisfactory-settings-service.js';
 import { SleepGuardService, type SleepGuardSpawnFn } from '../services/sleep-guard-service.js';
 import { WindowsToastService, type WindowsToastExecFn } from '../services/windows-toast-service.js';
 import {
@@ -128,6 +166,7 @@ export interface CreateAppOptions extends Partial<AppConfig> {
   factorioSpawnCreateMap?: SpawnCreateMapFn;
   sleepGuardSpawnWorker?: SleepGuardSpawnFn;
   windowsToastExecImpl?: WindowsToastExecFn;
+  palworldLocalAppDataOverride?: string;
 }
 
 export interface ServerForgeApp {
@@ -181,6 +220,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     factorioSpawnCreateMap,
     sleepGuardSpawnWorker,
     windowsToastExecImpl,
+    palworldLocalAppDataOverride,
     ...configOverrides
   } = overrides;
   const config = loadConfig(configOverrides);
@@ -213,6 +253,11 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   const factorioSettings = new FactorioSettingsService();
   const factorioSaves = new FactorioSavesService();
   const factorioMods = new FactorioModsService(fetchImpl);
+  const satisfactorySettings = new SatisfactorySettingsService(platformOverride);
+  const satisfactorySaves = new SatisfactorySavesService();
+  const palworldSettings = new PalworldSettingsService(platformOverride);
+  const palworldSaves = new PalworldSavesService(platformOverride);
+  const arkSettings = new ArkSettingsService(platformOverride);
   const runtimeManager = new RuntimeManager(
     config.runtimeMode,
     config.toolsDir,
@@ -222,7 +267,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }),
     curseforge,
     fetchImpl,
-    modrinth
+    modrinth,
+    config.dataDir
   );
 
   let discordStatusFn = () => ({ connected: false, botTag: null as string | null });
@@ -2218,6 +2264,966 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       return result;
     } catch (err) {
       return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to install mod' });
+    }
+  });
+
+  // --- Satisfactory Deep Integration Routes (v1.8.2: #114, #115, #116, #117) ---
+
+  app.get('/api/instances/:id/satisfactory/status', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory API controls are only available for Satisfactory instances.' });
+    }
+
+    const token = String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim();
+    const certFingerprint = String(inst.config.SATISFACTORY_CERT_FINGERPRINT ?? '').trim() || null;
+    const branch = resolveSatisfactoryBranch(inst);
+    const apiPort = inst.ports.game ?? 7777;
+    const serverRunning = inst.status === 'running';
+
+    const base: SatisfactoryApiStatusResponse = {
+      paired: Boolean(token),
+      tokenPreview: token ? maskSecretPreview(token) : '',
+      certFingerprint,
+      branch,
+      apiPort,
+      serverRunning,
+      reachable: false,
+      certMismatch: null,
+      liveState: null,
+      error: null,
+    };
+
+    if (!token || !serverRunning) {
+      return base;
+    }
+
+    const client = new SatisfactoryApiClient({
+      host: '127.0.0.1',
+      port: apiPort,
+      token,
+      expectedCertFingerprint: certFingerprint,
+      timeoutMs: 4000,
+    });
+
+    try {
+      const { state, certFingerprint: observedFp } = await client.queryServerState();
+      if (!certFingerprint && observedFp) {
+        db.updateInstance(inst.id, {
+          config: { ...inst.config, SATISFACTORY_CERT_FINGERPRINT: observedFp },
+        });
+      }
+      return {
+        ...base,
+        certFingerprint: certFingerprint ?? observedFp,
+        reachable: true,
+        liveState: state,
+      };
+    } catch (err) {
+      if (err instanceof SatisfactoryCertMismatchError) {
+        return {
+          ...base,
+          certMismatch: {
+            expected: err.expectedFingerprint,
+            received: err.receivedFingerprint,
+          },
+          error: err.message,
+        };
+      }
+      return {
+        ...base,
+        error: err instanceof Error ? err.message : 'Satisfactory HTTPS API is unreachable.',
+      };
+    }
+  });
+
+  app.post('/api/instances/:id/satisfactory/pair', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory API pairing is only available for Satisfactory instances.' });
+    }
+    const parsed = SatisfactoryPairInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid pairing request.' });
+    }
+
+    const apiPort = inst.ports.game ?? 7777;
+    const existingFp = String(inst.config.SATISFACTORY_CERT_FINGERPRINT ?? '').trim() || null;
+    const trustNewCertificate = parsed.data.trustNewCertificate !== false;
+
+    const client = new SatisfactoryApiClient({
+      host: '127.0.0.1',
+      port: apiPort,
+      expectedCertFingerprint: trustNewCertificate ? null : existingFp,
+      timeoutMs: 8000,
+    });
+
+    try {
+      let authToken = '';
+      let pinnedFp: string | null = existingFp;
+
+      if (parsed.data.mode === 'password') {
+        const login = await client.passwordLogin(parsed.data.password!.trim(), { trustNewCertificate });
+        authToken = login.authenticationToken;
+        pinnedFp = login.certFingerprint ?? pinnedFp;
+      } else {
+        const candidateToken = parsed.data.token!.trim();
+        const verified = await client.verifyAuthenticationToken(candidateToken, { trustNewCertificate });
+        if (!verified.valid) {
+          return reply.status(401).send({ error: 'Satisfactory server rejected the provided API token.' });
+        }
+        authToken = candidateToken;
+        pinnedFp = verified.certFingerprint ?? pinnedFp;
+      }
+
+      const nextConfig: Record<string, string | number | boolean> = {
+        ...inst.config,
+        SATISFACTORY_API_TOKEN: authToken,
+        SATISFACTORY_CERT_FINGERPRINT: pinnedFp ?? '',
+      };
+      const updated = db.updateInstance(inst.id, { config: nextConfig }) ?? inst;
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.satisfactory_pair',
+        instanceId: inst.id,
+        details: `Paired Satisfactory HTTPS API via ${parsed.data.mode}${pinnedFp ? ` (TLS SHA-256 ${pinnedFp.slice(0, 17)}...)` : ''}`,
+      });
+
+      const pairedClient = new SatisfactoryApiClient({
+        host: '127.0.0.1',
+        port: apiPort,
+        token: authToken,
+        expectedCertFingerprint: pinnedFp,
+        timeoutMs: 5000,
+      });
+      const stateRes = await pairedClient.queryServerState().catch(() => null);
+
+      const response: SatisfactoryApiStatusResponse = {
+        paired: true,
+        tokenPreview: maskSecretPreview(authToken),
+        certFingerprint: pinnedFp,
+        branch: resolveSatisfactoryBranch(updated),
+        apiPort,
+        serverRunning: updated.status === 'running',
+        reachable: Boolean(stateRes),
+        certMismatch: null,
+        liveState: stateRes?.state ?? null,
+        error: null,
+      };
+      return response;
+    } catch (err) {
+      if (err instanceof SatisfactoryCertMismatchError) {
+        return reply.status(409).send({
+          error: err.message,
+          certMismatch: {
+            expected: err.expectedFingerprint,
+            received: err.receivedFingerprint,
+          },
+        });
+      }
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Satisfactory API pairing failed.' });
+    }
+  });
+
+  app.delete('/api/instances/:id/satisfactory/pair', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory API pairing is only available for Satisfactory instances.' });
+    }
+    const nextConfig = { ...inst.config };
+    delete nextConfig.SATISFACTORY_API_TOKEN;
+    delete nextConfig.SATISFACTORY_CERT_FINGERPRINT;
+    db.updateInstance(inst.id, { config: nextConfig });
+    db.addAuditLog({
+      actor: req.authUser?.username || 'admin',
+      source: 'web',
+      action: 'instance.satisfactory_unpair',
+      instanceId: inst.id,
+      details: 'Cleared Satisfactory HTTPS API token & pinned certificate fingerprint',
+    });
+    return { ok: true };
+  });
+
+  app.get('/api/instances/:id/satisfactory/settings', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory settings are only available for Satisfactory instances.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return satisfactorySettings.read(serverDir, inst);
+  });
+
+  app.put('/api/instances/:id/satisfactory/settings', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory settings are only available for Satisfactory instances.' });
+    }
+    const parsed = SatisfactorySettingsUpdateInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid Satisfactory settings.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const { response, configPatch } = await satisfactorySettings.write(serverDir, inst, parsed.data);
+      db.updateInstance(inst.id, {
+        config: {
+          ...inst.config,
+          ...configPatch,
+        },
+      });
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.satisfactory_settings',
+        instanceId: inst.id,
+        details: `Updated Satisfactory Server Settings & AGS (${response.source})`,
+      });
+      if (parsed.data.restartAfterSave && inst.status === 'running') {
+        await orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
+        const refreshed = orchestrator.getInstance(inst.id) ?? inst;
+        return { ...(await satisfactorySettings.read(serverDir, refreshed)), restarted: true };
+      }
+      return { ...response, restarted: false };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save Satisfactory settings.' });
+    }
+  });
+
+  app.get('/api/instances/:id/satisfactory/saves', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return satisfactorySaves.listSaves(serverDir, inst);
+  });
+
+  app.post('/api/instances/:id/satisfactory/saves/upload', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+    }
+    const q = (req.query ?? {}) as { filename?: string; loadImmediately?: string; enableAgs?: string };
+    const filename = String(q.filename ?? '').trim();
+    if (!filename) {
+      return reply.status(400).send({ error: 'Query parameter "filename" is required.' });
+    }
+    const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buffer) {
+      return reply.status(400).send({ error: 'Binary upload body (application/octet-stream) is required.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const result = await satisfactorySaves.uploadSave(serverDir, inst, filename, buffer, {
+        loadImmediately: q.loadImmediately === 'true',
+        enableAdvancedGameSettings: q.enableAgs === 'true',
+      });
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.satisfactory_save_upload',
+        instanceId: inst.id,
+        details: `Uploaded Satisfactory save ${result.uploaded.filename} (${result.uploaded.sizeBytes} bytes)${result.backupFile ? ` [backed up previous to ${result.backupFile}]` : ''}`,
+      });
+      const saves = await satisfactorySaves.listSaves(serverDir, inst);
+      return { ...result, saves };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to upload .sav file.' });
+    }
+  });
+
+  app.get('/api/instances/:id/satisfactory/saves/:name/download', { preHandler: requireAuth }, async (req, reply) => {
+    const { id, name } = req.params as { id: string; name: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const { filename, buffer } = await satisfactorySaves.downloadSave(serverDir, inst, name);
+      reply.header('Content-Type', 'application/octet-stream');
+      reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+      return reply.send(buffer);
+    } catch (err) {
+      return reply.status(404).send({ error: err instanceof Error ? err.message : 'Save not found' });
+    }
+  });
+
+  app.post('/api/instances/:id/satisfactory/saves/create', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+    }
+    const parsed = SatisfactoryCreateSaveInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid save name.' });
+    }
+    try {
+      const created = await satisfactorySaves.createNamedSave(inst, parsed.data.saveName);
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.satisfactory_save_create',
+        instanceId: inst.id,
+        details: `Triggered Satisfactory named save "${created.saveName}"`,
+      });
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const saves = await satisfactorySaves.listSaves(serverDir, inst);
+      return { created, saves };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to create named save.' });
+    }
+  });
+
+  app.post('/api/instances/:id/satisfactory/saves/:name/load', { preHandler: requireAuth }, async (req, reply) => {
+    const { id, name } = req.params as { id: string; name: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+    }
+    const parsed = SatisfactoryLoadSaveInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid load request.' });
+    }
+    try {
+      const loaded = await satisfactorySaves.loadSave(inst, name, parsed.data.enableAdvancedGameSettings);
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.satisfactory_save_load',
+        instanceId: inst.id,
+        details: `Loaded Satisfactory save "${loaded.saveName}" via HTTPS API`,
+      });
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const saves = await satisfactorySaves.listSaves(serverDir, inst);
+      return { loaded, saves };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to load save.' });
+    }
+  });
+
+  app.post('/api/instances/:id/satisfactory/branch', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'satisfactory') {
+      return reply.status(400).send({ error: 'Steam branch switching is only available for Satisfactory instances.' });
+    }
+    const parsed = SatisfactoryBranchSwitchInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid branch selection.' });
+    }
+
+    const previousBranch = resolveSatisfactoryBranch(inst);
+    const targetBranch = parsed.data.branch;
+    const isDowngrade = previousBranch === 'experimental' && targetBranch === 'public';
+
+    if (isDowngrade && !parsed.data.confirmDowngrade) {
+      return reply.status(400).send({
+        error:
+          'Downgrading from Experimental to Stable (public) can cause save incompatibility with newer Experimental saves. Confirm downgrade to proceed (an automatic world backup will be created first).',
+      });
+    }
+
+    try {
+      // Persist target branch BEFORE running SteamCMD update so updateSteamCmdServer passes the right -beta flag
+      db.updateInstance(inst.id, {
+        config: {
+          ...inst.config,
+          STEAM_BRANCH: targetBranch,
+          EXPERIMENTAL: targetBranch === 'experimental',
+        },
+      });
+
+      const updateResult = await orchestrator.updateInstance(
+        inst.id,
+        {
+          createBackup: true, // Mandatory pre-switch world backup (#117)
+          restartIfRunning: parsed.data.restartIfRunning !== false,
+        },
+        req.authUser?.username || 'admin'
+      );
+
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.satisfactory_branch_switch',
+        instanceId: inst.id,
+        details: `Switched Satisfactory Steam branch ${previousBranch} -> ${targetBranch} (backup: ${updateResult.backupCreated ?? 'created'})`,
+      });
+
+      return {
+        ok: true,
+        previousBranch,
+        branch: targetBranch,
+        backupCreated: updateResult.backupCreated ?? '',
+        restarted: updateResult.restarted,
+        summary: `Switched Satisfactory to "${targetBranch}" branch (pre-switch backup: ${updateResult.backupCreated ?? 'saved'}).`,
+      };
+    } catch (err) {
+      // Roll back branch metadata on failure
+      db.updateInstance(inst.id, {
+        config: {
+          ...inst.config,
+          STEAM_BRANCH: previousBranch,
+          EXPERIMENTAL: previousBranch === 'experimental',
+        },
+      });
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to switch Steam branch.' });
+    }
+  });
+
+  // --- Palworld Deep Integration Routes (v1.8.2: #118, #119, #120) ---
+
+  app.get('/api/instances/:id/palworld/settings', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'PalWorldSettings.ini editor is only available for Palworld instances.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return palworldSettings.read(serverDir, inst);
+  });
+
+  app.put('/api/instances/:id/palworld/settings', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'PalWorldSettings.ini editor is only available for Palworld instances.' });
+    }
+    const parsed = PalworldSettingsUpdateInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid Palworld settings.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const response = palworldSettings.write(serverDir, inst, parsed.data);
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.palworld_settings',
+        instanceId: inst.id,
+        details: `Updated PalWorldSettings.ini${parsed.data.preset ? ` (preset: ${parsed.data.preset})` : ''}${parsed.data.restartAfterSave ? ' (with restart)' : ''}`,
+      });
+      if (parsed.data.restartAfterSave && inst.status === 'running') {
+        await orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
+        const refreshed = orchestrator.getInstance(inst.id) ?? inst;
+        return { ...palworldSettings.read(serverDir, refreshed), restarted: true };
+      }
+      return { ...response, restarted: false };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save PalWorldSettings.ini.' });
+    }
+  });
+
+  const getPalworldRestOpts = (inst: { ports: Record<string, number>; config: Record<string, string | number | boolean> }) => ({
+    host: '127.0.0.1',
+    port: inst.ports.rest ?? 8212,
+    username: 'admin',
+    password: String(inst.config.ADMIN_PASSWORD ?? ''),
+    fetchImpl,
+  });
+
+  app.get('/api/instances/:id/palworld/live', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld REST controls are only available for Palworld instances.' });
+    }
+    const opts = getPalworldRestOpts(inst);
+    const offlineResp: PalworldLiveStatusResponse = {
+      online: false,
+      restPort: opts.port,
+      serverInfo: null,
+      players: [],
+      error: null,
+    };
+
+    if (!opts.password) {
+      return { ...offlineResp, error: 'ADMIN_PASSWORD is not configured on this Palworld instance.' };
+    }
+    if (inst.status !== 'running') {
+      return { ...offlineResp, error: 'Start the Palworld server to view live players and send REST API commands.' };
+    }
+
+    try {
+      const [players, serverInfo] = await Promise.all([
+        getPalworldRestPlayers(opts),
+        getPalworldServerInfo(opts).catch(() => null),
+      ]);
+      return {
+        online: true,
+        restPort: opts.port,
+        serverInfo,
+        players,
+        error: null,
+      };
+    } catch (err) {
+      return {
+        ...offlineResp,
+        error: err instanceof Error ? err.message : 'Palworld loopback REST API is unreachable.',
+      };
+    }
+  });
+
+  app.post('/api/instances/:id/palworld/announce', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld REST controls are only available for Palworld instances.' });
+    }
+    const parsed = PalworldAnnounceInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Message is required.' });
+    }
+    try {
+      await announcePalworldRest(getPalworldRestOpts(inst), parsed.data.message);
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.palworld_announce',
+        instanceId: inst.id,
+        details: `Broadcasted Palworld announcement: ${parsed.data.message.slice(0, 80)}`,
+      });
+      return { ok: true };
+    } catch (err) {
+      return reply.status(502).send({ error: err instanceof Error ? err.message : 'Broadcast failed.' });
+    }
+  });
+
+  app.post('/api/instances/:id/palworld/kick', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld REST controls are only available for Palworld instances.' });
+    }
+    const parsed = PalworldModeratePlayerInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid player kick request.' });
+    }
+    try {
+      await kickPalworldRest(getPalworldRestOpts(inst), parsed.data.userId, parsed.data.message);
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.palworld_kick',
+        instanceId: inst.id,
+        details: `Kicked Palworld player ${parsed.data.userId}`,
+      });
+      return { ok: true };
+    } catch (err) {
+      return reply.status(502).send({ error: err instanceof Error ? err.message : 'Kick player failed.' });
+    }
+  });
+
+  app.post('/api/instances/:id/palworld/ban', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld REST controls are only available for Palworld instances.' });
+    }
+    const parsed = PalworldModeratePlayerInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid player ban request.' });
+    }
+    try {
+      await banPalworldRest(getPalworldRestOpts(inst), parsed.data.userId, parsed.data.message);
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.palworld_ban',
+        instanceId: inst.id,
+        details: `Banned Palworld player ${parsed.data.userId}`,
+      });
+      return { ok: true };
+    } catch (err) {
+      return reply.status(502).send({ error: err instanceof Error ? err.message : 'Ban player failed.' });
+    }
+  });
+
+  app.post('/api/instances/:id/palworld/save', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld REST controls are only available for Palworld instances.' });
+    }
+    try {
+      await savePalworldRest(getPalworldRestOpts(inst));
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.palworld_save',
+        instanceId: inst.id,
+        details: 'Triggered manual Palworld world save via REST API',
+      });
+      return { ok: true };
+    } catch (err) {
+      return reply.status(502).send({ error: err instanceof Error ? err.message : 'Manual save failed.' });
+    }
+  });
+
+  app.post('/api/instances/:id/palworld/shutdown', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld REST controls are only available for Palworld instances.' });
+    }
+    const parsed = PalworldShutdownInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid shutdown request.' });
+    }
+    try {
+      await savePalworldRest(getPalworldRestOpts(inst)).catch(() => undefined);
+      await shutdownPalworldRest(
+        getPalworldRestOpts(inst),
+        parsed.data.waittimeSeconds,
+        parsed.data.message || `Server shutting down in ${parsed.data.waittimeSeconds} seconds.`
+      );
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.palworld_shutdown',
+        instanceId: inst.id,
+        details: `Initiated Palworld countdown shutdown (${parsed.data.waittimeSeconds}s)`,
+      });
+      return { ok: true, waittimeSeconds: parsed.data.waittimeSeconds };
+    } catch (err) {
+      return reply.status(502).send({ error: err instanceof Error ? err.message : 'Graceful shutdown failed.' });
+    }
+  });
+
+  app.get('/api/instances/:id/palworld/saves/local', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld save import is only available for Palworld instances.' });
+    }
+    const settings = db.getSettings(config.publicHost);
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return palworldSaves.scanLocalCoopSaves(serverDir, {
+      localAppDataOverride: palworldLocalAppDataOverride,
+      hostLockdownActive: Boolean(settings.lockHostFsBrowsing),
+    });
+  });
+
+  app.post('/api/instances/:id/palworld/saves/import', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld save import is only available for Palworld instances.' });
+    }
+    const parsed = PalworldImportSaveInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid save import request.' });
+    }
+    const settings = db.getSettings(config.publicHost);
+    if (settings.lockHostFsBrowsing && !isPathInsideDir(config.dataDir, parsed.data.sourcePath)) {
+      return reply.status(403).send({
+        error:
+          'Host Lockdown is enabled: importing from host folders outside ServerForge data directory is blocked. Upload a .zip of your save folder instead.',
+      });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const result = palworldSaves.importFromFolder(serverDir, parsed.data.sourcePath, {
+        dedicatedServerName: parsed.data.dedicatedServerName,
+      });
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.palworld_save_import',
+        instanceId: inst.id,
+        details: `Imported Palworld Co-Op save as DedicatedServerName="${result.dedicatedServerName}" (${result.copiedFiles} files)`,
+      });
+      return result;
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Palworld save import failed.' });
+    }
+  });
+
+  app.post('/api/instances/:id/palworld/saves/import-zip', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'palworld') {
+      return reply.status(400).send({ error: 'Palworld save import is only available for Palworld instances.' });
+    }
+    const q = (req.query ?? {}) as { filename?: string; dedicatedServerName?: string };
+    const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buffer) {
+      return reply.status(400).send({ error: 'Binary upload body (application/octet-stream) is required.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const result = palworldSaves.importFromZip(serverDir, buffer, {
+        dedicatedServerName: q.dedicatedServerName,
+        originalFilename: q.filename,
+      });
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.palworld_save_import_zip',
+        instanceId: inst.id,
+        details: `Imported Palworld Co-Op ZIP save as DedicatedServerName="${result.dedicatedServerName}" (${result.copiedFiles} files)`,
+      });
+      return result;
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Palworld ZIP save import failed.' });
+    }
+  });
+
+  // --- ARK: Survival Ascended Deep Integration Routes (v1.8.2: #124, #125, #126) ---
+
+  app.get('/api/instances/:id/ark/settings', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'ark-survival-ascended') {
+      return reply.status(400).send({ error: 'ARK: ASA settings are only available for ARK: Survival Ascended instances.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    const preview = buildArkAsaLaunchArgs(inst, { dataDir: config.dataDir, createClusterDir: false });
+    return arkSettings.read(serverDir, inst, config.dataDir, preview);
+  });
+
+  app.put('/api/instances/:id/ark/settings', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'ark-survival-ascended') {
+      return reply.status(400).send({ error: 'ARK: ASA settings are only available for ARK: Survival Ascended instances.' });
+    }
+    const parsed = ArkSettingsUpdateInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid ARK: ASA settings.' });
+    }
+    try {
+      const serverDir = orchestrator.getServerContentDir(inst);
+      const { response, configPatch } = arkSettings.write(
+        serverDir,
+        inst,
+        config.dataDir,
+        parsed.data,
+        (nextInst) => buildArkAsaLaunchArgs(nextInst, { dataDir: config.dataDir, createClusterDir: false })
+      );
+      if (Object.keys(configPatch).length > 0) {
+        db.updateInstance(inst.id, {
+          config: {
+            ...inst.config,
+            ...configPatch,
+          },
+        });
+      }
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.ark_settings',
+        instanceId: inst.id,
+        details: `Updated ARK: ASA INI settings${parsed.data.map ? ` (map: ${parsed.data.map})` : ''}${parsed.data.clusterId !== undefined ? ` (cluster: ${parsed.data.clusterId || 'none'})` : ''}`,
+      });
+      if (parsed.data.restartAfterSave && inst.status === 'running') {
+        await orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
+        const refreshed = orchestrator.getInstance(inst.id) ?? inst;
+        const refreshedPreview = buildArkAsaLaunchArgs(refreshed, { dataDir: config.dataDir, createClusterDir: false });
+        return { ...arkSettings.read(serverDir, refreshed, config.dataDir, refreshedPreview), restarted: true };
+      }
+      return { ...response, restarted: false };
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save ARK: ASA settings.' });
+    }
+  });
+
+  app.get('/api/instances/:id/ark/clusters', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'ark-survival-ascended') {
+      return reply.status(400).send({ error: 'ARK cluster listing is only available for ARK: Survival Ascended instances.' });
+    }
+    const allInstances = db.listInstances();
+    return { clusters: arkSettings.listClusters(allInstances, config.dataDir) };
+  });
+
+  app.get('/api/instances/:id/ark/mods', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'ark-survival-ascended') {
+      return reply.status(400).send({ error: 'ARK: ASA mod manager is only available for ARK: Survival Ascended instances.' });
+    }
+
+    const modIds = normalizeArkModIds(String(inst.config.MOD_IDS ?? ''));
+    const autoManagedMods = Boolean(inst.config.AUTO_MANAGED_MODS);
+    const cfKey = getEffectiveCurseForgeKey();
+    const hasCurseForgeApiKey = Boolean(cfKey);
+
+    let metaById = new Map<number, { name: string; summary: string; logoUrl: string | null; websiteUrl: string; downloadCount: number }>();
+    if (hasCurseForgeApiKey && modIds.length > 0) {
+      try {
+        const fetched = await curseforge.getArkModsByIds(
+          modIds.map((m) => Number.parseInt(m, 10)),
+          cfKey
+        );
+        metaById = fetched;
+      } catch {
+        // Gracefully degrade to numeric Mod IDs if CurseForge API is unreachable
+      }
+    }
+
+    const mods: ArkModEntry[] = modIds.map((mid) => {
+      const meta = metaById.get(Number.parseInt(mid, 10));
+      return {
+        id: mid,
+        name: meta?.name ?? null,
+        summary: meta?.summary ?? null,
+        logoUrl: meta?.logoUrl ?? null,
+        websiteUrl: meta?.websiteUrl ?? null,
+        downloadCount: meta?.downloadCount ?? null,
+      };
+    });
+
+    const flags: string[] = [];
+    if (modIds.length > 0) flags.push(`-mods=${modIds.join(',')}`);
+    if (autoManagedMods) flags.push('-automanagedmods');
+
+    const response: ArkModsResponse = {
+      mods,
+      modIds,
+      autoManagedMods,
+      hasCurseForgeApiKey,
+      launchArgsPreview: flags.join(' '),
+    };
+    return response;
+  });
+
+  app.put('/api/instances/:id/ark/mods', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'ark-survival-ascended') {
+      return reply.status(400).send({ error: 'ARK: ASA mod manager is only available for ARK: Survival Ascended instances.' });
+    }
+    const parsed = ArkModsUpdateInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid ARK mod list.' });
+    }
+
+    const prevMods = normalizeArkModIds(String(inst.config.MOD_IDS ?? ''));
+    const nextMods = normalizeArkModIds(parsed.data.modIds);
+    // Auto-enable -automanagedmods when adding the first mod if caller did not explicitly pass a toggle value
+    const nextAutoManaged =
+      parsed.data.autoManagedMods !== undefined
+        ? parsed.data.autoManagedMods
+        : prevMods.length === 0 && nextMods.length > 0
+          ? true
+          : Boolean(inst.config.AUTO_MANAGED_MODS);
+
+    db.updateInstance(inst.id, {
+      config: {
+        ...inst.config,
+        MOD_IDS: nextMods.join(','),
+        AUTO_MANAGED_MODS: nextAutoManaged,
+      },
+    });
+
+    db.addAuditLog({
+      actor: req.authUser?.username || 'admin',
+      source: 'web',
+      action: 'instance.ark_mods',
+      instanceId: inst.id,
+      details: `Updated ARK: ASA mods (${nextMods.length} mod(s), automanagedmods=${nextAutoManaged})`,
+    });
+
+    if (parsed.data.restartAfterSave && inst.status === 'running') {
+      await orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
+    }
+
+    const cfKey = getEffectiveCurseForgeKey();
+    const hasCurseForgeApiKey = Boolean(cfKey);
+    let metaById = new Map<number, { name: string; summary: string; logoUrl: string | null; websiteUrl: string; downloadCount: number }>();
+    if (hasCurseForgeApiKey && nextMods.length > 0) {
+      try {
+        metaById = await curseforge.getArkModsByIds(
+          nextMods.map((m) => Number.parseInt(m, 10)),
+          cfKey
+        );
+      } catch {
+        // ignore lookup errors
+      }
+    }
+
+    const mods: ArkModEntry[] = nextMods.map((mid) => {
+      const meta = metaById.get(Number.parseInt(mid, 10));
+      return {
+        id: mid,
+        name: meta?.name ?? null,
+        summary: meta?.summary ?? null,
+        logoUrl: meta?.logoUrl ?? null,
+        websiteUrl: meta?.websiteUrl ?? null,
+        downloadCount: meta?.downloadCount ?? null,
+      };
+    });
+
+    const flags: string[] = [];
+    if (nextMods.length > 0) flags.push(`-mods=${nextMods.join(',')}`);
+    if (nextAutoManaged) flags.push('-automanagedmods');
+
+    return {
+      mods,
+      modIds: nextMods,
+      autoManagedMods: nextAutoManaged,
+      hasCurseForgeApiKey,
+      launchArgsPreview: flags.join(' '),
+    };
+  });
+
+  app.get('/api/ark/mods/search', { preHandler: requireAuth }, async (req, reply) => {
+    const q = (req.query ?? {}) as { q?: string; pageSize?: string };
+    const cfKey = getEffectiveCurseForgeKey();
+    if (!cfKey) {
+      return reply.status(400).send({
+        error:
+          'CurseForge API key is not configured. Add your free key in Settings to search CurseForge, or enter numeric Mod IDs manually below.',
+      });
+    }
+    try {
+      const results = await curseforge.searchArkMods(
+        String(q.q ?? ''),
+        cfKey,
+        Number(q.pageSize ?? 15) || 15
+      );
+      return { query: String(q.q ?? ''), results };
+    } catch (err) {
+      return reply.status(502).send({ error: err instanceof Error ? err.message : 'CurseForge ARK mod search failed.' });
     }
   });
 

@@ -35,6 +35,8 @@ import { api, formatHostSourceLabel, formatRemaining, type InstanceDetail, type 
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ConfirmDialogOptions } from './ConfirmModal';
 import { FactorioSetupCard, type FactorioConfigValues } from './FactorioSetupCard';
+import { ArkModsTab } from './instance/ArkModsTab';
+import { ArkSettingsTab } from './instance/ArkSettingsTab';
 import { FactorioModsTab } from './instance/FactorioModsTab';
 import { FactorioSavesTab } from './instance/FactorioSavesTab';
 import { FactorioSettingsTab } from './instance/FactorioSettingsTab';
@@ -44,6 +46,11 @@ import { MinecraftPropertiesTab } from './instance/MinecraftPropertiesTab';
 import { MinecraftVersionTab } from './instance/MinecraftVersionTab';
 import { ModsPluginsTab } from './instance/ModsPluginsTab';
 import { NetworkTab } from './instance/NetworkTab';
+import { PalworldLiveTab } from './instance/PalworldLiveTab';
+import { PalworldSaveImportTab } from './instance/PalworldSaveImportTab';
+import { PalworldSettingsTab } from './instance/PalworldSettingsTab';
+import { SatisfactorySavesTab } from './instance/SatisfactorySavesTab';
+import { SatisfactorySettingsTab } from './instance/SatisfactorySettingsTab';
 import type { PushToastFn } from './ToastStack';
 
 export type InstanceTabId =
@@ -58,6 +65,13 @@ export type InstanceTabId =
   | 'factorio-settings'
   | 'factorio-saves'
   | 'factorio-mods'
+  | 'satisfactory-settings'
+  | 'satisfactory-saves'
+  | 'palworld-settings'
+  | 'palworld-live'
+  | 'palworld-saves'
+  | 'ark-settings'
+  | 'ark-mods'
   | 'backups';
 
 interface InstanceDetailPageProps {
@@ -800,6 +814,33 @@ export function InstanceDetailPage({
                 .join('  ')}
             </span>
           </span>
+          {isRunning && detail.stats?.satisfactory && (
+            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'inline-flex', gap: 10, flexWrap: 'wrap' }}>
+              {detail.stats.satisfactory.sessionName && (
+                <span>
+                  Session: <strong style={{ color: 'var(--text-primary)' }}>{detail.stats.satisfactory.sessionName}</strong>
+                </span>
+              )}
+              {detail.stats.playerCount !== null && (
+                <span className="tabular">
+                  Players:{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {detail.stats.playerCount} / {detail.stats.maxPlayers ?? '?'}
+                  </strong>
+                </span>
+              )}
+              {detail.stats.satisfactory.tickRate !== null && (
+                <span className="tabular">
+                  Tick: <strong style={{ color: 'var(--text-primary)' }}>{detail.stats.satisfactory.tickRate.toFixed(1)} TPS</strong>
+                </span>
+              )}
+              {detail.stats.satisfactory.gamePhase && (
+                <span>
+                  Phase: <strong style={{ color: 'var(--text-primary)' }}>{detail.stats.satisfactory.gamePhase}</strong>
+                </span>
+              )}
+            </span>
+          )}
         </div>
 
         {detail.activeLease && (
@@ -1191,6 +1232,60 @@ export function InstanceDetailPage({
               onClick={() => setTab('factorio-mods')}
             >
               Mods &amp; DLC
+            </button>
+          </>
+        )}
+        {detail.gameId === 'satisfactory' && (
+          <>
+            <button
+              className={`tab-btn ${tab === 'satisfactory-settings' ? 'active' : ''}`}
+              onClick={() => setTab('satisfactory-settings')}
+            >
+              Satisfactory Settings &amp; API
+            </button>
+            <button
+              className={`tab-btn ${tab === 'satisfactory-saves' ? 'active' : ''}`}
+              onClick={() => setTab('satisfactory-saves')}
+            >
+              Saves (.sav)
+            </button>
+          </>
+        )}
+        {detail.gameId === 'palworld' && (
+          <>
+            <button
+              className={`tab-btn ${tab === 'palworld-settings' ? 'active' : ''}`}
+              onClick={() => setTab('palworld-settings')}
+            >
+              PalWorld Settings
+            </button>
+            <button
+              className={`tab-btn ${tab === 'palworld-live' ? 'active' : ''}`}
+              onClick={() => setTab('palworld-live')}
+            >
+              Players &amp; Live
+            </button>
+            <button
+              className={`tab-btn ${tab === 'palworld-saves' ? 'active' : ''}`}
+              onClick={() => setTab('palworld-saves')}
+            >
+              Save Import
+            </button>
+          </>
+        )}
+        {detail.gameId === 'ark-survival-ascended' && (
+          <>
+            <button
+              className={`tab-btn ${tab === 'ark-settings' ? 'active' : ''}`}
+              onClick={() => setTab('ark-settings')}
+            >
+              Rates, Map &amp; Cluster
+            </button>
+            <button
+              className={`tab-btn ${tab === 'ark-mods' ? 'active' : ''}`}
+              onClick={() => setTab('ark-mods')}
+            >
+              CurseForge Mods
             </button>
           </>
         )}
@@ -1837,6 +1932,93 @@ export function InstanceDetailPage({
           isRunning={detail.status === 'running'}
           onChanged={() => {
             void loadDetail(false);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'satisfactory-settings' && detail.gameId === 'satisfactory' && (
+        <SatisfactorySettingsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(true);
+            onGlobalRefresh();
+          }}
+          onConfirm={onConfirm}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'satisfactory-saves' && detail.gameId === 'satisfactory' && (
+        <SatisfactorySavesTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(false);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'palworld-settings' && detail.gameId === 'palworld' && (
+        <PalworldSettingsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onSaved={() => {
+            void loadDetail(false);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'palworld-live' && detail.gameId === 'palworld' && (
+        <PalworldLiveTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(false);
+            onGlobalRefresh();
+          }}
+          onConfirm={onConfirm}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'palworld-saves' && detail.gameId === 'palworld' && (
+        <PalworldSaveImportTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onImported={() => {
+            void loadDetail(false);
+            onGlobalRefresh();
+          }}
+          onConfirm={onConfirm}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'ark-settings' && detail.gameId === 'ark-survival-ascended' && (
+        <ArkSettingsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onSaved={() => {
+            void loadDetail(true);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'ark-mods' && detail.gameId === 'ark-survival-ascended' && (
+        <ArkModsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(true);
             onGlobalRefresh();
           }}
           onToast={onToast}

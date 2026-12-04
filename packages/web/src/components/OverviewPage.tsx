@@ -369,6 +369,39 @@ export function OverviewPage({
                   </div>
                 </div>
 
+                {isRunning && inst.stats?.satisfactory && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      fontSize: 11.5,
+                      color: 'var(--text-secondary)',
+                      padding: '6px 10px',
+                      borderRadius: 6,
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    {inst.stats.satisfactory.sessionName && (
+                      <span>
+                        Session: <strong style={{ color: 'var(--text-primary)' }}>{inst.stats.satisfactory.sessionName}</strong>
+                      </span>
+                    )}
+                    {inst.stats.satisfactory.tickRate !== null && (
+                      <span className="tabular">
+                        Tick: <strong style={{ color: 'var(--text-primary)' }}>{inst.stats.satisfactory.tickRate.toFixed(1)} TPS</strong>
+                      </span>
+                    )}
+                    {inst.stats.satisfactory.gamePhase && (
+                      <span>
+                        Phase: <strong style={{ color: 'var(--text-primary)' }}>{inst.stats.satisfactory.gamePhase}</strong>
+                      </span>
+                    )}
+                    {inst.stats.satisfactory.isGamePaused && <span className="badge badge-stopping">Paused</span>}
+                  </div>
+                )}
+
                 {inst.lastError && (
                   <div style={{ fontSize: 12, color: 'hsl(0, 82%, 72%)' }}>Error: {inst.lastError}</div>
                 )}
