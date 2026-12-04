@@ -20,6 +20,7 @@ import type {
   CurseForgeModpackFile,
   CurseForgeModpackSummary,
   DiagnosticLevel,
+  DiscordCreateRequest,
   DiscoveredProcess,
   FactorioCreateMapInput,
   FactorioModEntry,
@@ -355,6 +356,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...(channelId ? { channelId } : {}), repost }),
     }),
+  listDiscordRequests: (status?: 'pending' | 'approved' | 'denied') =>
+    request<{ requests: DiscordCreateRequest[] }>(
+      `/api/discord/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`
+    ),
+  approveDiscordRequest: (id: string) =>
+    request<{ ok: boolean; request: DiscordCreateRequest; instance: ServerInstance | null }>(
+      `/api/discord/requests/${encodeURIComponent(id)}/approve`,
+      { method: 'POST', body: '{}' }
+    ),
+  denyDiscordRequest: (id: string, reason?: string) =>
+    request<{ ok: boolean; request: DiscordCreateRequest }>(
+      `/api/discord/requests/${encodeURIComponent(id)}/deny`,
+      { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }
+    ),
 
   // Smart Server Import
   discoverRunningServers: () => request<DiscoveredProcess[]>('/api/import/discover'),
@@ -1053,6 +1068,26 @@ export function formatRemaining(isoDate: string): string {
     return m > 0 ? `${h}h ${m}m` : `${h}h`;
   }
   return `${diffMin}m`;
+}
+
+export function formatIdleLeaseBadge(
+  inst: Pick<ServerInstance, 'activeLease' | 'config'>,
+  template?: GameTemplate | null
+): string | null {
+  const lease = inst.activeLease;
+  if (!lease) return null;
+  if (lease.emptySince && lease.idleTimeoutMinutes > 0) {
+    const deadlineMs = new Date(lease.emptySince).getTime() + lease.idleTimeoutMinutes * 60_000;
+    const remMin = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 60_000));
+    return remMin <= 0 ? 'Empty — stopping soon' : `Empty — stopping in ${remMin}m`;
+  }
+  const supportsCount =
+    template?.query.protocol !== 'none' &&
+    !(template?.query.protocol === 'satisfactory-api' && !String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim());
+  if (!supportsCount || lease.idleTimeoutMinutes <= 0) {
+    return 'Temp boot — stops at nightly reboot';
+  }
+  return `Auto-stop: ${lease.idleTimeoutMinutes}m after empty`;
 }
 
 export function formatHostSourceLabel(source?: PublicHostSource): string {

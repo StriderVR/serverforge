@@ -158,4 +158,154 @@ describe('ServerOrchestrator & LeaseReaper', () => {
     expect(backup.note).toBe('Before Ender Dragon');
     expect(sf.db.listBackups(inst.id)).toHaveLength(1);
   });
+
+  it('never hard-kicks temp-booted servers while players are online, keeps null-count servers running, and extends idle grace (#184)', async () => {
+    const sf = await makeApp();
+    sf.db.saveSettings({ warningBeforeStopMinutes: 10, defaultIdleTimeoutMinutes: 30 });
+
+    const mc = sf.orchestrator.createInstance({
+      name: 'All Night MC',
+      gameId: 'minecraft',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    const started = await sf.orchestrator.startInstance(mc.id, {
+      temporary: true,
+      idleTimeoutMinutes: 30,
+      requestedBy: 'Alex',
+      source: 'discord',
+    });
+    const t0 = new Date(started.activeLease!.startedAt).getTime();
+
+    // 1. Player stays online for 12 hours (well past any legacy 3h/8h TTL!) -> NEVER kicked or warned
+    sf.runtimeManager.mock.setSimulatedPlayers(mc.id, ['Alex']);
+    const warnings: unknown[] = [];
+    sf.orchestrator.on('lease:warning', (w) => warnings.push(w));
+    await sf.leaseReaper.runSweep(t0 + 12 * 60 * 60_000);
+    expect(sf.orchestrator.getInstance(mc.id)?.status).toBe('running');
+    expect(warnings).toHaveLength(0);
+    expect(sf.db.getActiveLeaseForInstance(mc.id)?.emptySince).toBeNull();
+
+    // 2. Player count unknown (null) -> NEVER false-triggers idle shutdown
+    sf.runtimeManager.mock.setSimulatedPlayerCount(mc.id, null);
+    await sf.leaseReaper.runSweep(t0 + 14 * 60 * 60_000);
+    expect(sf.orchestrator.getInstance(mc.id)?.status).toBe('running');
+    expect(sf.db.getActiveLeaseForInstance(mc.id)?.emptySince).toBeNull();
+
+    // 3. Player count becomes 0 -> starts idle countdown; extending adds +30m idle grace (total 60m)
+    sf.runtimeManager.mock.setSimulatedPlayers(mc.id, []);
+    const emptyStart = t0 + 15 * 60 * 60_000;
+    await sf.leaseReaper.runSweep(emptyStart);
+    expect(sf.db.getActiveLeaseForInstance(mc.id)?.emptySince).toBe(new Date(emptyStart).toISOString());
+
+    const extendedLease = sf.orchestrator.extendLease(mc.id, 30, 'Alex', 'discord');
+    expect(extendedLease.idleTimeoutMinutes).toBe(60);
+
+    // At +40m empty, server is still running because idle timeout is now 60m
+    await sf.leaseReaper.runSweep(emptyStart + 40 * 60_000);
+    expect(sf.orchestrator.getInstance(mc.id)?.status).toBe('running');
+
+    // At +61m empty, server auto-stops cleanly
+    await sf.leaseReaper.runSweep(emptyStart + 61 * 60_000);
+    expect(sf.orchestrator.getInstance(mc.id)?.status).toBe('stopped');
+  });
+
+  it('detects player join/leave via console log hooks with 45s query dedup and count-delta fallback (#193)', async () => {
+    const sf = await makeApp();
+    const mc = sf.orchestrator.createInstance({
+      name: 'Hook MC',
+      gameId: 'minecraft',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    const sat = sf.orchestrator.createInstance({
+      name: 'CountOnly Factory',
+      gameId: 'satisfactory',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    await sf.orchestrator.startInstance(mc.id);
+    await sf.orchestrator.startInstance(sat.id);
+
+    const events: Array<{
+      instanceId: string;
+      joined: string[];
+      left: string[];
+      countDelta: number;
+      source: string;
+      playerCount: number | null;
+    }> = [];
+    sf.orchestrator.on('player:activity', (ev) => {
+      events.push({
+        instanceId: ev.instanceId,
+        joined: ev.joined,
+        left: ev.left,
+        countDelta: ev.countDelta,
+        source: ev.source,
+        playerCount: ev.playerCount,
+      });
+    });
+
+    // 1. Prime initial query baseline (0 players -> no false join spam on boot)
+    await sf.orchestrator.refreshInstanceStats(mc.id);
+    await sf.orchestrator.refreshInstanceStats(sat.id);
+    expect(events).toHaveLength(0);
+
+    // 2. Real-time console stdout join hook fires immediately
+    sf.runtimeManager.mock.emitConsoleLine(mc.id, '[14:22:01] [Server thread/INFO]: StriderVR joined the game');
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      instanceId: mc.id,
+      joined: ['StriderVR'],
+      left: [],
+      source: 'log',
+    });
+
+    // 3. Subsequent query poll reporting the same player within 45s is deduplicated!
+    sf.runtimeManager.mock.setSimulatedPlayers(mc.id, ['StriderVR']);
+    await sf.orchestrator.refreshInstanceStats(mc.id);
+    expect(events).toHaveLength(1);
+
+    // 4. Console leave hook fires immediately, and subsequent query poll with [] is deduplicated
+    sf.runtimeManager.mock.emitConsoleLine(mc.id, '[14:30:10] [Server thread/INFO]: StriderVR left the game');
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      instanceId: mc.id,
+      joined: [],
+      left: ['StriderVR'],
+      source: 'log',
+    });
+    sf.runtimeManager.mock.setSimulatedPlayers(mc.id, []);
+    await sf.orchestrator.refreshInstanceStats(mc.id);
+    expect(events).toHaveLength(2);
+
+    // 5. Count-only fallback (e.g. Satisfactory HTTPS API returning playerCount with players: [])
+    sf.runtimeManager.mock.setSimulatedPlayerCount(sat.id, 2);
+    await sf.orchestrator.refreshInstanceStats(sat.id);
+    expect(events).toHaveLength(3);
+    expect(events[2]).toMatchObject({
+      instanceId: sat.id,
+      joined: [],
+      left: [],
+      countDelta: 2,
+      playerCount: 2,
+      source: 'query',
+    });
+
+    sf.runtimeManager.mock.setSimulatedPlayerCount(sat.id, 1);
+    await sf.orchestrator.refreshInstanceStats(sat.id);
+    expect(events).toHaveLength(4);
+    expect(events[3]).toMatchObject({
+      instanceId: sat.id,
+      joined: [],
+      left: [],
+      countDelta: -1,
+      playerCount: 1,
+      source: 'query',
+    });
+  });
 });

@@ -14,6 +14,22 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.9.0',
+    title: 'Discord App Experience, Optional Admin Channel & Self-Service Server Creation',
+    summary:
+      'Reimagines the Discord integration as an interactive zero-clutter app inside Discord with a single updating Splash Screen, private ephemeral Server Cards, an optional categorized Admin Channel with cross-game player join/leave detection, player-driven idle auto-shutdown, and Allowed-Role first-of-type server creation with an Admin approval queue.',
+    added: [
+      'Discord App Splash Screen & Zero-Clutter Ephemeral Server Cards: single persistent auto-updating Splash Screen with a "Select a server..." dropdown, utility row (+ New Server & Refresh), pagination beyond 25 servers, live maintenance/idle countdown banners, and private in-place ephemeral Server Cards with live Starting -> Online updates (#191).',
+      'Optional Discord Admin Channel & Role-Aware Controls: dedicated ops channel (migrated from legacy notification channel, never falling back to the Player App Channel) with independent toggles for Player Join/Leave, Server Start/Stop & User Audit, Crashes & Idle Shutdowns, and Security/Maintenance, plus an extra in-card Admin row (Backup Now, Broadcast modal, Whitelist modal, Make Permanent) shown automatically to Admins (#192).',
+      'Cross-Game Player Join/Leave Detection Engine: fixes Factorio RCON /players online name extraction, strips ARK ASA ListPlayers indices/EOS IDs, adds Minecraft RCON list fallback when SLP samples are hidden, adds count-delta fallback for count-only servers (Satisfactory), and introduces real-time stdout console log hooks (playerEvents joinRegex/leaveRegex) with 45s deduplication (#193).',
+      'Self-Service First-of-Type Server Creation, Approval Queue & Smart Modpack Resolver: Admins can instant-deploy any server and Allowed Roles can instant-deploy the first instance of any permitted game (with free-disk & game-allowlist guardrails); duplicate or restricted requests enter a SQLite Approval Queue with synced Admin Channel & Web UI Approve/Deny cards; CurseForge modpacks support shorthand aliases (ATM10, BMC4, RL Craft), typo fallback, and an interactive Pick Exact Modpack dropdown (#46, #87, #89).',
+    ],
+    changed: [
+      'Player-Driven Temp Boot Idle Auto-Shutdown: removed hard maximum session TTL kicks while players are online — temp-booted servers stay alive as long as anyone is playing, auto-stop cleanly once empty after the configurable grace period (or stay up until nightly reboot when player count is unknown), and are skipped during nightly reboot auto-resume while still resuming across ServerForge self-updates (#184).',
+      'All /server slash commands and status-board actions now reply ephemerally to keep the Player App Channel completely clutter-free (#191).',
+    ],
+  },
+  {
     version: '1.8.3',
     title: 'Popup-Free Least-Privilege Windows Firewall Automation',
     summary:

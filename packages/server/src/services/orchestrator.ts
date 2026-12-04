@@ -14,6 +14,7 @@ import type {
   InstanceUpdateCheckResult,
   InstanceUpdateResult,
   MinecraftCrashAnalysis,
+  PlayerActivityEvent,
   PublicHostSource,
   RuntimeKind,
   ServerInstance,
@@ -63,6 +64,8 @@ const CRASH_NOISE_PATTERNS = [
 const CRASH_HIGH_SIGNAL_PATTERN =
   /UnsupportedClassVersionError|LinkageError|OutOfMemoryError|Unrecognized VM option|Could not create the Java Virtual Machine|NoClassDefFoundError|ClassNotFoundException|BindException|Address already in use|Failed to bind to port|\bFATAL\b|Exception:|Error:/i;
 
+const PLAYER_LOG_DEDUP_MS = 45_000;
+
 /**
  * Selects the most informative crash line from the console tail, skipping generic
  * wrapper exit/restart-prompt chatter and prioritizing real JVM/server errors.
@@ -89,11 +92,21 @@ export interface WatchdogOptions {
   baseBackoffMs?: number;
 }
 
+export interface InstanceAuditEvent {
+  action: 'create' | 'start' | 'stop' | 'backup' | 'say' | 'whitelist' | 'promote_permanent';
+  instance: ServerInstance;
+  actor: string;
+  source: 'web' | 'discord' | 'system';
+  summary: string;
+}
+
 export interface OrchestratorEvents {
   'console:line': (payload: { instanceId: string; line: string; timestamp: string }) => void;
   'instance:update': (instance: ServerInstance) => void;
   'instance:deleted': (instanceId: string) => void;
   'instance:crash': (payload: { instance: ServerInstance; crash: CrashSummary; channelId: string | null }) => void;
+  'instance:audit': (payload: InstanceAuditEvent) => void;
+  'player:activity': (payload: PlayerActivityEvent) => void;
   'lease:warning': (payload: {
     lease: ServerLease;
     instance: ServerInstance;
@@ -113,6 +126,9 @@ export class ServerOrchestrator extends EventEmitter {
   private readonly statsCache = new Map<string, InstanceRuntimeStats>();
   private readonly intentionalStops = new Set<string>();
   private readonly crashStates = new Map<string, CrashTrackerState>();
+  private readonly knownPlayers = new Map<string, Set<string>>();
+  private readonly knownPlayerCounts = new Map<string, number | null>();
+  private readonly recentLogPlayerEvents = new Map<string, Map<string, { type: 'join' | 'leave'; at: number }>>();
   private watchdogWindowMs = 15 * 60_000;
   private watchdogMaxRestarts = 3;
   private watchdogBaseBackoffMs = 10_000;
@@ -387,6 +403,13 @@ export class ServerOrchestrator extends EventEmitter {
 
     const enriched = this.enrichInstance(instance);
     this.emit('instance:update', enriched);
+    this.emit('instance:audit', {
+      action: 'create',
+      instance: enriched,
+      actor,
+      source,
+      summary: `Created **${enriched.name}** (${template.name})`,
+    });
     return enriched;
   }
 
@@ -615,9 +638,147 @@ export class ServerOrchestrator extends EventEmitter {
     return null;
   }
 
+  async getHostFreeDiskGb(): Promise<number> {
+    try {
+      const metrics = await this.telemetry.getHostMetrics(this.getRunningCount());
+      return metrics.diskFreeGb;
+    } catch {
+      return 0;
+    }
+  }
+
+  private clearPlayerTracking(instanceId: string): void {
+    this.knownPlayers.delete(instanceId);
+    this.knownPlayerCounts.delete(instanceId);
+    this.recentLogPlayerEvents.delete(instanceId);
+  }
+
+  private recordRecentLogPlayerEvent(instanceId: string, player: string, type: 'join' | 'leave'): void {
+    const now = Date.now();
+    let map = this.recentLogPlayerEvents.get(instanceId);
+    if (!map) {
+      map = new Map();
+      this.recentLogPlayerEvents.set(instanceId, map);
+    }
+    map.set(player.toLowerCase(), { type, at: now });
+    // Prune stale entries
+    for (const [key, entry] of map.entries()) {
+      if (now - entry.at > PLAYER_LOG_DEDUP_MS) {
+        map.delete(key);
+      }
+    }
+  }
+
+  private hasRecentLogPlayerEvent(instanceId: string, player: string, type: 'join' | 'leave'): boolean {
+    const map = this.recentLogPlayerEvents.get(instanceId);
+    if (!map) return false;
+    const entry = map.get(player.toLowerCase());
+    if (!entry) return false;
+    if (Date.now() - entry.at > PLAYER_LOG_DEDUP_MS) {
+      map.delete(player.toLowerCase());
+      return false;
+    }
+    return entry.type === type;
+  }
+
+  /**
+   * Inspects a live server console line against the template's optional `playerEvents`
+   * join/leave regexes for near-instant player activity detection (#193).
+   */
+  public ingestConsolePlayerEvent(instanceId: string, line: string): void {
+    const inst = this.db.getInstanceById(instanceId);
+    if (!inst || inst.status !== 'running') return;
+    const template = this.catalog.getTemplate(inst.gameId);
+    const playerEvents = template?.playerEvents;
+    if (!playerEvents || (!playerEvents.joinRegex && !playerEvents.leaveRegex)) return;
+
+    const trimmed = line.trim();
+    if (!trimmed) return;
+
+    let joinedPlayer: string | null = null;
+    let leftPlayer: string | null = null;
+
+    if (playerEvents.joinRegex) {
+      try {
+        const m = trimmed.match(new RegExp(playerEvents.joinRegex));
+        if (m?.[1]) joinedPlayer = m[1].trim();
+      } catch {
+        // Ignore malformed custom regex
+      }
+    }
+    if (!joinedPlayer && playerEvents.leaveRegex) {
+      try {
+        const m = trimmed.match(new RegExp(playerEvents.leaveRegex));
+        if (m?.[1]) leftPlayer = m[1].trim();
+      } catch {
+        // Ignore malformed custom regex
+      }
+    }
+
+    if (!joinedPlayer && !leftPlayer) return;
+
+    const currentSet = new Set(this.knownPlayers.get(instanceId) ?? this.statsCache.get(instanceId)?.players ?? []);
+    const cachedStats = this.statsCache.get(instanceId);
+    const maxPlayers =
+      cachedStats?.maxPlayers ?? (Number(inst.config.MAX_PLAYERS) || null);
+
+    if (joinedPlayer) {
+      if (currentSet.has(joinedPlayer)) return;
+      currentSet.add(joinedPlayer);
+      this.knownPlayers.set(instanceId, currentSet);
+      this.knownPlayerCounts.set(instanceId, currentSet.size);
+      this.recordRecentLogPlayerEvent(instanceId, joinedPlayer, 'join');
+      if (cachedStats) {
+        this.statsCache.set(instanceId, {
+          ...cachedStats,
+          playerCount: currentSet.size,
+          players: [...currentSet],
+        });
+      }
+      this.emit('player:activity', {
+        instanceId,
+        instanceName: inst.name,
+        joined: [joinedPlayer],
+        left: [],
+        countDelta: 1,
+        playerCount: currentSet.size,
+        maxPlayers,
+        source: 'log',
+      });
+      this.emit('instance:update', this.enrichInstance(inst));
+      return;
+    }
+
+    if (leftPlayer) {
+      const existed = currentSet.delete(leftPlayer);
+      this.knownPlayers.set(instanceId, currentSet);
+      this.knownPlayerCounts.set(instanceId, currentSet.size);
+      this.recordRecentLogPlayerEvent(instanceId, leftPlayer, 'leave');
+      if (cachedStats) {
+        this.statsCache.set(instanceId, {
+          ...cachedStats,
+          playerCount: existed ? currentSet.size : Math.max(0, (cachedStats.playerCount ?? 1) - 1),
+          players: [...currentSet],
+        });
+      }
+      this.emit('player:activity', {
+        instanceId,
+        instanceName: inst.name,
+        joined: [],
+        left: [leftPlayer],
+        countDelta: -1,
+        playerCount: this.statsCache.get(instanceId)?.playerCount ?? currentSet.size,
+        maxPlayers,
+        source: 'log',
+      });
+      this.emit('instance:update', this.enrichInstance(inst));
+    }
+  }
+
   private appendLog(instanceId: string, line: string): void {
     const entry = this.logs.append(instanceId, line);
     this.emit('console:line', { instanceId, line: entry.line, timestamp: entry.timestamp });
+    this.ingestConsolePlayerEvent(instanceId, entry.line);
   }
 
   private handleUnexpectedExit(instanceId: string, exitCode: number | null): void {
@@ -625,6 +786,8 @@ export class ServerOrchestrator extends EventEmitter {
 
     const cur = this.db.getInstanceById(instanceId);
     if (!cur || cur.status === 'stopping' || cur.status === 'stopped') return;
+
+    this.clearPlayerTracking(instanceId);
 
     // Exit code 0 without intentional stop = clean in-game shutdown (e.g., admin ran /stop)
     if (exitCode === 0) {
@@ -977,7 +1140,8 @@ export class ServerOrchestrator extends EventEmitter {
           requestedBy: input.requestedBy || 'admin',
           requestedById: input.requestedById ?? null,
           source: input.source ?? 'web',
-          channelId: input.channelId ?? (settings.discordNotifyChannelId || null),
+          // Never bind lease alerts back to a player channel (#191)
+          channelId: null,
           startedAt: new Date(nowMs).toISOString(),
           expiresAt: new Date(nowMs + durationMin * 60_000).toISOString(),
           maxExpiresAt: new Date(nowMs + settings.maxLeaseMinutes * 60_000).toISOString(),
@@ -988,6 +1152,11 @@ export class ServerOrchestrator extends EventEmitter {
         };
         this.db.createLease(lease);
       }
+
+      const idleDesc =
+        (input.idleTimeoutMinutes ?? settings.defaultIdleTimeoutMinutes) > 0
+          ? `auto-stops ${input.idleTimeoutMinutes ?? settings.defaultIdleTimeoutMinutes}m after empty`
+          : 'stops at nightly reboot';
 
       this.db.addAuditLog({
         actor: internalOpts.isWatchdogRestart ? 'Watchdog' : input.requestedBy || 'admin',
@@ -1001,12 +1170,23 @@ export class ServerOrchestrator extends EventEmitter {
         details: internalOpts.isWatchdogRestart
           ? `Auto-restarted ${instance.name} after unexpected crash`
           : input.temporary
-            ? `Started ${instance.name} with temporary lease (${input.durationMinutes ?? settings.defaultLeaseMinutes}m)`
+            ? `Temp-booted ${instance.name} (${idleDesc})`
             : `Started ${instance.name}`,
       });
 
       const enriched = this.enrichInstance(runningInst);
       this.emit('instance:update', enriched);
+      if (!internalOpts.isWatchdogRestart) {
+        this.emit('instance:audit', {
+          action: 'start',
+          instance: enriched,
+          actor: input.requestedBy || 'admin',
+          source: input.source ?? 'web',
+          summary: input.temporary
+            ? `Temp-booted **${enriched.name}** (${idleDesc})`
+            : `Started **${enriched.name}**`,
+        });
+      }
       return enriched;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1069,6 +1249,7 @@ export class ServerOrchestrator extends EventEmitter {
 
     this.db.deactivateLeasesForInstance(instance.id);
     this.statsCache.delete(instance.id);
+    this.clearPlayerTracking(instance.id);
 
     if (this.upnp) {
       try {
@@ -1097,6 +1278,15 @@ export class ServerOrchestrator extends EventEmitter {
 
     const enriched = this.enrichInstance(stopped);
     this.emit('instance:update', enriched);
+    if (actor !== 'LeaseReaper') {
+      this.emit('instance:audit', {
+        action: 'stop',
+        instance: enriched,
+        actor,
+        source,
+        summary: reason ? `Stopped **${enriched.name}** (${reason})` : `Stopped **${enriched.name}**`,
+      });
+    }
     return enriched;
   }
 
@@ -1114,7 +1304,6 @@ export class ServerOrchestrator extends EventEmitter {
       requestedBy: activeLease?.requestedBy ?? actor,
       requestedById: activeLease?.requestedById ?? undefined,
       source: activeLease?.source ?? 'web',
-      channelId: activeLease?.channelId ?? undefined,
     });
   }
 
@@ -1139,6 +1328,9 @@ export class ServerOrchestrator extends EventEmitter {
     return reply;
   }
 
+  /**
+   * Extends the empty-server idle grace timer on an active temporary boot (#184).
+   */
   extendLease(
     instanceIdOrSlug: string,
     extraMinutes: number,
@@ -1148,19 +1340,22 @@ export class ServerOrchestrator extends EventEmitter {
     const instance = this.db.getInstanceBySlugOrId(instanceIdOrSlug);
     if (!instance) throw new Error('Server instance not found.');
     const lease = this.db.getActiveLeaseForInstance(instance.id);
-    if (!lease) throw new Error(`"${instance.name}" does not have an active temporary lease.`);
+    if (!lease) throw new Error(`"${instance.name}" does not have an active temporary session.`);
 
-    const currentExpiry = new Date(lease.expiresAt).getTime();
-    const maxExpiry = new Date(lease.maxExpiresAt).getTime();
-    const nextExpiry = Math.min(currentExpiry + extraMinutes * 60_000, maxExpiry);
-
-    if (nextExpiry <= currentExpiry) {
-      throw new GuardrailError('This temporary lease has already reached its maximum allowed duration.');
+    const safeAdd = Math.max(5, Math.min(240, Math.round(extraMinutes || 30)));
+    const nextIdleMinutes = Math.min(1440, lease.idleTimeoutMinutes + safeAdd);
+    const addedMinutes = nextIdleMinutes - lease.idleTimeoutMinutes;
+    if (addedMinutes <= 0) {
+      throw new GuardrailError('Idle grace window has already reached the 24-hour maximum.');
     }
 
+    const nextExpiry = new Date(
+      Math.max(Date.now(), new Date(lease.expiresAt).getTime()) + addedMinutes * 60_000
+    ).toISOString();
+
     const updated = this.db.updateLease(lease.id, {
-      expiresAt: new Date(nextExpiry).toISOString(),
-      emptySince: null,
+      expiresAt: nextExpiry,
+      idleTimeoutMinutes: nextIdleMinutes,
       warningSentAt: null,
     })!;
 
@@ -1169,26 +1364,37 @@ export class ServerOrchestrator extends EventEmitter {
       source,
       action: 'lease.extend',
       instanceId: instance.id,
-      details: `Extended lease for ${instance.name} by ${Math.round((nextExpiry - currentExpiry) / 60_000)}m`,
+      details: `Extended idle auto-shutdown grace for ${instance.name} by +${addedMinutes}m (now ${nextIdleMinutes}m empty)`,
     });
 
     this.emit('instance:update', this.enrichInstance(instance));
     return updated;
   }
 
-  promoteToPermanent(instanceId: string, actor = 'admin'): ServerInstance {
+  promoteToPermanent(
+    instanceId: string,
+    actor = 'admin',
+    source: 'web' | 'discord' = 'web'
+  ): ServerInstance {
     const instance = this.db.getInstanceById(instanceId);
     if (!instance) throw new Error('Server instance not found.');
     this.db.deactivateLeasesForInstance(instance.id);
     this.db.addAuditLog({
       actor,
-      source: 'web',
+      source,
       action: 'lease.promote_permanent',
       instanceId: instance.id,
-      details: `Removed auto-shutdown lease for ${instance.name}`,
+      details: `Removed idle auto-shutdown for ${instance.name} (promoted to permanent)`,
     });
     const enriched = this.enrichInstance(instance);
     this.emit('instance:update', enriched);
+    this.emit('instance:audit', {
+      action: 'promote_permanent',
+      instance: enriched,
+      actor,
+      source,
+      summary: `Promoted **${enriched.name}** to permanent (removed idle auto-stop)`,
+    });
     return enriched;
   }
 
@@ -1196,6 +1402,7 @@ export class ServerOrchestrator extends EventEmitter {
     const instance = this.db.getInstanceById(instanceId);
     if (!instance || instance.status !== 'running') {
       this.statsCache.delete(instanceId);
+      this.clearPlayerTracking(instanceId);
       return null;
     }
     const template = this.catalog.getTemplate(instance.gameId);
@@ -1205,7 +1412,71 @@ export class ServerOrchestrator extends EventEmitter {
       const adapter = await this.runtimeManager.resolveAdapter(instance.runtime);
       const stats = await adapter.getStats(instance, template);
       if (stats) {
+        const prevCached = this.statsCache.get(instanceId);
         this.statsCache.set(instanceId, stats);
+
+        // Unified player activity tracking with boot-snapshot suppression & log-hook dedup (#193)
+        const currentNames = Array.from(new Set((stats.players ?? []).map((p) => p.trim()).filter(Boolean)));
+        const currentSet = new Set(currentNames);
+        const previousSet = this.knownPlayers.get(instanceId);
+        const previousCount = this.knownPlayerCounts.get(instanceId);
+        const isFirstSnapshot = previousSet === undefined && previousCount === undefined;
+
+        this.knownPlayers.set(instanceId, currentSet);
+        if (stats.playerCount !== null) {
+          this.knownPlayerCounts.set(instanceId, stats.playerCount);
+        }
+
+        if (!isFirstSnapshot) {
+          const prevSetSafe = previousSet ?? new Set<string>();
+          const hasNamedTracking = currentSet.size > 0 || prevSetSafe.size > 0;
+          if (hasNamedTracking) {
+            const joined = [...currentSet].filter(
+              (p) => !prevSetSafe.has(p) && !this.hasRecentLogPlayerEvent(instanceId, p, 'join')
+            );
+            const left = [...prevSetSafe].filter(
+              (p) => !currentSet.has(p) && !this.hasRecentLogPlayerEvent(instanceId, p, 'leave')
+            );
+            if (joined.length > 0 || left.length > 0) {
+              this.emit('player:activity', {
+                instanceId,
+                instanceName: instance.name,
+                joined,
+                left,
+                countDelta: joined.length - left.length,
+                playerCount: stats.playerCount,
+                maxPlayers: stats.maxPlayers,
+                source: 'query',
+              });
+            }
+          } else if (
+            stats.playerCount !== null &&
+            previousCount !== null &&
+            previousCount !== undefined &&
+            stats.playerCount !== previousCount
+          ) {
+            // Count-only fallback (e.g. Satisfactory HTTPS API without player usernames)
+            this.emit('player:activity', {
+              instanceId,
+              instanceName: instance.name,
+              joined: [],
+              left: [],
+              countDelta: stats.playerCount - previousCount,
+              playerCount: stats.playerCount,
+              maxPlayers: stats.maxPlayers,
+              source: 'query',
+            });
+          }
+        }
+
+        // Notify listeners (Web UI & Discord Splash Screen) if live player count or names changed
+        if (
+          !prevCached ||
+          prevCached.playerCount !== stats.playerCount ||
+          (prevCached.players?.join(',') ?? '') !== currentNames.join(',')
+        ) {
+          this.emit('instance:update', this.enrichInstance(instance));
+        }
       }
       return stats;
     } catch {
@@ -1508,6 +1779,7 @@ export class ServerOrchestrator extends EventEmitter {
 
     this.logs.clear(instance.id);
     this.statsCache.delete(instance.id);
+    this.clearPlayerTracking(instance.id);
     this.db.deleteInstance(instance.id);
     this.db.addAuditLog({
       actor,

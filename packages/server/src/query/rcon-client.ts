@@ -120,19 +120,78 @@ export async function sendSourceRconCommand(options: {
 
 export function parseRconPlayerCount(
   output: string,
-  opts: { listPlayersCountRegex?: string; listPlayersPattern?: string }
+  opts: { listPlayersCountRegex?: string; listPlayersPattern?: string; listPlayersNameRegex?: string }
 ): { count: number; players: string[] } {
   const trimmed = output.trim();
   if (!trimmed || /no players connected/i.test(trimmed)) {
     return { count: 0, players: [] };
   }
 
+  const rawLines = output.split(/\r?\n/);
+  const extractedNames: string[] = [];
+
+  if (opts.listPlayersNameRegex) {
+    try {
+      const nameRegex = new RegExp(opts.listPlayersNameRegex);
+      for (const rawLine of rawLines) {
+        const m = rawLine.match(nameRegex);
+        if (m) {
+          const candidate = (m[1] ?? m[0]).trim();
+          if (candidate && !extractedNames.includes(candidate)) {
+            extractedNames.push(candidate);
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed regex from custom template
+    }
+  }
+
   if (opts.listPlayersCountRegex) {
     const regex = new RegExp(opts.listPlayersCountRegex, 'i');
     const match = trimmed.match(regex);
     if (match && match[1]) {
-      return { count: Number.parseInt(match[1], 10) || 0, players: [] };
+      const count = Number.parseInt(match[1], 10) || 0;
+      if (count === 0) {
+        return { count: 0, players: [] };
+      }
+
+      if (extractedNames.length > 0) {
+        return { count, players: extractedNames };
+      }
+
+      // Built-in fallback 1: Minecraft `list` ("There are N of a max of M players online: a, b, c")
+      const mcColonIdx = trimmed.indexOf(':');
+      if (/players online\s*:/i.test(trimmed) && mcColonIdx !== -1) {
+        const afterColon = trimmed.slice(mcColonIdx + 1).trim();
+        if (afterColon) {
+          const names = afterColon
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (names.length > 0) {
+            return { count, players: Array.from(new Set(names)) };
+          }
+        }
+      }
+
+      // Built-in fallback 2: Multi-line indented list (e.g. Factorio "Online players (N):\n  Alice (online)")
+      const multiLines = rawLines.slice(1);
+      if (multiLines.length > 0) {
+        const names = multiLines
+          .map((line) => line.trim().replace(/\s*\(online\)\s*$/i, '').trim())
+          .filter((name) => name.length > 0 && !/^online players\b/i.test(name));
+        if (names.length > 0) {
+          return { count, players: Array.from(new Set(names)) };
+        }
+      }
+
+      return { count, players: [] };
     }
+  }
+
+  if (extractedNames.length > 0) {
+    return { count: extractedNames.length, players: extractedNames };
   }
 
   if (opts.listPlayersPattern) {
@@ -141,7 +200,12 @@ export function parseRconPlayerCount(
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter((l) => lineRegex.test(l));
-    return { count: lines.length, players: lines };
+    const players = lines.map((line) => {
+      const m = line.match(lineRegex);
+      if (m && m[1]) return m[1].trim();
+      return line;
+    });
+    return { count: lines.length, players };
   }
 
   return { count: 0, players: [] };

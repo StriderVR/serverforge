@@ -182,7 +182,7 @@ export type UpdateInstanceConfigInput = z.infer<typeof UpdateInstanceConfigInput
 export const StartInstanceInputSchema = z.object({
   temporary: z.boolean().optional().default(false),
   durationMinutes: z.number().int().min(15).max(1440).optional(),
-  idleTimeoutMinutes: z.number().int().min(0).max(480).optional(),
+  idleTimeoutMinutes: z.number().int().min(0).max(1440).optional(),
   requestedBy: z.string().optional(),
   requestedById: z.string().optional(),
   source: z.enum(['web', 'discord']).optional().default('web'),
@@ -244,9 +244,17 @@ export const SystemSettingsSchema = z.object({
   discordAllowedRoleIds: z.array(z.string()).default([]),
   discordAdminRoleIds: z.array(z.string()).default([]),
   discordNotifyChannelId: z.string().default(''),
+  discordAdminChannelId: z.string().default(''),
   discordStatusPanelChannelId: z.string().default(''),
   discordStatusPanelMessageId: z.string().default(''),
   discordPlayerActivityEnabled: z.boolean().default(false),
+  discordAdminFeedPlayerActivity: z.boolean().default(false),
+  discordAdminFeedServerAudit: z.boolean().default(true),
+  discordAdminFeedCrashes: z.boolean().default(true),
+  discordAdminFeedSecurityMaintenance: z.boolean().default(true),
+  discordAllowUserFirstCreate: z.boolean().default(true),
+  discordUserCreateAllowedGames: z.array(z.string()).default([]),
+  discordUserCreateMinFreeDiskGb: z.number().min(0).max(2000).default(10),
   githubRepo: z.string().default('StriderVR/serverforge'),
   autoUpdateOnBoot: z.boolean().default(false),
   dailyRebootEnabled: z.boolean().default(false),
@@ -464,6 +472,7 @@ export interface DiscordChannelSummary {
   name: string;
   categoryName: string | null;
   canSend: boolean;
+  everyoneCanSend?: boolean;
 }
 
 export interface DiscordRoleSummary {
@@ -472,6 +481,57 @@ export interface DiscordRoleSummary {
   colorHex: string;
   position: number;
 }
+
+export type DiscordAdminFeedCategory =
+  | 'player_activity'
+  | 'server_audit'
+  | 'crashes'
+  | 'security_maintenance'
+  | 'approvals';
+
+export interface PlayerActivityEvent {
+  instanceId: string;
+  instanceName: string;
+  joined: string[];
+  left: string[];
+  countDelta: number;
+  playerCount: number | null;
+  maxPlayers: number | null;
+  source: 'log' | 'query';
+}
+
+export const DiscordCreateRequestStatusSchema = z.enum(['pending', 'approved', 'denied']);
+export type DiscordCreateRequestStatus = z.infer<typeof DiscordCreateRequestStatusSchema>;
+
+export const DiscordCreateRequestReasonSchema = z.enum([
+  'duplicate_game',
+  'restricted_game',
+  'self_service_disabled',
+  'non_allowed_role',
+]);
+export type DiscordCreateRequestReason = z.infer<typeof DiscordCreateRequestReasonSchema>;
+
+export const DiscordCreateRequestSchema = z.object({
+  id: z.string(),
+  requestedBy: z.string(),
+  requestedById: z.string(),
+  gameId: z.string(),
+  gameName: z.string(),
+  serverName: z.string(),
+  config: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+  memoryLimitMb: z.number().int().positive().nullable().default(null),
+  reason: DiscordCreateRequestReasonSchema.default('duplicate_game'),
+  status: DiscordCreateRequestStatusSchema.default('pending'),
+  discordChannelId: z.string().nullable().default(null),
+  discordMessageId: z.string().nullable().default(null),
+  resolvedBy: z.string().nullable().default(null),
+  resolvedAt: z.string().nullable().default(null),
+  createdInstanceId: z.string().nullable().default(null),
+  denialReason: z.string().nullable().default(null),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type DiscordCreateRequest = z.infer<typeof DiscordCreateRequestSchema>;
 
 export interface DiscordDiscoveryStatus {
   connected: boolean;

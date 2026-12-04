@@ -143,13 +143,15 @@ async function main() {
   if (resumeResult.postRebootNotify) {
     const totalBooted = resumeResult.resumedIds.length + autoStartedIds.length;
     setTimeout(() => {
-      void sf.discord.sendChannelNotice(
-        'Server PC Back Online',
-        totalBooted > 0
-          ? `ServerForge v${sf.config.appVersion} is back online after reboot and automatically started ${totalBooted} game server(s).`
-          : `ServerForge v${sf.config.appVersion} is back online after reboot. Use \`/server start\` to boot a game server.`,
-        0x10b981
-      );
+      sf.discord.setMaintenanceBanner(null);
+      void sf.discord.sendAdminNotice('security_maintenance', {
+        title: 'Server PC Back Online',
+        description:
+          totalBooted > 0
+            ? `ServerForge v${sf.config.appVersion} is back online after reboot and automatically started ${totalBooted} game server(s).`
+            : `ServerForge v${sf.config.appVersion} is back online after reboot. Players can boot servers anytime from the App Splash Screen.`,
+        color: 0x10b981,
+      });
     }, 5000).unref?.();
   }
 

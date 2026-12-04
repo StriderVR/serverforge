@@ -6,6 +6,7 @@ import type { RuntimeAdapter, RuntimeStartResult } from './runtime-adapter.js';
 interface MockServerState {
   startedAt: number;
   players: string[];
+  playerCountOverride?: number | null;
   saveCount: number;
   heartbeatTimer?: NodeJS.Timeout;
   onLog: (line: string) => void;
@@ -29,7 +30,25 @@ export class MockRuntimeAdapter implements RuntimeAdapter {
     const state = this.running.get(instanceId);
     if (state) {
       state.players = [...players];
+      state.playerCountOverride = undefined;
       state.onLog(`[Mock] Active players updated: ${players.length > 0 ? players.join(', ') : '(empty)'}`);
+    }
+  }
+
+  /** Test helper to simulate count-only games (e.g. Satisfactory API) or null player counts. */
+  setSimulatedPlayerCount(instanceId: string, count: number | null): void {
+    const state = this.running.get(instanceId);
+    if (state) {
+      state.players = [];
+      state.playerCountOverride = count;
+    }
+  }
+
+  /** Test helper to emit a raw server console line (e.g. for testing playerEvents log regex hooks). */
+  emitConsoleLine(instanceId: string, line: string): void {
+    const state = this.running.get(instanceId);
+    if (state) {
+      state.onLog(line);
     }
   }
 
@@ -148,10 +167,14 @@ export class MockRuntimeAdapter implements RuntimeAdapter {
     const baseMem = Math.round(template.resources.minRamGb * 1024 * 0.45);
     const maxPlayers = Number(instance.config.MAX_PLAYERS) || 10;
 
+    const effectiveCount =
+      state.playerCountOverride !== undefined ? state.playerCountOverride : state.players.length;
+    const countForLoad = effectiveCount ?? 0;
+
     return {
-      cpuPercent: Number((4.5 + state.players.length * 2.1).toFixed(1)),
-      memoryMb: baseMem + state.players.length * 140,
-      playerCount: state.players.length,
+      cpuPercent: Number((4.5 + countForLoad * 2.1).toFixed(1)),
+      memoryMb: baseMem + countForLoad * 140,
+      playerCount: effectiveCount,
       maxPlayers,
       players: [...state.players],
       uptimeSeconds,

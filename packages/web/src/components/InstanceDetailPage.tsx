@@ -31,7 +31,7 @@ import type {
   InstanceUpdateCheckResult,
   RuntimeKind,
 } from '@serverforge/shared';
-import { api, formatHostSourceLabel, formatRemaining, type InstanceDetail, type InstanceWithJoin } from '../api';
+import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceDetail, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ConfirmDialogOptions } from './ConfirmModal';
 import { FactorioSetupCard, type FactorioConfigValues } from './FactorioSetupCard';
@@ -578,7 +578,7 @@ export function InstanceDetailPage({
             {detail.activeLease && (
               <span className="badge badge-lease tabular">
                 <Clock size={11} />
-                Temp lease: {formatRemaining(detail.activeLease.expiresAt)} left (by {detail.activeLease.requestedBy})
+                {formatIdleLeaseBadge(detail, template)} (by {detail.activeLease.requestedBy})
               </span>
             )}
           </div>
@@ -608,14 +608,15 @@ export function InstanceDetailPage({
               <button
                 className="btn"
                 disabled={busy}
+                title="Stays online while players are connected; saves & stops automatically once empty"
                 onClick={() =>
                   runAction(
-                    () => api.startInstance(detail.id, { temporary: true, durationMinutes: 180 }),
-                    'Temporary 3h session started.'
+                    () => api.startInstance(detail.id, { temporary: true }),
+                    'Temp Boot started (auto-stops after empty grace).'
                   )
                 }
               >
-                <Timer size={14} /> Temp Boot (3h)
+                <Timer size={14} /> Temp Boot
               </button>
             </>
           ) : (
@@ -848,16 +849,18 @@ export function InstanceDetailPage({
             <button
               className="btn btn-sm"
               disabled={busy}
-              onClick={() => runAction(() => api.extendLease(detail.id, 60), 'Extended temporary lease by +1 hour.')}
+              onClick={() =>
+                runAction(() => api.extendLease(detail.id, 30), 'Extended empty-server idle grace by +30 minutes.')
+              }
             >
-              <Clock size={13} /> Extend +1h
+              <Clock size={13} /> +30m Idle Grace
             </button>
             <button
               className="btn btn-sm"
               disabled={busy}
-              onClick={() => runAction(() => api.promoteLease(detail.id), 'Removed temporary timer (now permanent).')}
+              onClick={() => runAction(() => api.promoteLease(detail.id), 'Removed idle auto-shutdown (now permanent).')}
             >
-              Keep Permanent
+              Make Permanent
             </button>
           </div>
         )}
