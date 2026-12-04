@@ -294,8 +294,29 @@ export const SystemSettingsSchema = z.object({
   httpsKeyPath: z.string().default(''),
   updateChannel: z.enum(['stable', 'experimental']).default('stable'),
   githubIssueToken: z.string().default(''),
+  sleepGuardEnabled: z.boolean().default(true),
+  windowsToastEnabled: z.boolean().default(false),
+  windowsToastOnCrash: z.boolean().default(true),
+  windowsToastOnLowDisk: z.boolean().default(true),
+  windowsToastOnUpdateReady: z.boolean().default(true),
+  windowsToastOnRebootWarning: z.boolean().default(true),
 });
 export type SystemSettings = z.infer<typeof SystemSettingsSchema>;
+
+export interface SleepGuardStatus {
+  platform: string;
+  supported: boolean;
+  enabled: boolean;
+  active: boolean;
+  runningServerCount: number;
+  lastError: string | null;
+}
+
+export interface WindowsToastTestResult {
+  ok: boolean;
+  supported: boolean;
+  message: string;
+}
 
 export type BugReportCategory =
   | 'networking'

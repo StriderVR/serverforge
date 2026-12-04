@@ -280,7 +280,9 @@ export function SettingsPage({
         </button>
       </div>
 
-      {activeTab === 'general' && <GeneralGuardrailsTab settings={settings} onChange={patchSettings} />}
+      {activeTab === 'general' && (
+        <GeneralGuardrailsTab settings={settings} onChange={patchSettings} onToast={onToast} />
+      )}
 
       {activeTab === 'security' && (
         <SecurityTab

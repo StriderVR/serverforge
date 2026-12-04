@@ -70,6 +70,8 @@ import {
 import { ModrinthService, resolveWorldDatapacksDir } from '../services/modrinth-service.js';
 import { NetworkAddressService, normalizeDuckDnsDomain } from '../services/network-service.js';
 import { GuardrailError, ServerOrchestrator } from '../services/orchestrator.js';
+import { SleepGuardService, type SleepGuardSpawnFn } from '../services/sleep-guard-service.js';
+import { WindowsToastService, type WindowsToastExecFn } from '../services/windows-toast-service.js';
 import {
   buildSecurityHealthReport,
   detectProcessElevation,
@@ -124,6 +126,8 @@ export interface CreateAppOptions extends Partial<AppConfig> {
     'wslAvailableOverride' | 'wslStatusOverride' | 'execWsl' | 'findOptions'
   >;
   factorioSpawnCreateMap?: SpawnCreateMapFn;
+  sleepGuardSpawnWorker?: SleepGuardSpawnFn;
+  windowsToastExecImpl?: WindowsToastExecFn;
 }
 
 export interface ServerForgeApp {
@@ -153,6 +157,8 @@ export interface ServerForgeApp {
   smartImport: SmartImportService;
   updater: UpdaterService;
   maintenance: MaintenanceService;
+  sleepGuard: SleepGuardService;
+  windowsToast: WindowsToastService;
   close: () => Promise<void>;
 }
 
@@ -173,6 +179,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     updaterInstallModeOverride,
     factorioProbeOptions,
     factorioSpawnCreateMap,
+    sleepGuardSpawnWorker,
+    windowsToastExecImpl,
     ...configOverrides
   } = overrides;
   const config = loadConfig(configOverrides);
@@ -273,6 +281,16 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   const leaseReaper = new LeaseReaper(config, db, catalog, orchestrator);
   const discord = new DiscordBotService(config, db, catalog, orchestrator, fetchImpl);
   const smartImport = new SmartImportService();
+  const sleepGuard = new SleepGuardService({
+    platform: platformOverride,
+    disableOsExec: config.runtimeMode === 'mock' && !sleepGuardSpawnWorker,
+    spawnWorker: sleepGuardSpawnWorker,
+  });
+  const windowsToast = new WindowsToastService({
+    platform: platformOverride,
+    disableOsExec: config.runtimeMode === 'mock' && !windowsToastExecImpl,
+    execImpl: windowsToastExecImpl,
+  });
   const updater = new UpdaterService(config, db, orchestrator, fetchImpl, updaterInstallModeOverride);
   const maintenance = new MaintenanceService(config, db, orchestrator, updater, osRebootExecutor);
   discordStatusFn = () => discord.getStatus();
@@ -837,7 +855,18 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       discord.scheduleStatusPanelUpdate();
     }
 
+    sleepGuard.sync(orchestrator.getRunningCount(), updated.sleepGuardEnabled);
+
     return secretVault.sanitizeSettingsForApi(updated);
+  });
+
+  app.get('/api/host/sleep-guard', { preHandler: requireAuth }, async () => {
+    const settings = db.getSettings(config.publicHost);
+    return sleepGuard.sync(orchestrator.getRunningCount(), settings.sleepGuardEnabled);
+  });
+
+  app.post('/api/settings/toast/test', { preHandler: requireAuth }, async () => {
+    return windowsToast.sendTestToast();
   });
 
   app.get('/api/security/health', { preHandler: requireAuth }, async (req) => {
@@ -2978,10 +3007,16 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
   });
 
+  const syncSleepGuardState = () => {
+    const settings = db.getSettings(config.publicHost);
+    sleepGuard.sync(orchestrator.getRunningCount(), settings.sleepGuardEnabled);
+  };
+
   orchestrator.on('console:line', (data) => {
     broadcast({ type: 'console:line', ...data });
   });
   orchestrator.on('instance:update', (instance) => {
+    syncSleepGuardState();
     broadcast({
       type: 'instance:update',
       instance: {
@@ -2991,9 +3026,19 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     });
   });
   orchestrator.on('instance:deleted', (instanceId) => {
+    syncSleepGuardState();
     broadcast({ type: 'instance:deleted', instanceId });
   });
   orchestrator.on('instance:crash', ({ instance, crash }) => {
+    const settings = db.getSettings(config.publicHost);
+    windowsToast.notify(
+      'crash',
+      `Server Crashed: ${instance.name}`,
+      crash.halted
+        ? `${instance.name} hit the crash-loop limit and was halted. Open ServerForge to inspect logs.`
+        : `${instance.name} exited unexpectedly (code ${crash.exitCode ?? 'unknown'}).`,
+      settings
+    );
     broadcast({
       type: 'instance:crash',
       instanceId: instance.id,
@@ -3025,6 +3070,10 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       rebooting: 0xef4444,
       online: 0x10b981,
     };
+    if (notice.kind === 'warning' || notice.kind === 'rebooting') {
+      const settings = db.getSettings(config.publicHost);
+      windowsToast.notify('reboot_warning', titleMap[notice.kind], notice.message, settings);
+    }
     void discord.sendChannelNotice(titleMap[notice.kind], notice.message, colorMap[notice.kind]);
   });
 
@@ -3032,6 +3081,15 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     if (wsClients.size === 0) return;
     try {
       const metrics = await telemetry.getHostMetrics(orchestrator.getRunningCount());
+      if (metrics.diskFreeGb > 0 && metrics.diskFreeGb < 5) {
+        const settings = db.getSettings(config.publicHost);
+        windowsToast.notify(
+          'low_disk',
+          'ServerForge Low Disk Space Warning',
+          `Only ${metrics.diskFreeGb.toFixed(1)} GB free on the host drive. Free up space to avoid world corruption.`,
+          settings
+        );
+      }
       broadcast({ type: 'host:metrics', metrics });
     } catch {
       // ignore transient telemetry error
@@ -3116,6 +3174,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       sock.close();
     }
     wsClients.clear();
+    sleepGuard.close();
     await app.close();
     db.close();
   };
@@ -3149,6 +3208,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     smartImport,
     updater,
     maintenance,
+    sleepGuard,
+    windowsToast,
     close,
   };
 }

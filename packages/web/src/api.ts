@@ -58,6 +58,7 @@ import type {
   SecurityHealthReport,
   ServerInstance,
   ServerLease,
+  SleepGuardStatus,
   StartInstanceInput,
   SwitchMinecraftLoaderInput,
   SwitchMinecraftLoaderResult,
@@ -73,6 +74,7 @@ import type {
   UpdaterStatus,
   UpnpInstanceStatus,
   UpnpMappingRecord,
+  WindowsToastTestResult,
   UpnpMode,
   UpnpRouterInfo,
   WindowsAutostartStatus,
@@ -791,6 +793,14 @@ export const api = {
         body: JSON.stringify(payload),
       }
     ),
+
+  // Windows Always-On Host: Sleep Guard (#95) & Desktop Toasts (#96)
+  getSleepGuardStatus: () => request<SleepGuardStatus>('/api/host/sleep-guard'),
+  sendTestToast: () =>
+    request<WindowsToastTestResult>('/api/settings/toast/test', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 
   deleteInstance: (id: string) =>
     request<{ ok: boolean }>(`/api/instances/${id}`, { method: 'DELETE' }),

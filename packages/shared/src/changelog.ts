@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.8.0',
+    title: 'Windows Native Polish — System Tray, Sleep/Hibernation Guard & Desktop Toast Alerts',
+    summary:
+      'Turns ServerForge.exe into a seamless always-on Windows 11 background host using pure Windows built-ins (zero Electron overhead): System Tray hide-to-tray mode, automatic Sleep & Hibernation Guard while servers run, and opt-in Windows Desktop Toast notifications.',
+    added: [
+      'Windows System Tray Icon & Hide-to-Tray Mode: ServerForge.exe starts quietly in the Windows 11 System Tray with a live running-server tooltip, Show/Hide Console toggle, Open Dashboard, Check for Updates, Quit Safely, and --console / --no-tray CLI flags (#93).',
+      'Windows Sleep & Hibernation Guard: automatically acquires a Win32 SetThreadExecutionState wake-lock whenever 1 or more servers are running and releases it as soon as all servers stop, with a live status indicator in Settings -> General (#95).',
+      'Opt-In Windows Desktop Toast Notifications: non-blocking native Windows 11 toast alerts for Server Crash, Low Disk Space, Update Ready, and Scheduled Reboot Warnings with per-event toggles and a Send Test Toast button in Settings -> General (#96).',
+    ],
+  },
+  {
     version: '1.7.0',
     title: 'Networking Polish — Per-Game Port Metadata, Alternate-Port Hints & How to Connect Guide',
     summary:
@@ -22,6 +33,7 @@ export const RELEASE_NOTES: ReleaseNoteEntry[] = [
       'Per-game network metadata across all 7 built-in templates (WAN requirements, per-port notes, alternate-port hints such as Satisfactory 15777/18888, and router coexistence notes) (#48).',
       'Automatic Port Offset Active banner and audit notices whenever two servers share a default port (such as Satisfactory and Ark: Survival Ascended on 7777) (#48).',
       'Dedicated "How to Connect" tab on every Server Detail page with live Online (WAN/DuckDNS) & Home Wi-Fi (LAN) join addresses, interpolated step-by-step join guides, and 1-click "Copy Instructions for Friends" for Discord (#60).',
+      'Double-NAT & CGNAT WAN IP classification in UPnP router discovery plus deterministic unit test coverage for UPnP 718 conflicts, IGDv2, timeouts, and non-admin Windows Firewall .ps1 fallback (#53).',
     ],
     changed: [
       'Legacy on-disk satisfactory.yaml templates are automatically normalized on startup to include 7777 TCP+UDP, 8888 TCP Reliable Messaging, alternate-port hints, and router notes (#48).',
