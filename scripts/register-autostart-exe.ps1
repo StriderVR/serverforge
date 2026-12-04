@@ -38,9 +38,15 @@ if (Test-Path $ShortcutPath) {
 }
 
 if ($OpenFirewallPort) {
-    New-NetFirewallRule -DisplayName "ServerForge Dashboard" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -ErrorAction SilentlyContinue | Out-Null
-    Write-Host "[OK] Opened Windows Firewall inbound TCP port 3000." -ForegroundColor Green
+    Get-NetFirewallRule -DisplayName "ServerForge Dashboard" -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    New-NetFirewallRule -DisplayName "ServerForge Dashboard" -Direction Inbound -Program $ResolvedExe -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow -ErrorAction SilentlyContinue | Out-Null
+    Write-Host "[OK] Opened least-privilege Private-profile Windows Firewall rule for ServerForge.exe (TCP 3000)." -ForegroundColor Green
 }
+
+# Silence interactive Windows Firewall "Allow access" desktop popups on the Private profile
+# (Windows Firewall remains 100% enabled with default-block inbound; only explicit ServerForge rules allow game ports)
+Set-NetFirewallProfile -Profile Private -NotifyOnListen False -ErrorAction SilentlyContinue
+Write-Host "[OK] Silenced interactive Windows Firewall desktop popups on Private profile (Firewall stays ON, default-block inbound)." -ForegroundColor Green
 
 # Check Windows Auto-Logon so unattended reboots sign in and fire the logon task
 $Winlogon = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue

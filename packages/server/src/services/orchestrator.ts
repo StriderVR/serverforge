@@ -143,6 +143,9 @@ export class ServerOrchestrator extends EventEmitter {
 
   attachFirewallService(firewall: FirewallService): void {
     this.firewall = firewall;
+    this.runtimeManager.native.setBeforeSpawnHook(async (instance, template, exePath, onLog) => {
+      await firewall.ensurePreLaunchRules(instance, template, exePath, onLog);
+    });
   }
 
   attachUpnpService(upnp: UpnpService): void {

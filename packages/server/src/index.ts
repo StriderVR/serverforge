@@ -29,6 +29,12 @@ async function main() {
   sf.maintenance.start(60_000);
   await sf.discord.start();
 
+  try {
+    await sf.firewall.ensurePrivatePopupsSilenced((line) => console.log(line));
+  } catch {
+    // Non-fatal: startup continues even if Windows Firewall cmdlets are unavailable
+  }
+
   await sf.app.listen({ host: sf.config.host, port: sf.config.port });
 
   const scheme = sf.httpsActive ? 'https' : 'http';

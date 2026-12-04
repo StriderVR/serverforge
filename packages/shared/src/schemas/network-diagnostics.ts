@@ -61,6 +61,8 @@ export interface FirewallStatus {
   networkProfile: WindowsNetworkProfileKind;
   profileName: string | null;
   publicProfileWarning: boolean;
+  notifyOnListenEnabled?: boolean | null;
+  resolvedProgramPath?: string | null;
   internalExposureWarnings: string[];
   appBlockWarnings: string[];
   ports: FirewallPortStatus[];
@@ -71,6 +73,7 @@ export interface FirewallStatus {
 
 export const FirewallApplyInputSchema = z.object({
   switchProfileToPrivate: z.boolean().optional().default(false),
+  suppressFirewallPopups: z.boolean().optional().default(true),
 });
 export type FirewallApplyInput = z.input<typeof FirewallApplyInputSchema>;
 

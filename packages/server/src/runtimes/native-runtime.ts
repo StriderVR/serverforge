@@ -7,6 +7,7 @@ import type { GameTemplate, InstanceRuntimeStats, ServerInstance } from '@server
 import { buildTemplateVariables, renderTemplateString } from '../catalog/catalog-service.js';
 import type { QueryService } from '../query/query-service.js';
 import type { CurseForgeService } from '../services/curseforge-service.js';
+import { resolveInstanceExecutablePath } from '../services/firewall-service.js';
 import { parsePropertiesFile } from '../services/import-service.js';
 import {
   MinecraftLoaderService,
@@ -708,10 +709,18 @@ export function applySafeModpackUpgrade(
   return { replacedCount, preservedEntries: skippedPreserved };
 }
 
+export type BeforeNativeSpawnHook = (
+  instance: ServerInstance,
+  template: GameTemplate,
+  exePath: string | null,
+  onLog: (line: string) => void
+) => Promise<void>;
+
 export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
   public readonly kind = 'native' as const;
   private readonly processes = new Map<string, ManagedProcess>();
   private readonly dataDir: string;
+  private beforeSpawnHook: BeforeNativeSpawnHook | null = null;
 
   constructor(
     private readonly toolsDir: string,
@@ -723,6 +732,10 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     dataDir?: string
   ) {
     this.dataDir = dataDir ?? path.dirname(toolsDir);
+  }
+
+  setBeforeSpawnHook(hook: BeforeNativeSpawnHook | null): void {
+    this.beforeSpawnHook = hook;
   }
 
   async isAvailable(): Promise<boolean> {
@@ -1842,6 +1855,33 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
 
     const cwd = nativeSpec.workingSubdir ? path.join(serverDir, nativeSpec.workingSubdir) : serverDir;
     fs.mkdirSync(cwd, { recursive: true });
+
+    if (this.beforeSpawnHook) {
+      let firewallTargetExe: string | null = null;
+      if (customLaunch?.wslUdpBridge) {
+        firewallTargetExe = process.execPath;
+      } else if (/^(?:cmd|powershell|pwsh|bash|sh|wsl|java)(?:\.exe)?$/i.test(path.basename(exePath))) {
+        const javaHomeBin = env.JAVA_HOME ? path.join(env.JAVA_HOME, 'bin', isWin ? 'java.exe' : 'java') : null;
+        if (javaHomeBin && fs.existsSync(javaHomeBin)) {
+          firewallTargetExe = path.resolve(javaHomeBin);
+        } else {
+          firewallTargetExe = resolveInstanceExecutablePath(serverDir, this.toolsDir, instance, template);
+        }
+      } else if (path.isAbsolute(exePath)) {
+        firewallTargetExe = exePath;
+      } else {
+        const candidate = path.join(cwd, exePath);
+        firewallTargetExe = fs.existsSync(candidate)
+          ? path.resolve(candidate)
+          : resolveInstanceExecutablePath(serverDir, this.toolsDir, instance, template);
+      }
+
+      try {
+        await this.beforeSpawnHook(instance, template, firewallTargetExe, onLog);
+      } catch (err) {
+        onLog(`[Firewall] Pre-launch preparation skipped: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
 
     let udpBridge: WslUdpBridge | undefined;
     if (customLaunch?.wslUdpBridge) {
