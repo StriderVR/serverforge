@@ -13,6 +13,8 @@ export interface InstancePortGuideEntry {
   exposure: PortExposure;
   internalOnly: boolean;
   primary: boolean;
+  requiredForWan?: boolean;
+  alternatePortHint?: number;
   note?: string;
 }
 
@@ -32,6 +34,7 @@ export interface InstanceNetworkGuide {
   effectiveHost: string;
   ports: InstancePortGuideEntry[];
   routerNotes: string[];
+  portOffsetNotices?: string[];
   copyableRouterText: string;
   prerequisites: NetworkPrerequisiteItem[];
 }
@@ -158,6 +161,9 @@ export interface UpnpRouterInfo {
   modelName: string | null;
   routerIp: string | null;
   externalIp: string | null;
+  wanIpClassification?: 'public' | 'double_nat' | 'cgnat' | 'unknown';
+  doubleNatWarning?: boolean;
+  cgnatWarning?: boolean;
   serviceType: string | null;
   existingMappings: UpnpExistingRouterMapping[];
   error: string | null;

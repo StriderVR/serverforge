@@ -210,4 +210,145 @@ describe('Opt-In UPnP IGD / NAT-PMP Automatic Router Port Forwarding (Issue #52)
     expect(deleteCalls).toContainEqual({ port: '27777', proto: 'UDP' });
     expect(sf.db.listUpnpMappings()).toHaveLength(0);
   });
+
+  it('handles IGDv2 discovery, 718 ConflictInMappingEntry, router timeout/disabled, and Double-NAT/CGNAT WAN classification (#53)', async () => {
+    // 1. IGDv2 XML preference over IGDv1
+    const igdV2Xml = `<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+  <device>
+    <friendlyName>ASUS RT-AX86U</friendlyName>
+    <modelName>RT-AX86U</modelName>
+    <deviceList>
+      <device>
+        <serviceList>
+          <service>
+            <serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>
+            <controlURL>/ctl/IPConnV1</controlURL>
+          </service>
+          <service>
+            <serviceType>urn:schemas-upnp-org:service:WANIPConnection:2</serviceType>
+            <controlURL>/ctl/IPConnV2</controlURL>
+          </service>
+        </serviceList>
+      </device>
+    </deviceList>
+  </device>
+</root>`;
+    const parsedV2 = parseIgdDeviceDescription(igdV2Xml, 'http://192.168.50.1:49152/rootDesc.xml');
+    expect(parsedV2).not.toBeNull();
+    expect(parsedV2!.protocol).toBe('upnp-igd-v2');
+    expect(parsedV2!.serviceType).toBe('urn:schemas-upnp-org:service:WANIPConnection:2');
+    expect(parsedV2!.controlUrl).toBe('http://192.168.50.1:49152/ctl/IPConnV2');
+
+    // 2. End-to-end 718 ConflictInMappingEntry + Double-NAT (RFC1918 WAN IP) via IGDv2
+    const dataDir = makeTempDir();
+    tempDirs.push(dataDir);
+    let simulatedWanIp = '192.168.0.15'; // Double-NAT private WAN IP
+    let ssdpLocations = ['http://192.168.50.1:49152/rootDesc.xml'];
+
+    const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'http://192.168.50.1:49152/rootDesc.xml') {
+        return new Response(igdV2Xml, { status: 200 });
+      }
+      if (url === 'http://192.168.50.1:49152/ctl/IPConnV2') {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const soapAction = headers.SOAPAction || '';
+        if (soapAction.includes('#GetExternalIPAddress')) {
+          return new Response(`<NewExternalIPAddress>${simulatedWanIp}</NewExternalIPAddress>`, { status: 200 });
+        }
+        if (soapAction.includes('#AddPortMapping')) {
+          return new Response(
+            '<s:Fault><detail><UPnPError><errorCode>718</errorCode><errorDescription>ConflictInMappingEntry</errorDescription></UPnPError></detail></s:Fault>',
+            { status: 500 }
+          );
+        }
+        return new Response('<ok/>', { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const sf = await createServerForgeApp({
+      dataDir,
+      runtimeMode: 'mock',
+      fetchImpl: mockFetch,
+      detectDuckDnsDomainsImpl: async () => [],
+      detectLanIpImpl: () => '192.168.50.100',
+      ssdpDiscoverImpl: async () => ssdpLocations,
+    });
+    apps.push(sf);
+
+    sf.db.saveSettings({ hostRamReserveGb: 1, maxConcurrentServers: 4 }, '127.0.0.1');
+    sf.telemetry.getMemorySnapshot = async () => ({ totalGb: 32, usedGb: 8, freeGb: 24 });
+
+    const setupRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'password1234' },
+    });
+    const headers = { cookie: setupRes.headers['set-cookie'] as string };
+
+    // Double-NAT discovery
+    const doubleNatDisc = await sf.app.inject({
+      method: 'POST',
+      url: '/api/network/upnp/discover',
+      headers,
+      payload: {},
+    });
+    expect(doubleNatDisc.statusCode).toBe(200);
+    const doubleNatBody = doubleNatDisc.json();
+    expect(doubleNatBody.router.found).toBe(true);
+    expect(doubleNatBody.router.protocol).toBe('upnp-igd-v2');
+    expect(doubleNatBody.router.externalIp).toBe('192.168.0.15');
+    expect(doubleNatBody.router.doubleNatWarning).toBe(true);
+
+    // CGNAT discovery (100.64.0.0/10)
+    simulatedWanIp = '100.64.22.9';
+    const cgnatDisc = await sf.app.inject({
+      method: 'POST',
+      url: '/api/network/upnp/discover',
+      headers,
+      payload: {},
+    });
+    expect(cgnatDisc.statusCode).toBe(200);
+    expect(cgnatDisc.json().router.externalIp).toBe('100.64.22.9');
+    expect(cgnatDisc.json().router.cgnatWarning).toBe(true);
+
+    // 718 ConflictInMappingEntry surfaces friendly diagnostic without persisting a fake mapping
+    const fac = sf.orchestrator.createInstance({
+      name: 'Factorio Conflict Test',
+      gameId: 'factorio',
+      ports: { game: 34197, rcon: 27015 },
+      config: {},
+      startImmediately: false,
+    });
+    await sf.orchestrator.startInstance(fac.id, { temporary: false });
+
+    const patchRes = await sf.app.inject({
+      method: 'PATCH',
+      url: `/api/instances/${fac.id}/upnp`,
+      headers,
+      payload: { upnpMode: 'enabled' },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    const upnpState = patchRes.json();
+    expect(upnpState.activeMappings).toHaveLength(0);
+    expect(upnpState.lastAttempts).toHaveLength(1);
+    expect(upnpState.lastAttempts[0].ok).toBe(false);
+    expect(upnpState.lastAttempts[0].errorCode).toBe('718');
+    expect(upnpState.lastAttempts[0].message).toContain('34197/UDP');
+
+    // Router timeout / UPnP disabled (SSDP returns empty list)
+    ssdpLocations = [];
+    const timeoutDisc = await sf.app.inject({
+      method: 'POST',
+      url: '/api/network/upnp/discover',
+      headers,
+      payload: {},
+    });
+    expect(timeoutDisc.statusCode).toBe(200);
+    const timeoutBody = timeoutDisc.json();
+    expect(timeoutBody.router.found).toBe(false);
+    expect(timeoutBody.router.error).toBeTruthy();
+  });
 });

@@ -9,6 +9,10 @@ connectSteps:
   - "Launch Palworld and click Join Multiplayer Game."
   - "At the bottom of the server browser, enter {address} into the direct-connect field."
   - "If the server requires a join password, check Enter Password and click Connect."
+networkNotes:
+  - "Palworld requires its UDP Game Port (default 8211) forwarded externally for direct IP connections."
+  - "The Steam Query UDP port (default 27015) is optional and only needed if listing on the public Community Servers browser."
+  - "Keep REST API (8212) and RCON (25575) strictly local — never forward them on your router."
 resources:
   minRamGb: 8
   recommendedRamGb: 16
@@ -19,20 +23,30 @@ ports:
     defaultPort: 8211
     protocol: udp
     primary: true
+    requiredForWan: true
+    alternatePortHint: 8221
+    notes: "Primary Palworld multiplayer UDP port."
   - key: query
     label: "Steam Query Port"
     defaultPort: 27015
     protocol: udp
+    requiredForWan: false
+    alternatePortHint: 27025
+    notes: "Optional Steam server browser query port (not needed for direct IP connect)."
   - key: rest
     label: "REST API Port"
     defaultPort: 8212
     protocol: tcp
     internalOnly: true
+    requiredForWan: false
+    notes: "Local REST API for ServerForge player/broadcast integration — do NOT forward."
   - key: rcon
     label: "RCON Port"
     defaultPort: 25575
     protocol: tcp
     internalOnly: true
+    requiredForWan: false
+    notes: "Local RCON admin console — do NOT forward on your router."
 runtimes:
   preferred: native
   docker:

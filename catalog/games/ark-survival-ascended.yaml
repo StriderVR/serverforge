@@ -9,6 +9,10 @@ connectSteps:
   - "Launch Ark: Survival Ascended and wait for any server mods to finish syncing if prompted."
   - "Open the in-game console (~) and run: open {address}"
   - "Alternatively, go to Join Game -> Unofficial (enable Show Player Servers) and search for the server name."
+networkNotes:
+  - "Ark: Survival Ascended requires both the Game UDP port (default 7777) and the Peer UDP port (Game Port + 1, default 7778) forwarded externally."
+  - "Shares default port 7777 with Satisfactory — if both are installed, ServerForge auto-offsets the newer server (or use alternate ports 7787/7788)."
+  - "Keep the RCON port strictly local — never forward RCON on your router."
 resources:
   minRamGb: 12
   recommendedRamGb: 16
@@ -19,15 +23,23 @@ ports:
     defaultPort: 7777
     protocol: udp
     primary: true
+    requiredForWan: true
+    alternatePortHint: 7787
+    notes: "Primary gameplay UDP port. Shares default 7777 with Satisfactory — use 7787 if hosting both."
   - key: peer
     label: "Peer Port"
     defaultPort: 7778
     protocol: udp
+    requiredForWan: true
+    alternatePortHint: 7788
+    notes: "Required peer UDP port (always keep at Game Port + 1)."
   - key: rcon
     label: "RCON Port"
     defaultPort: 27020
     protocol: tcp
     internalOnly: true
+    requiredForWan: false
+    notes: "Local admin console only — do NOT forward on your router."
 runtimes:
   preferred: native
   native:

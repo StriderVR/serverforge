@@ -9,6 +9,9 @@ connectSteps:
   - "Launch Satisfactory and open Server Manager from the main menu."
   - "Click Add Server, enter {host} as the Address and {port} as the Port, then confirm."
   - "Accept the server certificate prompt if shown, select the server, and click Join Game."
+networkNotes:
+  - "Satisfactory 1.1+ requires BOTH the Game & API port (7777 TCP + UDP) and the Reliable Messaging port (8888 TCP) with 1:1 external-to-internal port mapping."
+  - "If your router rejects port 7777 or 8888 (or if you also host Ark: Survival Ascended on 7777), switch to alternate ports such as 15777 (Game) and 18888 (Reliable) in Configuration."
 resources:
   minRamGb: 6
   recommendedRamGb: 12
@@ -19,10 +22,16 @@ ports:
     defaultPort: 7777
     protocol: both
     primary: true
+    requiredForWan: true
+    alternatePortHint: 15777
+    notes: "Used for gameplay, Server Manager HTTPS API, and Lightweight Query (TCP + UDP). Shares default 7777 with Ark: ASA."
   - key: reliable
     label: "Reliable Messaging Port (1.1+)"
     defaultPort: 8888
     protocol: tcp
+    requiredForWan: true
+    alternatePortHint: 18888
+    notes: "Required by Satisfactory 1.1+ for Reliable Messaging transport (TCP). External and internal port numbers must match 1:1."
 runtimes:
   preferred: native
   docker:

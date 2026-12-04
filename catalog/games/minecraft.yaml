@@ -15,6 +15,9 @@ connectSteps:
   - "Open Minecraft: Java Edition using the matching game version (and loader/mods if modded)."
   - "Click Multiplayer -> Add Server (or Direct Connection)."
   - "Enter {address} as the Server Address and click Join Server."
+networkNotes:
+  - "Minecraft Java Edition only requires its TCP Game Port (default 25565) forwarded externally."
+  - "Keep the RCON port strictly local — never forward RCON on your router."
 resources:
   minRamGb: 2
   recommendedRamGb: 4
@@ -25,11 +28,16 @@ ports:
     defaultPort: 25565
     protocol: tcp
     primary: true
+    requiredForWan: true
+    alternatePortHint: 25566
+    notes: "Primary Minecraft Java Edition TCP port."
   - key: rcon
     label: "RCON Port"
     defaultPort: 25575
     protocol: tcp
     internalOnly: true
+    requiredForWan: false
+    notes: "Local RCON admin console — do NOT forward on your router."
 runtimes:
   preferred: native
   docker:

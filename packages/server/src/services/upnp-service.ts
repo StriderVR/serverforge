@@ -75,6 +75,21 @@ export function isPrivateLanIpv4(host: string): boolean {
   return false;
 }
 
+/**
+ * Classifies a router-reported external WAN IPv4 address for Double-NAT (RFC1918)
+ * and Carrier-Grade NAT (RFC6598 100.64.0.0/10) diagnostics.
+ */
+export function classifyRouterWanIp(ip: string | null): 'public' | 'double_nat' | 'cgnat' | 'unknown' {
+  if (!ip) return 'unknown';
+  const clean = ip.trim();
+  if (net.isIP(clean) !== 4) return 'unknown';
+  const [a, b] = clean.split('.').map(Number);
+  if (a === 100 && b >= 64 && b <= 127) return 'cgnat';
+  if (isPrivateLanIpv4(clean)) return 'double_nat';
+  if (a === 0 || a === 127 || (a === 169 && b === 254)) return 'unknown';
+  return 'public';
+}
+
 function escapeXml(raw: string): string {
   return raw
     .replace(/&/g, '&amp;')
@@ -470,6 +485,7 @@ export class UpnpService {
         }
 
         const existingMappings = await this.listRouterMappings(descriptor);
+        const wanClass = classifyRouterWanIp(externalIp);
         const info: UpnpRouterInfo = {
           found: true,
           protocol: descriptor.protocol,
@@ -477,6 +493,9 @@ export class UpnpService {
           modelName: descriptor.modelName,
           routerIp: descriptor.routerIp,
           externalIp,
+          wanIpClassification: wanClass,
+          doubleNatWarning: wanClass === 'double_nat',
+          cgnatWarning: wanClass === 'cgnat',
           serviceType: descriptor.serviceType,
           existingMappings,
           error: null,
@@ -500,13 +519,18 @@ export class UpnpService {
         const resultCode = resp.readUInt16BE(2);
         if (resultCode === 0) {
           const extIp = `${resp[8]}.${resp[9]}.${resp[10]}.${resp[11]}`;
+          const validExtIp = net.isIP(extIp) ? extIp : null;
+          const wanClass = classifyRouterWanIp(validExtIp);
           const info: UpnpRouterInfo = {
             found: true,
             protocol: 'nat-pmp',
             friendlyName: `NAT-PMP Gateway (${gw})`,
             modelName: 'NAT-PMP',
             routerIp: gw,
-            externalIp: net.isIP(extIp) ? extIp : null,
+            externalIp: validExtIp,
+            wanIpClassification: wanClass,
+            doubleNatWarning: wanClass === 'double_nat',
+            cgnatWarning: wanClass === 'cgnat',
             serviceType: 'nat-pmp',
             existingMappings: [],
             error: null,

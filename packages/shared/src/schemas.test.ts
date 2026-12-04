@@ -122,4 +122,59 @@ describe('Shared Zod Schemas', () => {
       }).success
     ).toBe(true);
   });
+
+  it('validates PortSpecSchema and GameTemplateSchema network metadata fields (#48)', () => {
+    const baseTemplate = {
+      id: 'net-meta-game',
+      name: 'Net Meta Game',
+      shortName: 'NetMeta',
+      description: 'Test template with network metadata',
+      resources: { minRamGb: 2, recommendedRamGb: 4, minDiskGb: 5 },
+      networkNotes: ['  Forward 7777 TCP+UDP  ', 'Use 15777 if 7777 is busy'],
+      ports: [
+        {
+          key: 'game',
+          label: 'Game Port',
+          defaultPort: 7777,
+          protocol: 'both' as const,
+          primary: true,
+          requiredForWan: true,
+          alternatePortHint: 15777,
+          notes: '  Primary gameplay port  ',
+        },
+        {
+          key: 'rcon',
+          label: 'RCON Port',
+          defaultPort: 27015,
+          protocol: 'tcp' as const,
+          internalOnly: true,
+          requiredForWan: false,
+          notes: 'Local only',
+        },
+      ],
+      runtimes: { preferred: 'docker' as const, docker: { image: 'example/game:latest' } },
+      maintenance: { broadcastCommand: 'unsupported' as const, playerCount: 'unsupported' as const },
+    };
+
+    const parsed = GameTemplateSchema.parse(baseTemplate);
+    expect(parsed.networkNotes).toEqual(['Forward 7777 TCP+UDP', 'Use 15777 if 7777 is busy']);
+    expect(parsed.ports[0].requiredForWan).toBe(true);
+    expect(parsed.ports[0].alternatePortHint).toBe(15777);
+    expect(parsed.ports[0].notes).toBe('Primary gameplay port');
+    expect(parsed.ports[1].requiredForWan).toBe(false);
+
+    // Reject out-of-range alternatePortHint and blank networkNotes
+    expect(
+      GameTemplateSchema.safeParse({
+        ...baseTemplate,
+        ports: [{ ...baseTemplate.ports[0], alternatePortHint: 80 }],
+      }).success
+    ).toBe(false);
+    expect(
+      GameTemplateSchema.safeParse({
+        ...baseTemplate,
+        networkNotes: ['   '],
+      }).success
+    ).toBe(false);
+  });
 });
