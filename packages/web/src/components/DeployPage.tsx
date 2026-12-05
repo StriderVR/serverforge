@@ -292,7 +292,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
       </header>
 
       <div className="deploy-split">
-        <aside className="deploy-rail panel" aria-label="Game server templates">
+        <section className="deploy-rail panel" aria-label="Game server templates">
           <div className="deploy-rail-controls">
             <div className="deploy-search-row">
               <div className="deploy-search-box">
@@ -407,7 +407,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               </div>
             )}
           </div>
-        </aside>
+        </section>
 
         {selected && activeTile && (
           <section className="panel deploy-detail">
