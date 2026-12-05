@@ -1204,6 +1204,9 @@ export class ServerOrchestrator extends EventEmitter {
 
       const enriched = this.enrichInstance(runningInst);
       this.emit('instance:update', enriched);
+      setTimeout(() => {
+        void this.refreshInstanceStats(instance.id).catch(() => {});
+      }, 2_000).unref?.();
       if (!internalOpts.isWatchdogRestart) {
         this.emit('instance:audit', {
           action: 'start',
