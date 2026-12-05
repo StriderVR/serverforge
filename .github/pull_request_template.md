@@ -9,4 +9,5 @@
 <!-- Skip / mark N/A if this PR does not add a new game template -->
 - [ ] SteamCMD / native installer completes cleanly on target OS
 - [ ] **Server completes at least one full live boot to ready state** with zero startup crashes
+- [ ] **First-run automatic networking verified:** Windows Firewall rules target the exact listening binary, UPnP maps all `requiredForWan` ports, and both LAN & external WAN players can join without manual tinkering
 - [ ] Verified via an `-rc` pre-release build before promoting to a Stable release (`docs/QA_CHECKLIST.md`)

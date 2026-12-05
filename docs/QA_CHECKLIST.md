@@ -8,7 +8,7 @@ This checklist defines the manual verification gate required before promoting an
 
 1. **All Milestone Tickets Complete:** Never cut a Stable release until every ticket targeted for that milestone is merged and closed.
 2. **Automated CI Must Be Green:** `pnpm build`, `pnpm typecheck`, `pnpm test`, and Windows `ServerForge.exe` build + live self-update smoke test must pass on `main`.
-3. **Mandatory New-Game Live Boot Gate:** Any PR or milestone adding a **new game template** must complete at least **one full live boot to ready state** (zero startup crashes) on a real host via a `-rc` pre-release before being promoted to a Stable `vX.Y.Z` release.
+3. **Mandatory New-Game Live Boot & First-Run Networking Gate:** Any PR or milestone adding a **new game template** must complete at least **one full live boot to ready state** (zero startup crashes) **plus first-run automatic networking verification** (Windows Firewall `-Program` rules applied to the exact listening binary, UPnP port mapping for all `requiredForWan` ports, and a real LAN + external WAN player join) on a real host via a `-rc` pre-release before being promoted to a Stable `vX.Y.Z` release.
 4. **Pre-Release Smoke Test on Real Windows 11 Host:**
    - Tag a pre-release (e.g. `v1.5.0-rc.1`). GitHub Actions automatically builds `ServerForge.exe` and publishes it as a GitHub **Pre-Release**.
    - On the Windows server PC, switch **Settings → Updates & Maintenance → Update Channel** to **Experimental (Pre-Releases)** and install the RC build using the **Version Selector**.
@@ -59,6 +59,11 @@ Verify every template touched by a release (and spot-check core games before eve
 | **Palworld** | `8211` UDP, `27015` UDP (query) | `25575` TCP (RCON), `8212` TCP (REST) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
 | **Factorio** | `34197` UDP | `27015` TCP (RCON `127.0.0.1`) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
 | **ARK: Survival Ascended** | `7777` UDP, `7778` UDP | `27020` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **Project Zomboid** | `16261` UDP, `16262` UDP | `27015` TCP (RCON) | [x] | [x] | [x] | [x] | [ ] | [ ] |
+| **Rust** | `28015` UDP, `28017` UDP (query) | `28016` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **Windrose** | `7777` UDP, `27015` UDP (query) | — | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **Valheim** | `2456` UDP, `2457` UDP (query) | — | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| **V Rising** | `9876` UDP, `9877` UDP (query) | `25575` TCP (RCON) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
 
 ---
 
