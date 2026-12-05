@@ -436,4 +436,29 @@ maintenance:
     expect(reliablePort?.alternatePortHint).toBe(18888);
     expect(sat!.networkNotes?.length ?? 0).toBeGreaterThanOrEqual(2);
   });
+
+  it('backfills default playerEvents and listPlayersNameRegex on upgraded pre-v1.9 built-in YAMLs (v1.9.1)', () => {
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-legacy-pe-'));
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-custom-pe-'));
+    tempDirs.push(legacyDir, customDir);
+
+    const builtInDir = path.join(WORKSPACE_ROOT, 'catalog', 'games');
+    for (const file of fs.readdirSync(builtInDir).filter((f) => f.endsWith('.yaml'))) {
+      const doc = YAML.parse(fs.readFileSync(path.join(builtInDir, file), 'utf8')) as Record<string, unknown>;
+      delete doc.playerEvents;
+      if (doc.query && typeof doc.query === 'object') {
+        delete (doc.query as Record<string, unknown>).listPlayersNameRegex;
+      }
+      fs.writeFileSync(path.join(legacyDir, file), YAML.stringify(doc), 'utf8');
+    }
+
+    const legacyCatalog = new CatalogService(legacyDir, customDir);
+    for (const id of ['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'factorio', 'ark-survival-ascended']) {
+      const tpl = legacyCatalog.getTemplate(id);
+      expect(tpl?.playerEvents?.joinRegex, `${id} should receive default joinRegex`).toBeTruthy();
+      expect(tpl?.playerEvents?.leaveRegex, `${id} should receive default leaveRegex`).toBeTruthy();
+    }
+    expect(legacyCatalog.getTemplate('factorio')?.query.listPlayersNameRegex).toBeTruthy();
+    expect(legacyCatalog.getTemplate('ark-survival-ascended')?.query.listPlayersNameRegex).toBeTruthy();
+  });
 });

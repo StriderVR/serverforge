@@ -14,6 +14,18 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.9.1',
+    title: 'Reliable Live Player Join/Leave Detection on Upgraded Installs & Modded Minecraft',
+    summary:
+      'Fixes real-time Discord Admin Channel player join/leave notifications on upgraded ServerForge installations, Docker/Paper/Forge/NeoForge ANSI-colored console output, and Minecraft servers with hidden or Anonymous Player listings.',
+    changed: [
+      'Upgraded Template Fallback: built-in CatalogService now automatically backfills playerEvents console hooks and RCON listPlayersNameRegex on existing on-disk catalog/games/*.yaml templates after self-updates.',
+      'ANSI & Color-Code Stripping: Docker log streaming and console join/leave parsing now strip full ANSI CSI/OSC escape codes and Minecraft section-sign formatting codes (plus handle "(formerly known as ...)" renames and Bedrock dot-prefixed usernames) before matching.',
+      'Immediate Boot Tracking & RCON Resilience: fresh server starts now track joins within the first 30 seconds without boot-snapshot suppression, immediately refresh the Web UI & Splash Screen roster on console join/leave, and fall back to Minecraft RCON list when SLP returns "Anonymous Player" or fails.',
+      'Admin Channel Defaults: Player Join & Leave Activity now defaults ON alongside the other Admin Channel feeds (still strictly silent unless an optional Admin Channel is configured).',
+    ],
+  },
+  {
     version: '1.9.0',
     title: 'Discord App Experience, Optional Admin Channel & Self-Service Server Creation',
     summary:

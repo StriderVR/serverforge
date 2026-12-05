@@ -93,6 +93,32 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   satisfactory: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
 };
 
+const MINECRAFT_DEFAULT_PLAYER_EVENTS = {
+  joinRegex: ':\\s+([A-Za-z0-9_.]{2,32})(?:\\s+\\(formerly known as [^)]+\\))?\\s+joined the game\\s*$',
+  leaveRegex: ':\\s+([A-Za-z0-9_.]{2,32})\\s+left the game\\s*$',
+} as const;
+
+export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<
+  Record<string, { joinRegex?: string; leaveRegex?: string }>
+> = {
+  'ark-survival-ascended': {
+    joinRegex: '(.+?)\\s+joined this ARK!\\s*$',
+    leaveRegex: '(.+?)\\s+left this ARK!\\s*$',
+  },
+  factorio: {
+    joinRegex: '\\[JOIN\\]\\s+(.+?)\\s+joined the game\\s*$',
+    leaveRegex: '\\[LEAVE\\]\\s+(.+?)\\s+left the game\\s*$',
+  },
+  minecraft: MINECRAFT_DEFAULT_PLAYER_EVENTS,
+  'minecraft-curseforge': MINECRAFT_DEFAULT_PLAYER_EVENTS,
+  'minecraft-modrinth': MINECRAFT_DEFAULT_PLAYER_EVENTS,
+};
+
+export const DEFAULT_BUILTIN_LIST_PLAYERS_NAME_REGEX: Readonly<Record<string, string>> = {
+  'ark-survival-ascended': '^\\d+\\.\\s+(.+?),\\s*',
+  factorio: '^\\s+(.+?)(?:\\s+\\(online\\))?\\s*$',
+};
+
 export class CatalogService {
   private templates = new Map<string, CatalogTemplateEntry>();
 
@@ -269,6 +295,31 @@ export class CatalogService {
           const defaultNetworkNotes = DEFAULT_BUILTIN_NETWORK_NOTES[template.id];
           if (defaultNetworkNotes) {
             template.networkNotes = [...defaultNetworkNotes];
+          }
+        }
+        if (!isCustom && !template.playerEvents) {
+          const defaultPlayerEvents = DEFAULT_BUILTIN_PLAYER_EVENTS[template.id];
+          if (defaultPlayerEvents) {
+            template.playerEvents = { ...defaultPlayerEvents };
+          }
+        }
+        if (!isCustom && !template.query.listPlayersNameRegex) {
+          const defaultNameRegex = DEFAULT_BUILTIN_LIST_PLAYERS_NAME_REGEX[template.id];
+          if (defaultNameRegex) {
+            template.query.listPlayersNameRegex = defaultNameRegex;
+          }
+        }
+        if (
+          !isCustom &&
+          (template.id === 'minecraft' ||
+            template.id === 'minecraft-curseforge' ||
+            template.id === 'minecraft-modrinth')
+        ) {
+          if (!template.query.listPlayersCommand) {
+            template.query.listPlayersCommand = 'list';
+          }
+          if (!template.query.listPlayersCountRegex) {
+            template.query.listPlayersCountRegex = 'There are (\\d+) of a max';
           }
         }
         this.templates.set(template.id, { template, rawYaml, filePath, isCustom });
