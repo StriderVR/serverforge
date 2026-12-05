@@ -53,6 +53,7 @@ export type NativeRuntimeSpec = z.infer<typeof NativeRuntimeSpecSchema>;
 
 export const QueryProtocolSchema = z.enum([
   'rcon',
+  'a2s',
   'minecraft-slp',
   'palworld-rest',
   'satisfactory-api',

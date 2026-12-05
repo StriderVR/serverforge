@@ -69,11 +69,15 @@ runtimes:
     envTemplate: {}
 query:
   protocol: rcon
+  portKey: rcon
   rconPortKey: rcon
   passwordField: RCON_PASSWORD
   listPlayersCommand: "players"
   listPlayersCountRegex: "Players connected \\((\\d+)\\)"
   listPlayersNameRegex: "^-([A-Za-z0-9_ .-]+)$"
+playerEvents:
+  joinRegex: "(?:user|player)\\s+([A-Za-z0-9_.-]{2,32})\\s+fully connected"
+  leaveRegex: "(?:user|player)\\s+([A-Za-z0-9_.-]{2,32})\\s+(?:disconnected|left)"
 lifecycle:
   bootGraceSeconds: 240
   gracefulStopTimeoutSeconds: 60

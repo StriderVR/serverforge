@@ -1469,6 +1469,28 @@ export class ServerOrchestrator extends EventEmitter {
       const stats = await adapter.getStats(instance, template);
       if (stats) {
         const prevCached = this.statsCache.get(instanceId);
+        const previousSet = this.knownPlayers.get(instanceId);
+        const previousCount = this.knownPlayerCounts.get(instanceId);
+        const hasLogPlayerEvents = Boolean(
+          template.playerEvents?.joinRegex || template.playerEvents?.leaveRegex
+        );
+
+        // Preserve log-tracked player counts/names for servers without a live query protocol
+        // (e.g. Windrose UE5 -log) or count-only protocols (e.g. Steam A2S_INFO on Valheim/V Rising).
+        if (stats.playerCount === null && hasLogPlayerEvents && previousSet !== undefined) {
+          stats.players = [...previousSet];
+          stats.playerCount = previousSet.size;
+        } else if (
+          stats.playerCount !== null &&
+          stats.playerCount > 0 &&
+          (stats.players ?? []).length === 0 &&
+          hasLogPlayerEvents &&
+          previousSet &&
+          previousSet.size > 0
+        ) {
+          stats.players = [...previousSet].slice(0, stats.playerCount);
+        }
+
         this.statsCache.set(instanceId, stats);
 
         // Track session peaks for the Smart RAM Advisor (v1.9.4)
@@ -1482,8 +1504,6 @@ export class ServerOrchestrator extends EventEmitter {
         // Unified player activity tracking with boot-snapshot suppression & log-hook dedup (#193)
         const currentNames = Array.from(new Set((stats.players ?? []).map((p) => p.trim()).filter(Boolean)));
         const currentSet = new Set(currentNames);
-        const previousSet = this.knownPlayers.get(instanceId);
-        const previousCount = this.knownPlayerCounts.get(instanceId);
         const isFirstSnapshot = previousSet === undefined && previousCount === undefined;
 
         this.knownPlayers.set(instanceId, currentSet);

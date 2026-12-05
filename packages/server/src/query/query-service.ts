@@ -1,5 +1,6 @@
 import type { GameTemplate, SatisfactoryTelemetry, ServerInstance } from '@serverforge/shared';
 import { SatisfactoryApiClient } from '../services/satisfactory-api-client.js';
+import { querySourceA2sInfo } from './a2s-query.js';
 import { queryMinecraftSlp } from './minecraft-slp.js';
 import { queryPalworldRestPlayers, saveAndShutdownPalworldRest } from './palworld-rest.js';
 import { parseRconPlayerCount, sendSourceRconCommand } from './rcon-client.js';
@@ -25,7 +26,9 @@ export class QueryService {
     }
 
     const host = '127.0.0.1';
-    const port = query.portKey ? instance.ports[query.portKey] : undefined;
+    const effectivePortKey =
+      query.portKey || (query.protocol === 'rcon' ? query.rconPortKey : undefined);
+    const port = effectivePortKey ? instance.ports[effectivePortKey] : undefined;
     if (!port) {
       return { playerCount: null, maxPlayers, players: [] };
     }
@@ -99,6 +102,15 @@ export class QueryService {
         });
         const players = Array.from(new Set(res.players.map((p) => p.trim()).filter(Boolean)));
         return { playerCount: res.count, maxPlayers, players };
+      }
+
+      if (query.protocol === 'a2s') {
+        const info = await querySourceA2sInfo(host, port);
+        return {
+          playerCount: info.players,
+          maxPlayers: info.maxPlayers || maxPlayers,
+          players: [],
+        };
       }
 
       if (query.protocol === 'rcon') {

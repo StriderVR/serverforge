@@ -90,7 +90,12 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   'minecraft-curseforge': { broadcastCommand: 'say {message}', playerCount: 'query' },
   'minecraft-modrinth': { broadcastCommand: 'say {message}', playerCount: 'query' },
   palworld: { broadcastCommand: 'Broadcast {message}', escapeSpacesWith: '_', playerCount: 'query' },
+  'project-zomboid': { broadcastCommand: 'servermsg "{message}"', playerCount: 'query' },
+  rust: { broadcastCommand: 'say {message}', playerCount: 'query' },
   satisfactory: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
+  'v-rising': { broadcastCommand: 'announcerestart 1 {message}', playerCount: 'query' },
+  valheim: { broadcastCommand: 'unsupported', playerCount: 'query' },
+  windrose: { broadcastCommand: 'unsupported', playerCount: 'query' },
 };
 
 const MINECRAFT_DEFAULT_PLAYER_EVENTS = {
@@ -112,11 +117,32 @@ export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<
   minecraft: MINECRAFT_DEFAULT_PLAYER_EVENTS,
   'minecraft-curseforge': MINECRAFT_DEFAULT_PLAYER_EVENTS,
   'minecraft-modrinth': MINECRAFT_DEFAULT_PLAYER_EVENTS,
+  'project-zomboid': {
+    joinRegex: '(?:user|player)\\s+([A-Za-z0-9_.-]{2,32})\\s+fully connected',
+    leaveRegex: '(?:user|player)\\s+([A-Za-z0-9_.-]{2,32})\\s+(?:disconnected|left)',
+  },
+  rust: {
+    joinRegex: '\\/\\d{17}\\/([^\\s\\]]+)\\s+joined\\s+\\[',
+    leaveRegex: '\\/\\d{17}\\/([^\\s\\]]+)\\s+disconnecting:',
+  },
+  valheim: {
+    joinRegex: 'Got character ZDOID from\\s+(.+?)\\s*:',
+  },
+  'v-rising': {
+    joinRegex: "User\\s+'([^']+)'\\s+connected",
+    leaveRegex: "User\\s+'([^']+)'\\s+disconnected",
+  },
+  windrose: {
+    joinRegex: 'LogNet:.*Join succeeded:\\s+(.+?)\\s*$',
+    leaveRegex: 'LogNet:.*(?:Player\\s+disconnected|Client\\s+disconnected)[:\\s]+(.+?)\\s*$',
+  },
 };
 
 export const DEFAULT_BUILTIN_LIST_PLAYERS_NAME_REGEX: Readonly<Record<string, string>> = {
   'ark-survival-ascended': '^\\d+\\.\\s+(.+?),\\s*',
   factorio: '^\\s+(.+?)(?:\\s+\\(online\\))?\\s*$',
+  'project-zomboid': '^-([A-Za-z0-9_ .-]+)$',
+  rust: '^\\d{17}\\s+"([^"]+)"',
 };
 
 const MINECRAFT_KEY_ART_URL =
@@ -344,6 +370,42 @@ export class CatalogService {
           }
           if (!template.query.listPlayersCountRegex) {
             template.query.listPlayersCountRegex = 'There are (\\d+) of a max';
+          }
+        }
+        // Backfill live player-count query settings on upgraded pre-v1.10.6 built-in YAMLs
+        if (!isCustom) {
+          if (template.id === 'project-zomboid' && template.query.protocol === 'rcon' && !template.query.portKey) {
+            template.query.portKey = template.query.rconPortKey || 'rcon';
+          }
+          if (template.id === 'rust' && template.query.protocol === 'rcon') {
+            if (!template.query.portKey) template.query.portKey = template.query.rconPortKey || 'rcon';
+            if (!template.query.listPlayersCountRegex) {
+              template.query.listPlayersCountRegex = 'players\\s*:\\s*(\\d+)';
+            }
+            if (template.maintenance.playerCount === 'unsupported') {
+              template.maintenance.playerCount = 'query';
+            }
+          }
+          if (template.id === 'valheim' && template.query.protocol === 'none') {
+            template.query.protocol = 'a2s';
+            template.query.portKey = 'query';
+            if (template.maintenance.playerCount === 'unsupported') {
+              template.maintenance.playerCount = 'query';
+            }
+          }
+          if (
+            template.id === 'v-rising' &&
+            template.query.protocol === 'rcon' &&
+            !template.query.listPlayersCommand
+          ) {
+            template.query.protocol = 'a2s';
+            template.query.portKey = 'query';
+            if (template.maintenance.playerCount === 'unsupported') {
+              template.maintenance.playerCount = 'query';
+            }
+          }
+          if (template.id === 'windrose' && template.maintenance.playerCount === 'unsupported') {
+            template.maintenance.playerCount = 'query';
           }
         }
         if (!isCustom && !template.boxArtUrl && !template.steamStoreAppId) {

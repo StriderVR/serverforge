@@ -14,6 +14,20 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.6',
+    title: 'Universal Player Tracking Across All 12 Games (RCON, Steam A2S & Console Logs)',
+    summary:
+      'Fixes live player count & username tracking for Project Zomboid, Rust, Valheim, V Rising, and Windrose so Dashboard status, Discord player alerts, scheduled maintenance restarts, and manual update countdowns work across every built-in game.',
+    added: [
+      'Steam Source A2S_INFO UDP Query Protocol: adds zero-dependency A2S_INFO (with S2C_CHALLENGE handshake) so Valheim and V Rising report live connected player counts automatically.',
+      'Console-Log Player Tracking Preservation: preserves live console join/leave player counts across periodic stats polls for log-tracked (Windrose) and count-only A2S (Valheim, V Rising) servers.',
+    ],
+    changed: [
+      'Project Zomboid & Rust RCON Player Polling Fix: fixes QueryService to fall back to rconPortKey when portKey is unset, adds explicit portKey: rcon, Rust status parsing, and console playerEvents, and enables maintenance.playerCount across all 5 new games.',
+      'Automatic Upgrade Backfill: existing Windows installations automatically receive the updated player-tracking & maintenance metadata on startup without overwriting custom YAML edits.',
+    ],
+  },
+  {
     version: '1.10.5',
     title: 'Project Zomboid Steam Workshop Mod & Collection Support',
     summary:

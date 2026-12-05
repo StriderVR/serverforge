@@ -40,13 +40,16 @@ runtimes:
     envTemplate: {}
 query:
   protocol: none
+playerEvents:
+  joinRegex: "LogNet:.*Join succeeded:\\s+(.+?)\\s*$"
+  leaveRegex: "LogNet:.*(?:Player\\s+disconnected|Client\\s+disconnected)[:\\s]+(.+?)\\s*$"
 lifecycle:
   bootGraceSeconds: 240
   gracefulStopTimeoutSeconds: 60
   saveMethod: none
 maintenance:
   broadcastCommand: unsupported
-  playerCount: unsupported
+  playerCount: query
 configFields:
   - key: SERVER_NAME
     label: "Server Name"

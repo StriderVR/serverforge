@@ -2,8 +2,10 @@ import dgram from 'node:dgram';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { querySourceA2sInfo } from '../query/a2s-query.js';
 import { queryMinecraftSlp, readVarInt, writeVarInt } from '../query/minecraft-slp.js';
 import { queryPalworldRestPlayers, saveAndShutdownPalworldRest } from '../query/palworld-rest.js';
+import { QueryService } from '../query/query-service.js';
 import {
   decodeRconPackets,
   encodeRconPacket,
@@ -238,6 +240,105 @@ describe('Loopback Game Query & Control Protocols (TCP / UDP / HTTP)', () => {
       cleanups.push(() => new Promise<void>((resolve) => silentUdp.close(() => resolve())));
 
       await expect(querySatisfactoryLightweight('127.0.0.1', silentPort, 150)).rejects.toThrow(/timeout/i);
+    });
+  });
+
+  describe('Steam Source A2S_INFO Query (UDP with S2C_CHALLENGE) & RCON rconPortKey Fallback', () => {
+    it('completes A2S_INFO 0x41 challenge handshake over real UDP loopback', async () => {
+      const challengeToken = Buffer.from([0x12, 0x34, 0x56, 0x78]);
+      const udpServer = dgram.createSocket('udp4');
+      udpServer.on('message', (msg, rinfo) => {
+        if (msg.length < 25 || msg.readInt32LE(0) !== -1 || msg[4] !== 0x54) return;
+        // First request (no challenge) -> send 0x41 S2C_CHALLENGE
+        if (msg.length === 25) {
+          const chall = Buffer.concat([Buffer.from([0xff, 0xff, 0xff, 0xff, 0x41]), challengeToken]);
+          udpServer.send(chall, rinfo.port, rinfo.address);
+          return;
+        }
+        // Second request with matching 4-byte challenge -> send 0x49 A2S_INFO
+        if (msg.length === 29 && msg.subarray(25, 29).equals(challengeToken)) {
+          const info = Buffer.concat([
+            Buffer.from([0xff, 0xff, 0xff, 0xff, 0x49, 0x11]),
+            Buffer.from('ServerForge V Rising\0', 'utf8'),
+            Buffer.from('Vardoran\0', 'utf8'),
+            Buffer.from('vrising\0', 'utf8'),
+            Buffer.from('V Rising\0', 'utf8'),
+            Buffer.from([0x80, 0x06]),
+            Buffer.from([4, 10, 0]),
+          ]);
+          udpServer.send(info, rinfo.port, rinfo.address);
+        }
+      });
+
+      await new Promise<void>((resolve) => udpServer.bind(0, '127.0.0.1', () => resolve()));
+      const { port } = udpServer.address();
+      cleanups.push(() => new Promise<void>((resolve) => udpServer.close(() => resolve())));
+
+      const res = await querySourceA2sInfo('127.0.0.1', port, 1500);
+      expect(res.players).toBe(4);
+      expect(res.maxPlayers).toBe(10);
+      expect(res.name).toBe('ServerForge V Rising');
+    });
+
+    it('QueryService.queryPlayers falls back to rconPortKey when portKey is omitted (Project Zomboid)', async () => {
+      const server = net.createServer((socket) => {
+        let buffer: Buffer = Buffer.alloc(0);
+        socket.on('data', (chunk) => {
+          buffer = Buffer.concat([buffer, chunk]);
+          const { packets, remainder } = decodeRconPackets(buffer);
+          buffer = remainder;
+          for (const pkt of packets) {
+            if (pkt.type === RCON_TYPE_AUTH) {
+              socket.write(encodeRconPacket(pkt.id, RCON_TYPE_AUTH_RESPONSE, ''));
+            } else if (pkt.type === RCON_TYPE_EXEC && pkt.body === 'players') {
+              socket.write(
+                encodeRconPacket(pkt.id, RCON_TYPE_RESPONSE, 'Players connected (2):\n-Alice\n-Bob\n')
+              );
+            }
+          }
+        });
+      });
+
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      const { port } = server.address() as AddressInfo;
+      cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+      const qs = new QueryService();
+      const result = await qs.queryPlayers(
+        {
+          id: 'pz-test',
+          slug: 'pz-test',
+          name: 'PZ Test',
+          gameId: 'project-zomboid',
+          runtime: 'native',
+          status: 'running',
+          ports: { game: 16261, udp: 16262, rcon: port },
+          config: { RCON_PASSWORD: 'secret', MAX_PLAYERS: 16 },
+          memoryLimitMb: 8192,
+          autoStart: false,
+          autoRestartOnCrash: true,
+          discordEnabled: true,
+          containerId: null,
+          externalDir: null,
+          launchScript: null,
+          lastError: null,
+          lastCrash: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          lastStartedAt: null,
+        } as any,
+        {
+          query: {
+            protocol: 'rcon',
+            rconPortKey: 'rcon',
+            passwordField: 'RCON_PASSWORD',
+            listPlayersCommand: 'players',
+            listPlayersCountRegex: 'Players connected \\((\\d+)\\)',
+            listPlayersNameRegex: '^-([A-Za-z0-9_ .-]+)$',
+          },
+        } as any
+      );
+      expect(result).toEqual({ playerCount: 2, maxPlayers: 16, players: ['Alice', 'Bob'] });
     });
   });
 });
