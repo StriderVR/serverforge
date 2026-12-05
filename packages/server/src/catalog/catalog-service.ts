@@ -119,6 +119,30 @@ export const DEFAULT_BUILTIN_LIST_PLAYERS_NAME_REGEX: Readonly<Record<string, st
   factorio: '^\\s+(.+?)(?:\\s+\\(online\\))?\\s*$',
 };
 
+const MINECRAFT_KEY_ART_URL =
+  'https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg';
+
+export const DEFAULT_BUILTIN_ARTWORK: Readonly<
+  Record<string, { steamStoreAppId?: number; boxArtUrl?: string }>
+> = {
+  'ark-survival-ascended': { steamStoreAppId: 2399830 },
+  factorio: { steamStoreAppId: 427520 },
+  minecraft: { boxArtUrl: MINECRAFT_KEY_ART_URL },
+  'minecraft-curseforge': { boxArtUrl: MINECRAFT_KEY_ART_URL },
+  'minecraft-modrinth': { boxArtUrl: MINECRAFT_KEY_ART_URL },
+  palworld: { steamStoreAppId: 1623730 },
+  'project-zomboid': { steamStoreAppId: 108600 },
+  rust: { steamStoreAppId: 252490 },
+  satisfactory: { steamStoreAppId: 526870 },
+  'v-rising': { steamStoreAppId: 1604030 },
+  valheim: { steamStoreAppId: 892970 },
+  windrose: {
+    steamStoreAppId: 3041230,
+    boxArtUrl:
+      'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3041230/7e838d87d787735d5d29d72777c5ee55653dfb2b/header.jpg',
+  },
+};
+
 export class CatalogService {
   private templates = new Map<string, CatalogTemplateEntry>();
 
@@ -320,6 +344,17 @@ export class CatalogService {
           }
           if (!template.query.listPlayersCountRegex) {
             template.query.listPlayersCountRegex = 'There are (\\d+) of a max';
+          }
+        }
+        if (!isCustom && !template.boxArtUrl && !template.steamStoreAppId) {
+          const defaultArtwork = DEFAULT_BUILTIN_ARTWORK[template.id];
+          if (defaultArtwork) {
+            if (defaultArtwork.steamStoreAppId) {
+              template.steamStoreAppId = defaultArtwork.steamStoreAppId;
+            }
+            if (defaultArtwork.boxArtUrl) {
+              template.boxArtUrl = defaultArtwork.boxArtUrl;
+            }
           }
         }
         this.templates.set(template.id, { template, rawYaml, filePath, isCustom });

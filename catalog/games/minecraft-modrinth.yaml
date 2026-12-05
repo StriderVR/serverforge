@@ -9,6 +9,7 @@ variantOrder: 3
 category: sandbox
 description: "Dedicated modded Minecraft server built directly from any Modrinth modpack (.mrpack) with zero API key required and automatic Java 8/17/21/25 runtime selection."
 accentColor: "#1bd96a"
+boxArtUrl: "https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg"
 joinHint: "Launch matching Modrinth pack -> Multiplayer -> {{HOST}}:{{PORT_GAME}}"
 connectSteps:
   - "Install the matching Modrinth modpack and version using the Modrinth App (or Prism Launcher)."
