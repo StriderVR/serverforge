@@ -14,6 +14,16 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.9.3',
+    title: 'Fix Live Per-Server RAM & CPU Refresh on Server Detail Page',
+    summary:
+      'Fixes the Server RAM indicator getting stuck on "Measuring..." on the Server Detail page and replaces bulky Windows process JSON queries with a fast, compact Win32_Process sampler.',
+    changed: [
+      'Server Detail Live Sync: fixed missing stats dependencies in InstanceDetailPage so live WebSocket RAM, CPU, player, and uptime updates render immediately every 10 seconds (plus an initial sample 2 seconds after server boot).',
+      'Fast Windows Process-Tree Telemetry: queries only numeric Win32_Process fields (PID, ParentPID, WorkingSetSize, UserModeTime, KernelModeTime) instead of full CommandLine JSON, eliminating PowerShell parse failures and reducing overhead.',
+    ],
+  },
+  {
     version: '1.9.2',
     title: 'Live Per-Server RAM & CPU Resource Monitoring',
     summary:

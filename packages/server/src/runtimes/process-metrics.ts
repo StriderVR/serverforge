@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import os from 'node:os';
 import si from 'systeminformation';
 
 export interface ProcessMetricEntry {
@@ -12,10 +14,106 @@ export interface ProcessTreeUsage {
   memoryMb: number;
 }
 
+interface WinRawProcessSample {
+  pid: number;
+  parentPid: number;
+  workingSetBytes: number;
+  cpuTime100ns: number;
+}
+
 const SNAPSHOT_TTL_MS = 4_000;
 
 let cachedSnapshot: { timestampMs: number; list: ProcessMetricEntry[] } | null = null;
 let inFlightSnapshot: Promise<ProcessMetricEntry[]> | null = null;
+let lastWinCpuSample: { timestampMs: number; byPid: Map<number, number> } | null = null;
+
+/**
+ * Pure parser for our compact Windows PowerShell `Win32_Process` output:
+ * each line is `ProcessId,ParentProcessId,WorkingSetSize,UserModeTime,KernelModeTime`.
+ * Avoids `CommandLine` / `ConvertTo-Json` truncation and quoting errors on Windows hosts.
+ */
+export function parseWindowsProcessCsv(
+  stdout: string,
+  prevSample: { timestampMs: number; byPid: Map<number, number> } | null,
+  nowMs: number,
+  cpuCount: number
+): {
+  entries: ProcessMetricEntry[];
+  nextSample: { timestampMs: number; byPid: Map<number, number> };
+} {
+  const raw: WinRawProcessSample[] = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split(',');
+    if (parts.length < 5) continue;
+    const pid = Number.parseInt(parts[0], 10);
+    const parentPid = Number.parseInt(parts[1], 10) || 0;
+    const workingSetBytes = Number(parts[2]) || 0;
+    const user100ns = Number(parts[3]) || 0;
+    const kernel100ns = Number(parts[4]) || 0;
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    raw.push({
+      pid,
+      parentPid,
+      workingSetBytes: Math.max(0, workingSetBytes),
+      cpuTime100ns: Math.max(0, user100ns + kernel100ns),
+    });
+  }
+
+  const nextByPid = new Map<number, number>();
+  const elapsedMs = prevSample ? nowMs - prevSample.timestampMs : 0;
+  // Total available CPU time across all logical cores in 100ns ticks (1 ms = 10,000 ticks)
+  const totalAvailable100ns = elapsedMs > 200 ? elapsedMs * 10_000 * Math.max(1, cpuCount) : 0;
+
+  const entries: ProcessMetricEntry[] = raw.map((p) => {
+    nextByPid.set(p.pid, p.cpuTime100ns);
+    let cpu = 0;
+    if (totalAvailable100ns > 0 && prevSample) {
+      const prevTicks = prevSample.byPid.get(p.pid);
+      if (prevTicks !== undefined && p.cpuTime100ns >= prevTicks) {
+        cpu = ((p.cpuTime100ns - prevTicks) / totalAvailable100ns) * 100;
+      }
+    }
+    return {
+      pid: p.pid,
+      parentPid: p.parentPid,
+      cpu: Number.isFinite(cpu) ? Math.max(0, Math.min(100, cpu)) : 0,
+      memRss: Math.floor(p.workingSetBytes / 1024),
+    };
+  });
+
+  return {
+    entries,
+    nextSample: { timestampMs: nowMs, byPid: nextByPid },
+  };
+}
+
+function queryWindowsProcessesFast(): Promise<ProcessMetricEntry[]> {
+  return new Promise((resolve, reject) => {
+    const script =
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId),$($_.ParentProcessId),$($_.WorkingSetSize),$($_.UserModeTime),$($_.KernelModeTime)" }';
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, timeout: 8_000, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout || !stdout.trim()) {
+          reject(err ?? new Error('Empty Win32_Process output'));
+          return;
+        }
+        const { entries, nextSample } = parseWindowsProcessCsv(
+          stdout,
+          lastWinCpuSample,
+          Date.now(),
+          os.cpus().length || 1
+        );
+        lastWinCpuSample = nextSample;
+        resolve(entries);
+      }
+    );
+  });
+}
 
 /**
  * Pure helper that sums RSS memory (in MB) and CPU% across a root PID and all
@@ -87,17 +185,32 @@ async function fetchProcessSnapshot(): Promise<ProcessMetricEntry[]> {
     return inFlightSnapshot;
   }
 
-  inFlightSnapshot = si
-    .processes()
-    .then((res) => {
-      const list: ProcessMetricEntry[] = (res.list ?? []).map((p) => ({
-        pid: Number(p.pid) || 0,
-        parentPid: Number(p.parentPid) || 0,
-        cpu: Number(p.cpu) || 0,
-        memRss: Number(p.memRss) || 0,
-      }));
-      cachedSnapshot = { timestampMs: Date.now(), list };
-      return list;
+  const loader: Promise<ProcessMetricEntry[]> =
+    process.platform === 'win32'
+      ? queryWindowsProcessesFast().catch(async () => {
+          const res = await si.processes();
+          return (res.list ?? []).map((p) => ({
+            pid: Number(p.pid) || 0,
+            parentPid: Number(p.parentPid) || 0,
+            cpu: Number(p.cpu) || 0,
+            memRss: Number(p.memRss) || 0,
+          }));
+        })
+      : si.processes().then((res) =>
+          (res.list ?? []).map((p) => ({
+            pid: Number(p.pid) || 0,
+            parentPid: Number(p.parentPid) || 0,
+            cpu: Number(p.cpu) || 0,
+            memRss: Number(p.memRss) || 0,
+          }))
+        );
+
+  inFlightSnapshot = loader
+    .then((list) => {
+      if (list.length > 0) {
+        cachedSnapshot = { timestampMs: Date.now(), list };
+      }
+      return list.length > 0 ? list : (cachedSnapshot?.list ?? []);
     })
     .catch(() => cachedSnapshot?.list ?? [])
     .finally(() => {
@@ -122,4 +235,5 @@ export async function getProcessTreeUsage(rootPid: number | undefined): Promise<
 export function resetProcessMetricsCacheForTesting(): void {
   cachedSnapshot = null;
   inFlightSnapshot = null;
+  lastWinCpuSample = null;
 }
