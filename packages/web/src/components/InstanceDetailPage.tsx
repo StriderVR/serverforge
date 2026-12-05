@@ -32,6 +32,7 @@ import type {
   GameTemplate,
   HostMetrics,
   InstanceUpdateCheckResult,
+  RamRecommendation,
   RuntimeKind,
 } from '@serverforge/shared';
 import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceDetail, type InstanceWithJoin } from '../api';
@@ -190,6 +191,8 @@ export function InstanceDetailPage({
   const [updateRestart, setUpdateRestart] = useState(true);
   const [updateTargetVersion, setUpdateTargetVersion] = useState('');
   const [updatingServer, setUpdatingServer] = useState(false);
+  const [ramAdvisor, setRamAdvisor] = useState<RamRecommendation | null>(null);
+  const [increasingRam, setIncreasingRam] = useState(false);
   const [factorioReadiness, setFactorioReadiness] = useState<FactorioReadinessResult | null>(null);
   const [factorioLoading, setFactorioLoading] = useState(false);
   const [factorioError, setFactorioError] = useState<string | null>(null);
@@ -297,6 +300,29 @@ export function InstanceDetailPage({
     instanceSummary?.joinAddress,
     instanceSummary?.localJoinAddress,
     instanceSummary?.publicHostSource,
+  ]);
+
+  useEffect(() => {
+    setRamAdvisor(null);
+  }, [instanceId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getRamAdvisor(instanceId)
+      .then((rec) => {
+        if (!cancelled) setRamAdvisor(rec);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    instanceId,
+    detail?.status,
+    detail?.memoryLimitMb,
+    detail?.stats?.memoryMb,
+    detail?.stats?.playerCount,
   ]);
 
   const isStatusTransition =
@@ -408,6 +434,46 @@ export function InstanceDetailPage({
       return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleIncreaseRam = async (targetMb: number) => {
+    if (!detail || increasingRam || busy) return;
+    const runningNow = detail.status === 'running' || detail.status === 'starting';
+    const targetGb = Math.round((targetMb / 1024) * 10) / 10;
+    const onlinePlayers = detail.stats?.playerCount ?? 0;
+
+    if (runningNow && onlinePlayers > 0 && onConfirm) {
+      const ok = await onConfirm({
+        title: `Increase RAM to ${targetGb} GB & Restart?`,
+        message: `${onlinePlayers} player${onlinePlayers === 1 ? ' is' : 's are'} currently online on ${detail.name}. ServerForge will save the world, stop the server, raise the RAM cap to ${targetGb} GB, and restart it automatically.`,
+        confirmLabel: `Increase to ${targetGb} GB & Restart`,
+        tone: 'primary',
+      });
+      if (!ok) return;
+    }
+
+    setMessage(null);
+    setIncreasingRam(true);
+    try {
+      const result = await api.increaseInstanceRam(detail.id, targetMb, runningNow);
+      const successText = result.restarted
+        ? `RAM limit increased to ${targetGb} GB and server restarted.`
+        : `RAM limit updated to ${targetGb} GB.`;
+      setMessage({ kind: 'success', text: successText });
+      onToast?.('success', successText);
+      await loadDetail(true);
+      onGlobalRefresh();
+      void api
+        .getRamAdvisor(detail.id)
+        .then((rec) => setRamAdvisor(rec))
+        .catch(() => {});
+    } catch (err) {
+      const errText = err instanceof Error ? err.message : 'Failed to increase RAM limit';
+      setMessage({ kind: 'error', text: errText });
+      onToast?.('error', errText);
+    } finally {
+      setIncreasingRam(false);
     }
   };
 
@@ -940,21 +1006,68 @@ export function InstanceDetailPage({
                   }}
                 />
               </div>
-              {ramPct >= 85 && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{
-                    marginTop: 7,
-                    padding: '2px 8px',
-                    fontSize: 11.5,
-                    borderColor: ramColor,
-                    color: ramColor,
-                  }}
-                  onClick={() => setTab('config')}
+              {ramAdvisor && (
+                <div
+                  style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 5 }}
+                  title={ramAdvisor.reasons.join(' • ')}
                 >
-                  Near RAM cap — Increase in Config
-                </button>
+                  Est. needed:{' '}
+                  <strong style={{ color: ramAdvisor.needsIncrease ? '#fbbf24' : 'var(--text-secondary)' }}>
+                    {Math.round((ramAdvisor.recommendedLimitMb / 1024) * 10) / 10} GB
+                  </strong>
+                  {ramAdvisor.reasons[0] ? ` · ${ramAdvisor.reasons[0]}` : ''}
+                </div>
+              )}
+              {ramAdvisor?.needsIncrease ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 7 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${ramAdvisor.severity === 'critical' ? 'btn-danger' : 'btn-primary'}`}
+                    style={{
+                      padding: '3px 9px',
+                      fontSize: 11.5,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                    }}
+                    disabled={busy || increasingRam}
+                    onClick={() => void handleIncreaseRam(ramAdvisor.recommendedLimitMb)}
+                    title={ramAdvisor.reasons.join('\n')}
+                  >
+                    {increasingRam ? (
+                      <>
+                        <Loader2 size={12} className="spin" /> Increasing &amp; restarting...
+                      </>
+                    ) : (
+                      <>
+                        <ArrowUpCircle size={12} /> Increase to{' '}
+                        {Math.round((ramAdvisor.recommendedLimitMb / 1024) * 10) / 10} GB &amp; Restart
+                      </>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                ramPct >= 85 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{
+                      marginTop: 7,
+                      padding: '2px 8px',
+                      fontSize: 11.5,
+                      borderColor: ramColor,
+                      color: ramColor,
+                    }}
+                    onClick={() => setTab('config')}
+                  >
+                    Near RAM cap — Increase in Config
+                  </button>
+                )
+              )}
+              {ramAdvisor?.signals.javaGcWarning && (
+                <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 4 }}>
+                  Note: Java heaps above 16 GB can cause occasional GC pause spikes.
+                </div>
               )}
             </div>
 
@@ -1011,6 +1124,58 @@ export function InstanceDetailPage({
           </div>
         );
       })()}
+
+      {!isRunning &&
+        ramAdvisor?.needsIncrease &&
+        (ramAdvisor.severity === 'critical' ||
+          ramAdvisor.severity === 'high' ||
+          (ramAdvisor.signals.modCount ?? 0) > 0) && (
+          <div
+            className={`alert ${ramAdvisor.severity === 'critical' ? 'alert-error' : 'alert-info'}`}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+              marginBottom: 16,
+            }}
+          >
+            <div>
+              <strong>
+                Smart RAM Advisor: {ramAdvisor.headline}
+              </strong>
+              {ramAdvisor.reasons.length > 0 && (
+                <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2 }}>
+                  {ramAdvisor.reasons.join(' • ')}
+                </div>
+              )}
+              {ramAdvisor.signals.javaGcWarning && (
+                <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 2 }}>
+                  Note: Java heaps above 16 GB can introduce occasional GC pause spikes.
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || increasingRam}
+              onClick={() => void handleIncreaseRam(ramAdvisor.recommendedLimitMb)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              {increasingRam ? (
+                <>
+                  <Loader2 size={13} className="spin" /> Updating...
+                </>
+              ) : (
+                <>
+                  <ArrowUpCircle size={13} /> Set RAM to{' '}
+                  {Math.round((ramAdvisor.recommendedLimitMb / 1024) * 10) / 10} GB
+                </>
+              )}
+            </button>
+          </div>
+        )}
 
       {detail.runtime === 'docker' && template?.runtimes.native && (
         <div

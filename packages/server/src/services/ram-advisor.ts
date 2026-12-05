@@ -1,0 +1,261 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { GameTemplate, RamRecommendation } from '@serverforge/shared';
+
+export interface RamEstimatorInput {
+  gameId: string;
+  isMinecraft: boolean;
+  currentLimitMb: number;
+  minRamGb: number;
+  recommendedRamGb: number;
+  currentMemoryMb: number;
+  peakMemoryMb: number;
+  activePlayers: number;
+  peakPlayers: number;
+  modCount: number | null;
+  worldSizeMb: number | null;
+  overloadWarningsRecent: number;
+  oomDetected: boolean;
+  hostTotalGb: number;
+  hostRamReserveGb: number;
+}
+
+const MINECRAFT_GAME_IDS = new Set(['minecraft', 'minecraft-curseforge', 'minecraft-modrinth']);
+
+export function isMinecraftGameId(gameId: string): boolean {
+  return MINECRAFT_GAME_IDS.has(gameId) || gameId.startsWith('minecraft-');
+}
+
+function roundUpToEvenGb(gb: number): number {
+  const ceil = Math.ceil(Math.max(1, gb));
+  return ceil <= 2 ? ceil : ceil % 2 === 0 ? ceil : ceil + 1;
+}
+
+/**
+ * Pure, deterministic RAM estimator that combines:
+ * 1) Static workload signals (Minecraft mod count, world size on disk, active/peak players)
+ * 2) Live runtime pressure signals (OutOfMemoryError, repeated "Can't keep up!" overload warnings, peak RSS %)
+ * 3) Host safety bounds (total host RAM minus configured OS reserve)
+ */
+export function estimateServerRam(input: RamEstimatorInput): RamRecommendation {
+  const currentLimitGb = Math.max(1, Math.round(input.currentLimitMb / 1024));
+  const currentMemMb = Math.max(0, input.currentMemoryMb);
+  const peakMemMb = Math.max(currentMemMb, input.peakMemoryMb);
+  const usagePercent =
+    input.currentLimitMb > 0 ? Math.min(100, Math.round((currentMemMb / input.currentLimitMb) * 100)) : 0;
+  const peakPercent =
+    input.currentLimitMb > 0 ? Math.min(100, Math.round((peakMemMb / input.currentLimitMb) * 100)) : 0;
+
+  // Never recommend more than total host RAM minus OS reserve (or at least currentLimitGb if already set)
+  const hostSafeGb = Math.max(
+    input.minRamGb,
+    Math.floor(Math.max(0, input.hostTotalGb - input.hostRamReserveGb))
+  );
+  const hostMaxSafeMb = Math.max(input.currentLimitMb, hostSafeGb * 1024);
+
+  const reasons: string[] = [];
+  let baselineGb = Math.max(input.minRamGb, input.recommendedRamGb);
+  let pressureGb = currentLimitGb;
+  let severity: RamRecommendation['severity'] = 'ok';
+
+  const effectivePlayers = Math.max(input.activePlayers, input.peakPlayers, 1);
+
+  if (input.isMinecraft) {
+    const mods = input.modCount ?? 0;
+    if (mods >= 450) baselineGb = 13;
+    else if (mods >= 300) baselineGb = 11;
+    else if (mods >= 200) baselineGb = 9;
+    else if (mods >= 100) baselineGb = 7;
+    else if (mods >= 1) baselineGb = 5;
+    else baselineGb = Math.max(3, input.recommendedRamGb);
+
+    // Player scaling: chunk loading & entities above 2 players
+    const extraPlayers = Math.max(0, effectivePlayers - 2);
+    if (extraPlayers > 0) {
+      const perPlayerGb = mods >= 150 ? 0.75 : 0.5;
+      baselineGb += extraPlayers * perPlayerGb;
+    }
+
+    // World size headroom (large explored worlds / chunk loaders / modded automation)
+    const worldMb = input.worldSizeMb ?? 0;
+    if (worldMb >= 20_480) baselineGb += 3;
+    else if (worldMb >= 8_192) baselineGb += 2;
+    else if (worldMb >= 2_048) baselineGb += 1;
+
+    if (mods > 0) {
+      const worldNote = worldMb >= 1024 ? ` • ${(worldMb / 1024).toFixed(1)} GB world` : '';
+      reasons.push(
+        `Modded baseline: ${mods} installed mod${mods === 1 ? '' : 's'} • ${effectivePlayers} player${effectivePlayers === 1 ? '' : 's'}${worldNote}.`
+      );
+    }
+  }
+
+  // Live pressure signals (highest priority)
+  if (input.oomDetected) {
+    severity = 'critical';
+    pressureGb = currentLimitGb + 4;
+    reasons.unshift('OutOfMemoryError detected in recent server logs — server ran out of heap memory.');
+  } else if (input.overloadWarningsRecent >= 3 && (peakPercent >= 80 || usagePercent >= 80)) {
+    severity = 'high';
+    pressureGb = currentLimitGb + (peakPercent >= 95 ? 4 : 2);
+    reasons.unshift(
+      `${input.overloadWarningsRecent} recent "Can't keep up!" overload warnings while RAM reached ${peakPercent}% of cap.`
+    );
+  } else if (peakPercent >= 90) {
+    severity = input.isMinecraft ? 'advisory' : 'high';
+    pressureGb = currentLimitGb + 2;
+    reasons.unshift(
+      input.isMinecraft
+        ? `Peak RAM reached ${peakPercent}% of cap (Java naturally expands toward -Xmx; increase if you notice lag spikes).`
+        : `Peak RAM reached ${peakPercent}% of cap.`
+    );
+  } else if (!input.isMinecraft && peakPercent >= 80) {
+    severity = 'advisory';
+    pressureGb = currentLimitGb + 2;
+    reasons.unshift(`Peak RAM reached ${peakPercent}% of configured cap.`);
+  }
+
+  // Combine static baseline + live pressure and round up to clean 2 GB steps
+  const rawTargetGb = Math.max(currentLimitGb, baselineGb, pressureGb);
+  let targetGb = rawTargetGb > currentLimitGb ? roundUpToEvenGb(rawTargetGb) : currentLimitGb;
+
+  // Clamp to host safe maximum
+  const clampedByHost = targetGb > hostSafeGb && hostSafeGb >= currentLimitGb;
+  if (clampedByHost) {
+    targetGb = Math.max(currentLimitGb, hostSafeGb);
+    reasons.push(
+      `Capped at ${targetGb} GB to preserve your ${input.hostRamReserveGb} GB Windows/host OS RAM reserve.`
+    );
+  }
+
+  const recommendedLimitMb = targetGb * 1024;
+  const needsIncrease = recommendedLimitMb > input.currentLimitMb;
+
+  if (needsIncrease && severity === 'ok') {
+    severity = 'advisory';
+  }
+
+  const javaGcWarning = input.isMinecraft && targetGb > 16;
+  if (javaGcWarning) {
+    reasons.push('Note: Java heaps above 16 GB can occasionally increase garbage-collection pause times.');
+  }
+
+  let headline = `Current ${currentLimitGb} GB cap looks healthy.`;
+  if (needsIncrease) {
+    if (severity === 'critical') {
+      headline = `Out of memory detected — recommend increasing to ${targetGb} GB.`;
+    } else if (severity === 'high') {
+      headline = `High RAM pressure — recommend increasing to ${targetGb} GB.`;
+    } else {
+      headline = `Estimated ${targetGb} GB recommended for this workload (currently ${currentLimitGb} GB).`;
+    }
+  } else if (clampedByHost && severity !== 'ok') {
+    headline = `Already at maximum safe host RAM (${currentLimitGb} GB).`;
+  }
+
+  return {
+    currentLimitMb: input.currentLimitMb,
+    recommendedLimitMb,
+    needsIncrease,
+    severity,
+    headline,
+    reasons,
+    signals: {
+      currentMemoryMb: currentMemMb,
+      peakMemoryMb: peakMemMb,
+      usagePercent,
+      modCount: input.modCount,
+      worldSizeMb: input.worldSizeMb,
+      activePlayers: input.activePlayers,
+      peakPlayers: input.peakPlayers,
+      overloadWarningsRecent: input.overloadWarningsRecent,
+      oomDetected: input.oomDetected,
+      hostMaxSafeMb,
+      javaGcWarning,
+    },
+  };
+}
+
+const diskScanCache = new Map<string, { timestampMs: number; modCount: number | null; worldSizeMb: number | null }>();
+const DISK_SCAN_TTL_MS = 60_000;
+
+export function countInstalledMods(serverDir: string): number {
+  const modsDir = path.join(serverDir, 'mods');
+  try {
+    if (!fs.existsSync(modsDir)) return 0;
+    return fs
+      .readdirSync(modsDir)
+      .filter((f) => f.toLowerCase().endsWith('.jar')).length;
+  } catch {
+    return 0;
+  }
+}
+
+export function estimateWorldSizeMb(serverDir: string, levelName = 'world'): number {
+  const worldDir = path.join(serverDir, levelName);
+  try {
+    if (!fs.existsSync(worldDir)) return 0;
+    let totalBytes = 0;
+    let visited = 0;
+    const maxEntries = 4_000;
+    const queue: string[] = [worldDir];
+
+    while (queue.length > 0 && visited < maxEntries) {
+      const dir = queue.pop()!;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        visited += 1;
+        if (visited > maxEntries) break;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          queue.push(full);
+        } else if (entry.isFile()) {
+          try {
+            totalBytes += fs.statSync(full).size;
+          } catch {
+            // skip unreadable file
+          }
+        }
+      }
+    }
+    return Math.round(totalBytes / (1024 * 1024));
+  } catch {
+    return 0;
+  }
+}
+
+export function scanMinecraftDiskSignals(
+  instanceId: string,
+  serverDir: string,
+  template: GameTemplate | null
+): { modCount: number | null; worldSizeMb: number | null } {
+  if (!template || !isMinecraftGameId(template.id)) {
+    return { modCount: null, worldSizeMb: null };
+  }
+  const now = Date.now();
+  const cached = diskScanCache.get(instanceId);
+  if (cached && now - cached.timestampMs < DISK_SCAN_TTL_MS) {
+    return { modCount: cached.modCount, worldSizeMb: cached.worldSizeMb };
+  }
+
+  let levelName = 'world';
+  try {
+    const propsPath = path.join(serverDir, 'server.properties');
+    if (fs.existsSync(propsPath)) {
+      const m = fs.readFileSync(propsPath, 'utf8').match(/^level-name=(.+)$/m);
+      if (m?.[1]?.trim()) levelName = m[1].trim();
+    }
+  } catch {
+    // default 'world'
+  }
+
+  const modCount = countInstalledMods(serverDir);
+  const worldSizeMb = estimateWorldSizeMb(serverDir, levelName);
+  diskScanCache.set(instanceId, { timestampMs: now, modCount, worldSizeMb });
+  return { modCount, worldSizeMb };
+}
