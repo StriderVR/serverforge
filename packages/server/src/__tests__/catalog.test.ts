@@ -507,4 +507,35 @@ maintenance:
     expect(legacyCatalog.getTemplate('factorio')?.query.listPlayersNameRegex).toBeTruthy();
     expect(legacyCatalog.getTemplate('ark-survival-ascended')?.query.listPlayersNameRegex).toBeTruthy();
   });
+
+  it('backfills default steamStoreAppId and boxArtUrl on upgraded pre-v1.10 built-in YAMLs (v1.10.1)', () => {
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-legacy-art-'));
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-custom-art-'));
+    tempDirs.push(legacyDir, customDir);
+
+    const builtInDir = path.join(WORKSPACE_ROOT, 'catalog', 'games');
+    for (const file of fs.readdirSync(builtInDir).filter((f) => f.endsWith('.yaml'))) {
+      const doc = YAML.parse(fs.readFileSync(path.join(builtInDir, file), 'utf8')) as Record<string, unknown>;
+      delete doc.steamStoreAppId;
+      delete doc.boxArtUrl;
+      fs.writeFileSync(path.join(legacyDir, file), YAML.stringify(doc), 'utf8');
+    }
+
+    const legacyCatalog = new CatalogService(legacyDir, customDir);
+    for (const id of [
+      'ark-survival-ascended',
+      'factorio',
+      'palworld',
+      'satisfactory',
+      'rust',
+      'valheim',
+      'v-rising',
+      'project-zomboid',
+    ]) {
+      expect(legacyCatalog.getTemplate(id)?.steamStoreAppId, `${id} should receive default steamStoreAppId`).toBeGreaterThan(0);
+    }
+    for (const id of ['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'windrose']) {
+      expect(legacyCatalog.getTemplate(id)?.boxArtUrl, `${id} should receive default boxArtUrl`).toMatch(/^https:\/\//);
+    }
+  });
 });
