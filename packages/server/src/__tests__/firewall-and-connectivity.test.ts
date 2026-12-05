@@ -706,10 +706,14 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     fs.mkdirSync(bundledJavaDir, { recursive: true });
     fs.mkdirSync(fakeGlobalJdkDir, { recursive: true });
 
-    const bundledJava = path.join(bundledJavaDir, 'java');
-    const globalJava = path.join(fakeGlobalJdkDir, 'java');
-    fs.writeFileSync(bundledJava, '#!/bin/sh\nsleep 0.25\n', { mode: 0o755 });
-    fs.writeFileSync(globalJava, '#!/bin/sh\nsleep 0.25\n', { mode: 0o755 });
+    const javaBinName = process.platform === 'win32' ? 'java.exe' : 'java';
+    const bundledJava = path.join(bundledJavaDir, javaBinName);
+    const globalJava = path.join(fakeGlobalJdkDir, javaBinName);
+    fs.copyFileSync(process.execPath, bundledJava);
+    fs.writeFileSync(globalJava, 'placeholder', 'utf8');
+
+    const scriptFile = path.join(serverDir, 'dummy-pz.mjs');
+    fs.writeFileSync(scriptFile, 'setTimeout(() => process.exit(0), 250);\n', 'utf8');
 
     const adapter = new NativeProcessRuntimeAdapter(toolsDir, new QueryService());
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
@@ -737,7 +741,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
           installer: 'custom' as const,
           executableWindows: bundledJava,
           executableLinux: bundledJava,
-          argsTemplate: '',
+          argsTemplate: scriptFile,
           envTemplate: {
             JAVA_HOME: path.dirname(fakeGlobalJdkDir),
           },
