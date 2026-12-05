@@ -492,3 +492,539 @@ export function buildArkAsaNativeLaunchPlan(
 
   return { exe: exePath, args };
 }
+
+function sanitizeSlugId(raw: string, fallback: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
+}
+
+function stripLineBreaks(val: string): string {
+  return val.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function escapeDoubleQuotes(val: string): string {
+  return stripLineBreaks(val).replace(/"/g, "'");
+}
+
+/**
+ * Updates or creates Rust's `server/<identity>/cfg/server.cfg` while preserving
+ * any custom convars the operator previously added.
+ */
+export function writeRustServerCfg(serverDir: string, instance: ServerInstance): string {
+  const identity = sanitizeSlugId(String(instance.config.SERVER_IDENTITY ?? 'serverforge'), 'serverforge');
+  const cfgDir = path.join(serverDir, 'server', identity, 'cfg');
+  fs.mkdirSync(cfgDir, { recursive: true });
+  const cfgPath = path.join(cfgDir, 'server.cfg');
+
+  const managedKeys = new Map<string, string>([
+    ['server.hostname', `"${escapeDoubleQuotes(String(instance.config.SERVER_NAME ?? instance.name))}"`],
+    [
+      'server.description',
+      `"${escapeDoubleQuotes(String(instance.config.SERVER_DESCRIPTION ?? 'Hosted on demand via ServerForge'))}"`,
+    ],
+    ['server.maxplayers', String(Math.max(2, Number(instance.config.MAX_PLAYERS ?? 20)))],
+  ]);
+
+  const existingLines = fs.existsSync(cfgPath)
+    ? fs.readFileSync(cfgPath, 'utf8').split(/\r?\n/)
+    : [];
+  const seen = new Set<string>();
+  const outLines: string[] = [];
+
+  for (const line of existingLines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const key = trimmed.split(/\s+/)[0]?.toLowerCase() ?? '';
+    if (managedKeys.has(key)) {
+      if (!seen.has(key)) {
+        outLines.push(`${key} ${managedKeys.get(key)}`);
+        seen.add(key);
+      }
+    } else {
+      outLines.push(line);
+    }
+  }
+
+  for (const [key, val] of managedKeys) {
+    if (!seen.has(key)) {
+      outLines.push(`${key} ${val}`);
+    }
+  }
+
+  fs.writeFileSync(cfgPath, `${outLines.join('\n')}\n`, 'utf8');
+  return cfgPath;
+}
+
+/**
+ * Builds the direct native launch plan for Rust Dedicated Server (`RustDedicated.exe` / `RustDedicated`),
+ * forcing Source RCON (`+rcon.web 0`) on loopback `127.0.0.1` so ServerForge's built-in RCON client
+ * handles safe saves, shutdowns, and broadcasts.
+ */
+export function buildRustNativeLaunchPlan(
+  serverDir: string,
+  instance: ServerInstance,
+  platform: NodeJS.Platform = process.platform
+): SteamNativeLaunchPlan | null {
+  const exePath = path.join(serverDir, platform === 'win32' ? 'RustDedicated.exe' : 'RustDedicated');
+  if (!fs.existsSync(exePath)) return null;
+
+  if (platform !== 'win32') {
+    try {
+      fs.chmodSync(exePath, 0o755);
+    } catch {
+      // ignore chmod errors
+    }
+  }
+
+  const portGame = instance.ports.game ?? 28015;
+  const portQuery = instance.ports.query ?? 28017;
+  const portRcon = instance.ports.rcon ?? 28016;
+  const identity = sanitizeSlugId(String(instance.config.SERVER_IDENTITY ?? 'serverforge'), 'serverforge');
+  const hostname = escapeDoubleQuotes(String(instance.config.SERVER_NAME ?? instance.name));
+  const description = escapeDoubleQuotes(
+    String(instance.config.SERVER_DESCRIPTION ?? 'Hosted on demand via ServerForge')
+  );
+  const worldSize = Math.min(6000, Math.max(1000, Number(instance.config.WORLD_SIZE ?? 3500)));
+  const worldSeed = Math.max(1, Math.floor(Number(instance.config.WORLD_SEED ?? 1337)));
+  const maxPlayers = Math.min(200, Math.max(2, Math.floor(Number(instance.config.MAX_PLAYERS ?? 20))));
+  const rconPass = stripLineBreaks(String(instance.config.RCON_PASSWORD ?? ''));
+
+  const args = [
+    '-batchmode',
+    '-nographics',
+    '+server.ip',
+    '0.0.0.0',
+    '+server.port',
+    String(portGame),
+    '+server.queryport',
+    String(portQuery),
+    '+rcon.ip',
+    '127.0.0.1',
+    '+rcon.port',
+    String(portRcon),
+    '+rcon.web',
+    '0',
+    '+rcon.password',
+    rconPass,
+    '+server.identity',
+    identity,
+    '+server.hostname',
+    hostname,
+    '+server.description',
+    description,
+    '+server.worldsize',
+    String(worldSize),
+    '+server.seed',
+    String(worldSeed),
+    '+server.maxplayers',
+    String(maxPlayers),
+  ];
+
+  return { exe: exePath, args };
+}
+
+/**
+ * Merges ServerForge configuration into Windrose's `R5/ServerDescription.json`
+ * while preserving server-generated fields such as `WorldIslandId` and an
+ * auto-generated `InviteCode` when the user leaves Invite Code blank.
+ */
+export function writeWindroseServerDescription(serverDir: string, instance: ServerInstance): string {
+  const r5Dir = path.join(serverDir, 'R5');
+  fs.mkdirSync(r5Dir, { recursive: true });
+  const descPath = path.join(r5Dir, 'ServerDescription.json');
+
+  let existing: Record<string, unknown> = {};
+  if (fs.existsSync(descPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(descPath, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        existing = parsed as Record<string, unknown>;
+      }
+    } catch {
+      existing = {};
+    }
+  }
+
+  const connectionMode = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase();
+  const useDirect = connectionMode === 'direct';
+  const password = stripLineBreaks(String(instance.config.SERVER_PASSWORD ?? ''));
+  const inviteCode = stripLineBreaks(String(instance.config.INVITE_CODE ?? ''));
+  const userRegion = stripLineBreaks(String(instance.config.USER_REGION ?? ''));
+  const maxPlayers = Math.min(8, Math.max(1, Math.floor(Number(instance.config.MAX_PLAYERS ?? 5))));
+
+  const merged: Record<string, unknown> = {
+    ...existing,
+    ServerName: stripLineBreaks(String(instance.config.SERVER_NAME ?? instance.name)),
+    MaxPlayerCount: maxPlayers,
+    IsPasswordProtected: Boolean(password),
+    Password: password,
+    UseDirectConnection: useDirect,
+    ...(useDirect ? { Port: instance.ports.game ?? 7777 } : {}),
+    ...(inviteCode ? { InviteCode: inviteCode } : {}),
+    ...(userRegion ? { UserSelectedRegion: userRegion } : {}),
+  };
+
+  fs.writeFileSync(descPath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+  return descPath;
+}
+
+/**
+ * Builds the direct native launch plan for Windrose Dedicated Server on Windows,
+ * preferring the Unreal Engine shipping binary (`R5/Binaries/Win64/WindroseServer-Win64-Shipping.exe`)
+ * over the root bootstrap stub so stdout logs and stop signals stay attached.
+ */
+export function buildWindroseNativeLaunchPlan(
+  serverDir: string,
+  instance: ServerInstance,
+  platform: NodeJS.Platform = process.platform
+): SteamNativeLaunchPlan | null {
+  if (platform !== 'win32') return null;
+
+  const candidates = [
+    path.join(serverDir, 'R5', 'Binaries', 'Win64', 'WindroseServer-Win64-Shipping.exe'),
+    path.join(serverDir, 'WindroseServer.exe'),
+  ];
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (!found) return null;
+
+  const connectionMode = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase();
+  const args = ['-log'];
+  if (connectionMode === 'direct') {
+    args.push(`-Port=${instance.ports.game ?? 7777}`);
+  }
+
+  return { exe: found, args };
+}
+
+/**
+ * Builds the direct native launch plan for Valheim Dedicated Server (`valheim_server.exe` / `valheim_server.x86_64`),
+ * wiring `-savedir`, `-public`, optional `-crossplay`, `-preset`, and `-saveinterval`.
+ */
+export function buildValheimNativeLaunchPlan(
+  serverDir: string,
+  instance: ServerInstance,
+  platform: NodeJS.Platform = process.platform
+): SteamNativeLaunchPlan | null {
+  const exePath = path.join(serverDir, platform === 'win32' ? 'valheim_server.exe' : 'valheim_server.x86_64');
+  if (!fs.existsSync(exePath)) return null;
+
+  if (platform !== 'win32') {
+    try {
+      fs.chmodSync(exePath, 0o755);
+    } catch {
+      // ignore chmod errors
+    }
+  }
+
+  const savesDir = path.join(serverDir, 'saves');
+  fs.mkdirSync(savesDir, { recursive: true });
+
+  const serverName = stripLineBreaks(String(instance.config.SERVER_NAME ?? instance.name)) || 'ServerForge Valheim';
+  const worldName = stripLineBreaks(String(instance.config.WORLD_NAME ?? 'Midgard')) || 'Midgard';
+  const password = stripLineBreaks(String(instance.config.SERVER_PASS ?? ''));
+  const portGame = instance.ports.game ?? 2456;
+  const isPublic = Boolean(instance.config.PUBLIC_SERVER) ? '1' : '0';
+  const crossplay = Boolean(instance.config.CROSSPLAY);
+  const preset = stripLineBreaks(String(instance.config.WORLD_PRESET ?? 'normal')).toLowerCase();
+  const saveInterval = Math.min(7200, Math.max(300, Math.floor(Number(instance.config.SAVE_INTERVAL ?? 1800))));
+
+  const args = [
+    '-nographics',
+    '-batchmode',
+    '-name',
+    serverName,
+    '-port',
+    String(portGame),
+    '-world',
+    worldName,
+    '-password',
+    password,
+    '-savedir',
+    savesDir,
+    '-public',
+    isPublic,
+    '-saveinterval',
+    String(saveInterval),
+  ];
+
+  if (crossplay) {
+    args.push('-crossplay');
+  }
+  if (preset && preset !== 'normal') {
+    args.push('-preset', preset);
+  }
+
+  const extraEnv: NodeJS.ProcessEnv = { SteamAppId: '892970' };
+  if (platform !== 'win32') {
+    const linux64Dir = path.join(serverDir, 'linux64');
+    extraEnv.LD_LIBRARY_PATH = process.env.LD_LIBRARY_PATH
+      ? `${linux64Dir}:${process.env.LD_LIBRARY_PATH}`
+      : linux64Dir;
+  }
+
+  return { exe: exePath, args, extraEnv };
+}
+
+/**
+ * Merges V Rising host and game JSON settings (`ServerHostSettings.json` & `ServerGameSettings.json`)
+ * under `saves/Settings/` while seeding from SteamCMD's StreamingAssets defaults when first created.
+ */
+export function writeVRisingSettingsJson(
+  serverDir: string,
+  instance: ServerInstance
+): { hostSettingsPath: string; gameSettingsPath: string } {
+  const settingsDir = path.join(serverDir, 'saves', 'Settings');
+  fs.mkdirSync(settingsDir, { recursive: true });
+  const defaultSettingsDir = path.join(serverDir, 'VRisingServer_Data', 'StreamingAssets', 'Settings');
+
+  const loadJson = (filePath: string, fallbackPath?: string): Record<string, unknown> => {
+    const source = fs.existsSync(filePath)
+      ? filePath
+      : fallbackPath && fs.existsSync(fallbackPath)
+        ? fallbackPath
+        : null;
+    if (!source) return {};
+    try {
+      const parsed = JSON.parse(fs.readFileSync(source, 'utf8'));
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const hostSettingsPath = path.join(settingsDir, 'ServerHostSettings.json');
+  const existingHost = loadJson(
+    hostSettingsPath,
+    path.join(defaultSettingsDir, 'ServerHostSettings.json')
+  );
+  const existingRcon =
+    existingHost.Rcon && typeof existingHost.Rcon === 'object' && !Array.isArray(existingHost.Rcon)
+      ? (existingHost.Rcon as Record<string, unknown>)
+      : {};
+
+  const saveName = sanitizeSlugId(String(instance.config.SAVE_NAME ?? 'vardoran'), 'vardoran');
+  const mergedHost: Record<string, unknown> = {
+    ...existingHost,
+    Name: stripLineBreaks(String(instance.config.SERVER_NAME ?? instance.name)),
+    Description: stripLineBreaks(
+      String(instance.config.SERVER_DESCRIPTION ?? 'Hosted on demand via ServerForge')
+    ),
+    Port: instance.ports.game ?? 9876,
+    QueryPort: instance.ports.query ?? 9877,
+    MaxConnectedUsers: Math.min(60, Math.max(2, Math.floor(Number(instance.config.MAX_PLAYERS ?? 10)))),
+    Password: stripLineBreaks(String(instance.config.SERVER_PASSWORD ?? '')),
+    SaveName: saveName,
+    ListOnSteam: Boolean(instance.config.LIST_ON_STEAM),
+    ListOnEOS: Boolean(instance.config.LIST_ON_EOS),
+    Rcon: {
+      ...existingRcon,
+      Enabled: true,
+      Port: instance.ports.rcon ?? 25575,
+      Password: stripLineBreaks(String(instance.config.RCON_PASSWORD ?? '')),
+    },
+  };
+  fs.writeFileSync(hostSettingsPath, `${JSON.stringify(mergedHost, null, 2)}\n`, 'utf8');
+
+  const gameSettingsPath = path.join(settingsDir, 'ServerGameSettings.json');
+  const existingGame = loadJson(
+    gameSettingsPath,
+    path.join(defaultSettingsDir, 'ServerGameSettings.json')
+  );
+  const rawMode = String(instance.config.GAME_MODE ?? 'PvE').trim();
+  const gameMode = rawMode.toLowerCase() === 'pvp' ? 'PvP' : 'PvE';
+  const mergedGame: Record<string, unknown> = {
+    ...existingGame,
+    GameModeType: gameMode,
+  };
+  fs.writeFileSync(gameSettingsPath, `${JSON.stringify(mergedGame, null, 2)}\n`, 'utf8');
+
+  return { hostSettingsPath, gameSettingsPath };
+}
+
+/**
+ * Builds the direct native launch plan for V Rising Dedicated Server (`VRisingServer.exe`).
+ */
+export function buildVRisingNativeLaunchPlan(
+  serverDir: string,
+  instance: ServerInstance,
+  platform: NodeJS.Platform = process.platform
+): SteamNativeLaunchPlan | null {
+  if (platform !== 'win32') return null;
+
+  const exePath = path.join(serverDir, 'VRisingServer.exe');
+  if (!fs.existsSync(exePath)) return null;
+
+  const savesDir = path.join(serverDir, 'saves');
+  fs.mkdirSync(savesDir, { recursive: true });
+  const serverName = stripLineBreaks(String(instance.config.SERVER_NAME ?? instance.name)) || 'ServerForge V Rising';
+  const saveName = sanitizeSlugId(String(instance.config.SAVE_NAME ?? 'vardoran'), 'vardoran');
+  const logFile = path.join(savesDir, 'logs', 'VRisingServer.log');
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+
+  return {
+    exe: exePath,
+    args: [
+      '-persistentDataPath',
+      savesDir,
+      '-serverName',
+      serverName,
+      '-saveName',
+      saveName,
+      '-logFile',
+      logFile,
+    ],
+  };
+}
+
+/**
+ * Writes or updates Project Zomboid's `Zomboid/Server/<slug>.ini`, configuring ports,
+ * loopback RCON, join password, and optional Steam Workshop / Mod IDs while preserving
+ * all other INI keys.
+ */
+export function writeProjectZomboidServerIni(serverDir: string, instance: ServerInstance): string {
+  const slug = sanitizeSlugId(String(instance.config.SERVER_NAME ?? 'serverforge'), 'serverforge');
+  const iniDir = path.join(serverDir, 'Zomboid', 'Server');
+  fs.mkdirSync(iniDir, { recursive: true });
+  const iniPath = path.join(iniDir, `${slug}.ini`);
+
+  const managed = new Map<string, string>([
+    ['PublicName', stripLineBreaks(String(instance.config.PUBLIC_NAME ?? instance.name))],
+    ['DefaultPort', String(instance.ports.game ?? 16261)],
+    ['UDPPort', String(instance.ports.udp ?? 16262)],
+    ['RCONPort', String(instance.ports.rcon ?? 27015)],
+    ['RCONPassword', stripLineBreaks(String(instance.config.RCON_PASSWORD ?? ''))],
+    ['Password', stripLineBreaks(String(instance.config.SERVER_PASSWORD ?? ''))],
+    ['MaxPlayers', String(Math.min(64, Math.max(2, Math.floor(Number(instance.config.MAX_PLAYERS ?? 16)))))],
+    ['PauseEmpty', Boolean(instance.config.PAUSE_EMPTY ?? true) ? 'true' : 'false'],
+    ['Public', Boolean(instance.config.PUBLIC_SERVER) ? 'true' : 'false'],
+    ['Open', 'true'],
+    ['WorkshopItems', stripLineBreaks(String(instance.config.WORKSHOP_ITEMS ?? ''))],
+    ['Mods', stripLineBreaks(String(instance.config.MOD_IDS ?? ''))],
+  ]);
+
+  const existingLines = fs.existsSync(iniPath)
+    ? fs.readFileSync(iniPath, 'utf8').split(/\r?\n/)
+    : [];
+  const seen = new Set<string>();
+  const outLines: string[] = [];
+
+  for (const line of existingLines) {
+    const eqIdx = line.indexOf('=');
+    if (eqIdx > 0 && !line.trimStart().startsWith('#')) {
+      const key = line.slice(0, eqIdx).trim();
+      if (managed.has(key)) {
+        if (!seen.has(key)) {
+          outLines.push(`${key}=${managed.get(key)}`);
+          seen.add(key);
+        }
+        continue;
+      }
+    }
+    outLines.push(line);
+  }
+
+  for (const [key, val] of managed) {
+    if (!seen.has(key)) {
+      outLines.push(`${key}=${val}`);
+    }
+  }
+
+  fs.writeFileSync(iniPath, `${outLines.join('\n').trim()}\n`, 'utf8');
+  return iniPath;
+}
+
+/**
+ * Builds the native launch plan for Project Zomboid Dedicated Server.
+ * Uses `-cachedir` scoped inside the instance directory so saves and INI files
+ * stay isolated per ServerForge instance, and scales JVM heap from `memoryLimitMb`.
+ */
+export function buildProjectZomboidNativeLaunchPlan(
+  serverDir: string,
+  instance: ServerInstance,
+  platform: NodeJS.Platform = process.platform
+): SteamNativeLaunchPlan | null {
+  const slug = sanitizeSlugId(String(instance.config.SERVER_NAME ?? 'serverforge'), 'serverforge');
+  const adminPass = stripLineBreaks(String(instance.config.ADMIN_PASSWORD ?? ''));
+  const cacheDir = path.join(serverDir, 'Zomboid');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const maxHeapMb = Math.max(2048, Math.floor(instance.memoryLimitMb));
+
+  const serverArgs = [
+    `-cachedir=${cacheDir}`,
+    '-servername',
+    slug,
+    ...(adminPass ? ['-adminpassword', adminPass] : []),
+  ];
+
+  if (platform === 'win32') {
+    const bundledJava = path.join(serverDir, 'jre64', 'bin', 'java.exe');
+    const javaDir = path.join(serverDir, 'java');
+    if (fs.existsSync(bundledJava) && fs.existsSync(javaDir)) {
+      const classpath = [
+        path.join(serverDir, 'java', 'istack-commons-runtime.jar'),
+        path.join(serverDir, 'java', 'jassimp.jar'),
+        path.join(serverDir, 'java', 'javacord-2.0.17-shaded.jar'),
+        path.join(serverDir, 'java', 'javax.activation-api.jar'),
+        path.join(serverDir, 'java', 'jaxb-api.jar'),
+        path.join(serverDir, 'java', 'jaxb-runtime.jar'),
+        path.join(serverDir, 'java', 'lwjgl.jar'),
+        path.join(serverDir, 'java', 'lwjgl-natives-windows.jar'),
+        path.join(serverDir, 'java', 'lwjgl-glfw.jar'),
+        path.join(serverDir, 'java', 'lwjgl-glfw-natives-windows.jar'),
+        path.join(serverDir, 'java', 'lwjgl-jemalloc.jar'),
+        path.join(serverDir, 'java', 'lwjgl-jemalloc-natives-windows.jar'),
+        path.join(serverDir, 'java', 'sqlite-jdbc-3.27.2.1.jar'),
+        path.join(serverDir, 'java', 'trove-3.0.3.jar'),
+        path.join(serverDir, 'java', 'uncommons-maths-1.2.3.jar'),
+        path.join(serverDir, 'java', 'commons-compress-1.18.jar'),
+        javaDir,
+      ].join(';');
+      return {
+        exe: bundledJava,
+        args: [
+          '-Djava.awt.headless=true',
+          '-Dzomboid.steam=1',
+          '-Dzomboid.znetlog=1',
+          `-Djava.library.path=${path.join(serverDir, 'natives')};${serverDir}`,
+          `-Xms${Math.min(2048, maxHeapMb)}m`,
+          `-Xmx${maxHeapMb}m`,
+          '-cp',
+          classpath,
+          'zombie.network.GameServer',
+          ...serverArgs,
+        ],
+      };
+    }
+
+    const batPath = path.join(serverDir, 'StartServer64.bat');
+    if (fs.existsSync(batPath)) {
+      return {
+        exe: 'cmd.exe',
+        args: ['/d', '/c', batPath, ...serverArgs],
+      };
+    }
+    return null;
+  }
+
+  const shPath = path.join(serverDir, 'start-server.sh');
+  if (fs.existsSync(shPath)) {
+    try {
+      fs.chmodSync(shPath, 0o755);
+    } catch {
+      // ignore chmod errors
+    }
+    return {
+      exe: shPath,
+      args: serverArgs,
+      extraEnv: {
+        PZ_JVM_XMX: `${maxHeapMb}m`,
+      },
+    };
+  }
+  return null;
+}

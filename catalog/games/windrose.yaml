@@ -1,0 +1,84 @@
+id: windrose
+name: "Windrose"
+shortName: "Windrose"
+category: survival
+description: "Pirate co-op survival & naval adventure dedicated server with Invite Code NAT punch-through or Direct IP mode."
+accentColor: "#06b6d4"
+steamStoreAppId: 3041230
+boxArtUrl: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3041230/7e838d87d787735d5d29d72777c5ee55653dfb2b/header.jpg"
+joinHint: "Play -> Connect to Server -> Invite Code (or {{HOST}}:{{PORT_GAME}} in Direct IP mode)"
+connectSteps:
+  - "Launch Windrose and click Play -> Connect to Server."
+  - "In Invite Code mode (default), paste the case-sensitive Invite Code from the Live Console or ServerDescription.json."
+  - "In Direct IP mode (UseDirectConnection=true), enter {address} instead."
+  - "If a join password is configured, enter it when prompted."
+networkNotes:
+  - "Invite Code mode uses Windrose's built-in NAT punch-through relay — no router port forwarding is required."
+  - "If you switch to Direct IP mode, forward 7777 TCP+UDP (or your custom Game Port) on your router."
+  - "Always keep the dedicated server updated to match your game client version after Early Access patches."
+resources:
+  minRamGb: 8
+  recommendedRamGb: 16
+  minDiskGb: 35
+ports:
+  - key: game
+    label: "Game Port (Direct IP)"
+    defaultPort: 7777
+    protocol: both
+    primary: true
+    requiredForWan: false
+    alternatePortHint: 7787
+    notes: "TCP+UDP port used only when Connection Mode is set to Direct IP (Invite Code mode uses NAT punch-through)."
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 4129620
+    executableWindows: "R5/Binaries/Win64/WindroseServer-Win64-Shipping.exe"
+    argsTemplate: "-log"
+    saveSubdir: "R5/Saved"
+    envTemplate: {}
+query:
+  protocol: none
+lifecycle:
+  bootGraceSeconds: 240
+  gracefulStopTimeoutSeconds: 60
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Windrose"
+    required: true
+  - key: CONNECTION_MODE
+    label: "Connection Mode"
+    description: "Invite Code works without port forwarding; Direct IP connects via IP:Port (7777 TCP+UDP)."
+    type: select
+    default: "invite"
+    options:
+      - "invite"
+      - "direct"
+  - key: INVITE_CODE
+    label: "Invite Code (optional, 6+ chars)"
+    description: "Leave blank to let Windrose generate an invite code on first launch (shown in Live Console)."
+    type: string
+    default: ""
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    description: "Up to 8 players supported; 4–5 recommended for smooth late-game performance."
+    type: number
+    default: 5
+    min: 1
+    max: 8
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+  - key: USER_REGION
+    label: "Relay Region (optional)"
+    description: "Leave blank to auto-select the lowest-latency connectivity region."
+    type: string
+    default: ""

@@ -19,6 +19,7 @@ import {
 import type { GameTemplate, HostMetrics, InstanceUpdateCheckResult } from '@serverforge/shared';
 import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
+import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import type { PushToastFn } from './ToastStack';
 
 interface OverviewPageProps {
@@ -47,6 +48,7 @@ export function OverviewPage({
   const [error, setError] = useState<string | null>(null);
   const [fleetSearch, setFleetSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<FleetStatusFilter>('all');
+  const [showBoxArt] = useShowBoxArt();
   const [updateChecksByInstance, setUpdateChecksByInstance] = useState<
     Record<string, InstanceUpdateCheckResult>
   >({});
@@ -331,12 +333,23 @@ export function OverviewPage({
             return (
               <article key={inst.id} className="instance-card">
                 <div className="instance-top">
-                  <div>
-                    <h2 className="instance-title" onClick={() => onSelectInstance(inst.id)}>
-                      {inst.name}
-                    </h2>
-                    <div className="instance-sub">
-                      {tpl?.name ?? inst.gameId} • <span className="mono">{inst.runtime}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    {showBoxArt && (
+                      <GameArtwork
+                        name={tpl?.name ?? inst.gameId}
+                        accentColor={tpl?.accentColor}
+                        boxArtUrl={tpl?.boxArtUrl}
+                        steamStoreAppId={tpl?.steamStoreAppId}
+                        size="sm"
+                      />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <h2 className="instance-title" onClick={() => onSelectInstance(inst.id)}>
+                        {inst.name}
+                      </h2>
+                      <div className="instance-sub">
+                        {tpl?.name ?? inst.gameId} • <span className="mono">{inst.runtime}</span>
+                      </div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>

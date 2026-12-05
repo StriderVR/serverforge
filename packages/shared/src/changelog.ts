@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.0',
+    title: '5 Priority Game Templates & Split Master-Detail Catalog UI with Online Box Art',
+    summary:
+      'Expands the built-in catalog to 12 templates (10 games) with Rust, Windrose, Valheim, V Rising, and Project Zomboid, and upgrades the One-Click Deploy, Templates, and Overview pages with a scalable Split Master-Detail layout and online game box art.',
+    added: [
+      '5 New Built-In Game Server Templates: Rust, Windrose (Invite Code & Direct IP modes), Valheim (with crossplay & world presets), V Rising (PvE/PvP & loopback RCON), and Project Zomboid (loopback RCON & optional Steam Workshop IDs) — all with native SteamCMD config generation, direct launch plans, firewall rules, and realistic ~5-player RAM guardrails.',
+      'Online Game Box Art (ON by default): loads official Steam 460×215 header artwork directly in the browser with zero local disk storage and an accent-tinted monogram fallback for non-Steam or offline titles, plus a persistent Art toggle on the Deploy rail.',
+      'Search & Category Filters: quickly filter the growing catalog by name, description, or category on both One-Click Deploy and Game Templates.',
+    ],
+    changed: [
+      'Split Master-Detail Deploy UI: replaces the flat card grid above the form with a sticky searchable game rail on the left and a full configuration hero panel on the right, collapsing cleanly on mobile viewports.',
+      'Server Fleet & Templates Polish: displays optional compact game box art thumbnails on Overview server cards and Templates rows, and updates the custom template starter YAML to Enshrouded.',
+    ],
+  },
+  {
     version: '1.9.5',
     title: 'Manual Update Player Warning Countdowns & Modpack Update Detection',
     summary:

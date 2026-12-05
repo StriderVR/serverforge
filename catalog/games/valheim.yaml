@@ -1,0 +1,118 @@
+id: valheim
+name: "Valheim"
+shortName: "Valheim"
+category: survival
+description: "Viking co-op exploration & building dedicated server with optional crossplay and world difficulty presets."
+accentColor: "#3b82f6"
+steamStoreAppId: 892970
+joinHint: "Start Game -> Join Game -> Add Server -> {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Valheim, select your character, and open the Join Game tab."
+  - "Click Add Server and enter {address}."
+  - "Select the server, click Connect, and enter the join password."
+networkNotes:
+  - "Valheim requires UDP ports 2456–2458 (or your custom Game Port through Game Port + 2) forwarded for direct IP / Steam connections."
+  - "Enabling Crossplay (-crossplay) uses PlayFab relay join codes in addition to direct IP."
+  - "Join password must be at least 5 characters and must not appear inside the Server Name."
+resources:
+  minRamGb: 4
+  recommendedRamGb: 6
+  minDiskGb: 5
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 2456
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 2466
+    notes: "Primary Valheim UDP game port (server also binds port+1 and port+2)."
+  - key: query
+    label: "Steam Query Port"
+    defaultPort: 2457
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 2467
+    notes: "Steam server browser query UDP port (Game Port + 1)."
+  - key: extra
+    label: "Secondary UDP Port"
+    defaultPort: 2458
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 2468
+    notes: "Additional Valheim multiplayer UDP port (Game Port + 2)."
+runtimes:
+  preferred: native
+  docker:
+    image: "lloesche/valheim-server:latest"
+    volumes:
+      - hostSubdir: "config"
+        containerPath: "/config"
+      - hostSubdir: "data"
+        containerPath: "/opt/valheim"
+    envTemplate:
+      SERVER_NAME: "{{SERVER_NAME}}"
+      WORLD_NAME: "{{WORLD_NAME}}"
+      SERVER_PASS: "{{SERVER_PASS}}"
+      SERVER_PORT: "{{PORT_GAME}}"
+      SERVER_PUBLIC: "{{PUBLIC_SERVER}}"
+  native:
+    installer: steamcmd
+    steamAppId: 896660
+    executableWindows: "valheim_server.exe"
+    executableLinux: "valheim_server.x86_64"
+    argsTemplate: "-nographics -batchmode -name \"{{SERVER_NAME}}\" -port {{PORT_GAME}} -world \"{{WORLD_NAME}}\" -password \"{{SERVER_PASS}}\""
+    saveSubdir: "saves"
+    envTemplate: {}
+query:
+  protocol: none
+lifecycle:
+  bootGraceSeconds: 180
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Valheim"
+    required: true
+  - key: WORLD_NAME
+    label: "World Name"
+    type: string
+    default: "Midgard"
+    required: true
+  - key: SERVER_PASS
+    label: "Join Password (min 5 chars)"
+    type: secret
+    autoGenerate: true
+    required: true
+  - key: PUBLIC_SERVER
+    label: "List on Public Server Browser"
+    type: boolean
+    default: false
+  - key: CROSSPLAY
+    label: "Enable Crossplay (-crossplay)"
+    description: "Allows Xbox / PC Game Pass players to join via PlayFab."
+    type: boolean
+    default: false
+  - key: WORLD_PRESET
+    label: "World Difficulty Preset"
+    type: select
+    default: "normal"
+    options:
+      - "normal"
+      - "casual"
+      - "easy"
+      - "hard"
+      - "hardcore"
+      - "immersive"
+      - "hammer"
+  - key: SAVE_INTERVAL
+    label: "Auto-Save Interval (seconds)"
+    type: number
+    default: 1800
+    min: 300
+    max: 7200

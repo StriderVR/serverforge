@@ -144,6 +144,8 @@ export const GameTemplateSchema = z.object({
   category: z.enum(['sandbox', 'automation', 'survival', 'factory', 'fps', 'rpg', 'other']).default('other'),
   description: z.string().min(1),
   accentColor: z.string().optional(),
+  steamStoreAppId: z.number().int().positive().optional(),
+  boxArtUrl: z.string().url().optional(),
   joinHint: z.string().optional(),
   connectSteps: z.array(z.string().trim().min(1)).optional(),
   networkNotes: z.array(z.string().trim().min(1)).optional(),
@@ -177,10 +179,31 @@ export interface CatalogDeployTile {
   name: string;
   description: string;
   category: GameTemplate['category'];
+  accentColor?: string;
+  steamStoreAppId?: number;
+  boxArtUrl?: string;
   isCustom: boolean;
   minRamGb: number;
   hasNative: boolean;
   variants: GameTemplate[];
+}
+
+/**
+ * Resolves the online box art URL for a game template or deploy tile.
+ * Explicit `boxArtUrl` takes precedence; otherwise derives Steam's standard
+ * 460x215 header capsule URL from `steamStoreAppId`. Returns `null` when
+ * neither is configured (triggering the built-in stylized fallback badge).
+ */
+export function resolveTemplateBoxArtUrl(
+  source: Pick<GameTemplate, 'boxArtUrl' | 'steamStoreAppId'> | null | undefined
+): string | null {
+  if (!source) return null;
+  const explicit = source.boxArtUrl?.trim();
+  if (explicit) return explicit;
+  if (source.steamStoreAppId && Number.isInteger(source.steamStoreAppId) && source.steamStoreAppId > 0) {
+    return `https://cdn.cloudflare.steamstatic.com/steam/apps/${source.steamStoreAppId}/header.jpg`;
+  }
+  return null;
 }
 
 /**
@@ -210,11 +233,17 @@ export function groupCatalogTemplates(catalog: GameTemplate[]): CatalogDeployTil
     const primary = variants[0];
     const groupName = variants.find((v) => v.groupName)?.groupName ?? primary.name;
     const groupDescription = variants.find((v) => v.groupDescription)?.groupDescription ?? primary.description;
+    const accentColor = variants.find((v) => v.accentColor)?.accentColor;
+    const boxArtUrl = variants.find((v) => v.boxArtUrl)?.boxArtUrl;
+    const steamStoreAppId = variants.find((v) => v.steamStoreAppId)?.steamStoreAppId;
     return {
       key,
       name: groupName,
       description: groupDescription,
       category: primary.category,
+      accentColor,
+      steamStoreAppId,
+      boxArtUrl,
       isCustom: variants.every((v) => Boolean(v.isCustom)),
       minRamGb: Math.min(...variants.map((v) => v.resources.minRamGb)),
       hasNative: variants.some((v) => Boolean(v.runtimes.native)),

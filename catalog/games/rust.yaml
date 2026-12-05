@@ -1,0 +1,122 @@
+id: rust
+name: "Rust"
+shortName: "Rust"
+category: survival
+description: "Dedicated Rust survival server with configurable procedural map size, seed, and local Source RCON management."
+accentColor: "#ef4444"
+steamStoreAppId: 252490
+joinHint: "Press F1 in Rust -> client.connect {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Rust and stay on the main menu."
+  - "Press F1 to open the in-game console."
+  - "Type client.connect {address} and press Enter to join."
+networkNotes:
+  - "Forward the Game UDP port (default 28015) and Query UDP port (default 28017) for external WAN connections."
+  - "Keep the RCON TCP port (default 28016) strictly local on loopback — never forward it on your router."
+  - "Larger map sizes (4000–6000) significantly increase RAM usage during procedural map generation."
+resources:
+  minRamGb: 8
+  recommendedRamGb: 16
+  minDiskGb: 15
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 28015
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 28025
+    notes: "Primary Rust multiplayer UDP port."
+  - key: query
+    label: "Steam Query Port"
+    defaultPort: 28017
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 28027
+    notes: "Steam server browser and client query UDP port."
+  - key: rcon
+    label: "RCON Port"
+    defaultPort: 28016
+    protocol: tcp
+    internalOnly: true
+    requiredForWan: false
+    notes: "Local Source RCON admin console — do NOT forward on your router."
+runtimes:
+  preferred: native
+  docker:
+    image: "didstopia/rust-server:latest"
+    volumes:
+      - hostSubdir: "rust"
+        containerPath: "/steamcmd/rust"
+    envTemplate:
+      RUST_SERVER_NAME: "{{SERVER_NAME}}"
+      RUST_SERVER_DESCRIPTION: "{{SERVER_DESCRIPTION}}"
+      RUST_SERVER_IDENTITY: "{{SERVER_IDENTITY}}"
+      RUST_SERVER_SEED: "{{WORLD_SEED}}"
+      RUST_SERVER_WORLDSIZE: "{{WORLD_SIZE}}"
+      RUST_SERVER_MAXPLAYERS: "{{MAX_PLAYERS}}"
+      RUST_RCON_PORT: "{{PORT_RCON}}"
+      RUST_RCON_PASSWORD: "{{RCON_PASSWORD}}"
+      RUST_SERVER_PORT: "{{PORT_GAME}}"
+      RUST_QUERY_PORT: "{{PORT_QUERY}}"
+  native:
+    installer: steamcmd
+    steamAppId: 258550
+    executableWindows: "RustDedicated.exe"
+    executableLinux: "RustDedicated"
+    argsTemplate: "-batchmode -nographics +server.port {{PORT_GAME}} +server.queryport {{PORT_QUERY}} +rcon.ip 127.0.0.1 +rcon.port {{PORT_RCON}} +rcon.web 0 +rcon.password \"{{RCON_PASSWORD}}\" +server.hostname \"{{SERVER_NAME}}\" +server.identity \"{{SERVER_IDENTITY}}\" +server.worldsize {{WORLD_SIZE}} +server.seed {{WORLD_SEED}} +server.maxplayers {{MAX_PLAYERS}}"
+    saveSubdir: "server"
+    envTemplate: {}
+query:
+  protocol: rcon
+  rconPortKey: rcon
+  passwordField: RCON_PASSWORD
+  listPlayersCommand: "status"
+lifecycle:
+  bootGraceSeconds: 360
+  gracefulStopTimeoutSeconds: 90
+  saveMethod: rcon
+  saveCommand: "server.save"
+  stopCommand: "quit"
+maintenance:
+  broadcastCommand: "say {message}"
+  playerCount: unsupported
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Rust"
+    required: true
+  - key: SERVER_DESCRIPTION
+    label: "Server Description"
+    type: string
+    default: "Hosted on demand via ServerForge"
+  - key: SERVER_IDENTITY
+    label: "Server Identity (Save Folder)"
+    type: string
+    default: "serverforge"
+    required: true
+  - key: WORLD_SIZE
+    label: "Map Size (1000–6000)"
+    description: "3000–3500 is ideal for small groups; 4500+ requires 16 GB+ RAM."
+    type: number
+    default: 3500
+    min: 1000
+    max: 6000
+  - key: WORLD_SEED
+    label: "World Seed"
+    type: number
+    default: 1337
+    min: 1
+    max: 2147483647
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 20
+    min: 2
+    max: 200
+  - key: RCON_PASSWORD
+    label: "RCON Password"
+    type: secret
+    autoGenerate: true
+    required: true

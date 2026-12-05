@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { CheckCircle2, FileCode2, Plus, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { CheckCircle2, FileCode2, Plus, Search, Trash2 } from 'lucide-react';
 import type { GameTemplate } from '@serverforge/shared';
 import { api } from '../api';
 import type { ConfirmDialogOptions } from './ConfirmModal';
+import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import type { PushToastFn } from './ToastStack';
 
 interface TemplatesPageProps {
@@ -12,75 +13,84 @@ interface TemplatesPageProps {
   onToast?: PushToastFn;
 }
 
-const VALHEIM_EXAMPLE_YAML = `id: valheim
-name: "Valheim"
-shortName: "Valheim"
+const CUSTOM_EXAMPLE_YAML = `id: enshrouded
+name: "Enshrouded"
+shortName: "Enshrouded"
 category: survival
-description: "Viking co-op exploration and survival dedicated server."
+description: "Co-op voxel survival & action RPG dedicated server."
+accentColor: "#f97316"
+steamStoreAppId: 1203620
 resources:
-  minRamGb: 4
-  recommendedRamGb: 6
-  minDiskGb: 5
+  minRamGb: 6
+  recommendedRamGb: 12
+  minDiskGb: 30
 ports:
   - key: game
     label: "Game Port"
-    defaultPort: 2456
+    defaultPort: 15636
     protocol: udp
     primary: true
+    requiredForWan: true
   - key: query
     label: "Query Port"
-    defaultPort: 2457
+    defaultPort: 15637
     protocol: udp
+    requiredForWan: true
 runtimes:
   preferred: native
-  docker:
-    image: "lloesche/valheim-server:latest"
-    volumes:
-      - hostSubdir: "config"
-        containerPath: "/config"
-      - hostSubdir: "data"
-        containerPath: "/opt/valheim"
-    envTemplate:
-      SERVER_NAME: "{{SERVER_NAME}}"
-      WORLD_NAME: "{{WORLD_NAME}}"
-      SERVER_PASS: "{{SERVER_PASS}}"
-      SERVER_PORT: "{{PORT_GAME}}"
   native:
     installer: steamcmd
-    steamAppId: 896660
-    executableWindows: "valheim_server.exe"
-    executableLinux: "valheim_server.x86_64"
-    argsTemplate: "-nographics -batchmode -name \\"{{SERVER_NAME}}\\" -port {{PORT_GAME}} -world \\"{{WORLD_NAME}}\\" -password \\"{{SERVER_PASS}}\\""
-    saveSubdir: "saves"
+    steamAppId: 2278520
+    executableWindows: "enshrouded_server.exe"
+    argsTemplate: ""
+    saveSubdir: "savegame"
 query:
   protocol: none
 lifecycle:
   bootGraceSeconds: 180
   gracefulStopTimeoutSeconds: 45
   saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
 configFields:
   - key: SERVER_NAME
     label: "Server Name"
     type: string
-    default: "ServerForge Valheim"
-    required: true
-  - key: WORLD_NAME
-    label: "World Name"
-    type: string
-    default: "Midgard"
+    default: "ServerForge Enshrouded"
     required: true
   - key: SERVER_PASS
-    label: "Join Password (min 5 chars)"
+    label: "Join Password (optional)"
     type: secret
-    autoGenerate: true
-    required: true
+    default: ""
 `;
 
 export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }: TemplatesPageProps) {
-  const [yamlText, setYamlText] = useState(VALHEIM_EXAMPLE_YAML);
+  const [yamlText, setYamlText] = useState(CUSTOM_EXAMPLE_YAML);
   const [inspectYaml, setInspectYaml] = useState<{ id: string; yaml: string } | null>(null);
   const [status, setStatus] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [showBoxArt] = useShowBoxArt();
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const tpl of catalog) {
+      set.add(tpl.isCustom ? 'custom' : tpl.category);
+    }
+    return ['all', ...Array.from(set).sort()];
+  }, [catalog]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return catalog.filter((tpl) => {
+      const cat = tpl.isCustom ? 'custom' : tpl.category;
+      if (categoryFilter !== 'all' && cat !== categoryFilter) return false;
+      if (!q) return true;
+      return `${tpl.name} ${tpl.id} ${tpl.description} ${cat}`.toLowerCase().includes(q);
+    });
+  }, [catalog, searchQuery, categoryFilter]);
 
   const handleInspect = async (id: string) => {
     try {
@@ -156,10 +166,35 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
       <div className="templates-grid">
         <section className="panel">
           <div className="panel-header">
-            <h2>Installed Catalog ({catalog.length})</h2>
+            <h2>Installed Catalog ({filteredCatalog.length}/{catalog.length})</h2>
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {catalog.map((tpl) => (
+            <div className="deploy-search-row">
+              <div className="deploy-search-box" style={{ flex: 1 }}>
+                <Search size={14} className="deploy-search-icon" />
+                <input
+                  type="text"
+                  className="input deploy-search-input"
+                  placeholder="Filter templates..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="filter-pills" role="group" aria-label="Filter templates by category">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`filter-pill ${categoryFilter === cat ? 'active' : ''}`}
+                  onClick={() => setCategoryFilter(cat)}
+                >
+                  {cat === 'all' ? 'All' : cat}
+                </button>
+              ))}
+            </div>
+
+            {filteredCatalog.map((tpl) => (
               <div
                 key={tpl.id}
                 style={{
@@ -173,14 +208,25 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <div>
-                  <div style={{ fontWeight: 600 }}>{tpl.name}</div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    <span className="mono">{tpl.id}</span> • {tpl.isCustom ? 'Custom' : 'Built-in'} • Prefers{' '}
-                    {tpl.runtimes.preferred}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  {showBoxArt && (
+                    <GameArtwork
+                      name={tpl.name}
+                      accentColor={tpl.accentColor}
+                      boxArtUrl={tpl.boxArtUrl}
+                      steamStoreAppId={tpl.steamStoreAppId}
+                      size="sm"
+                    />
+                  )}
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{tpl.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      <span className="mono">{tpl.id}</span> • {tpl.isCustom ? 'Custom' : 'Built-in'} • Prefers{' '}
+                      {tpl.runtimes.preferred}
+                    </div>
                   </div>
                 </div>
-                <div className="btn-row">
+                <div className="btn-row" style={{ flexShrink: 0 }}>
                   <button className="btn btn-sm" onClick={() => handleInspect(tpl.id)}>
                     <FileCode2 size={13} /> YAML
                   </button>
@@ -192,6 +238,12 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
                 </div>
               </div>
             ))}
+
+            {filteredCatalog.length === 0 && (
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '12px 4px' }}>
+                No templates match your filter.
+              </div>
+            )}
 
             {inspectYaml && (
               <div style={{ marginTop: 10 }}>
@@ -220,8 +272,8 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
         <section className="panel">
           <div className="panel-header">
             <h2>Add New Game Template (YAML)</h2>
-            <button className="btn btn-ghost btn-sm" onClick={() => setYamlText(VALHEIM_EXAMPLE_YAML)}>
-              Load Valheim Example
+            <button className="btn btn-ghost btn-sm" onClick={() => setYamlText(CUSTOM_EXAMPLE_YAML)}>
+              Load Enshrouded Example
             </button>
           </div>
           <div className="panel-body">
