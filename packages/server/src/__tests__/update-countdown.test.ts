@@ -164,4 +164,100 @@ describe('Manual Update Player Warning Countdowns (v1.9.5)', () => {
     expect(sf.updateCountdowns.list()).toHaveLength(0);
     expect(sf.orchestrator.getInstance(sat.id)?.status).toBe('running');
   });
+
+  it('detects CurseForge modpack updates via exact slug= lookup and .serverforge-modpack.json fallback', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cf-upd-'));
+    const seenUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes('/mods/search') && url.includes('slug=all-the-mods-10')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 925200,
+                name: 'All the Mods 10 - ATM10',
+                slug: 'all-the-mods-10',
+                summary: 'ATM10',
+                downloadCount: 5000000,
+                latestFilesIndexes: [{ gameVersion: '1.21.1' }],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('/mods/925200/files')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 7000002,
+                displayName: 'All the Mods 10-2.35',
+                fileName: 'All the Mods 10-2.35.zip',
+                fileDate: '2026-12-04T00:00:00Z',
+                gameVersions: ['1.21.1'],
+                isServerPack: false,
+                serverPackFileId: 7000003,
+              },
+              {
+                id: 6000001,
+                displayName: 'All the Mods 10-2.30',
+                fileName: 'All the Mods 10-2.30.zip',
+                fileDate: '2026-11-20T00:00:00Z',
+                gameVersions: ['1.21.1'],
+                isServerPack: false,
+                serverPackFileId: 6000002,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    const sf = await createServerForgeApp({
+      dataDir: tmpDir,
+      runtimeMode: 'mock',
+      discordToken: '',
+      fetchImpl: mockFetch,
+    });
+    cleanups.push(async () => {
+      await sf.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    sf.db.saveSettings({ curseforgeApiKey: '$2a$10$validMockCurseForgeKey1234567890' });
+    const inst = sf.orchestrator.createInstance({
+      name: 'ATM10',
+      gameId: 'minecraft-curseforge',
+      runtime: 'native',
+      config: { CF_SLUG: 'all-the-mods-10' }, // CF_FILE_ID intentionally blank ("Latest")
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    const contentDir = sf.orchestrator.getServerContentDir(inst);
+    fs.mkdirSync(contentDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(contentDir, '.serverforge-modpack.json'),
+      JSON.stringify({
+        slug: 'all-the-mods-10',
+        modId: 925200,
+        fileId: 6000001,
+        serverPackFileId: 6000002,
+      }),
+      'utf8'
+    );
+
+    const check = await sf.orchestrator.checkInstanceUpdate(inst.id);
+    expect(seenUrls.some((u) => u.includes('slug=all-the-mods-10'))).toBe(true);
+    expect(check.supported).toBe(true);
+    expect(check.updateAvailable).toBe(true);
+    expect(check.currentVersionId).toBe('6000001');
+    expect(check.latestVersionId).toBe('7000002');
+    expect(check.latestVersionLabel).toBe('All the Mods 10-2.35');
+  });
 });

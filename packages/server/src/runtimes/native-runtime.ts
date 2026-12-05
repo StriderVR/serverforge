@@ -977,6 +977,14 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       onStatus?.('installing');
 
       // Auto-resolve CurseForge Server Pack ZIP from CF_SLUG / CF_FILE_ID / CF_PAGE_URL if SERVER_PACK_ZIP is blank
+      let resolvedPackMeta: {
+        slug: string;
+        modId: number;
+        modName: string;
+        fileId: number;
+        serverPackFileId: number;
+        displayName: string;
+      } | null = null;
       if (!zipSource) {
         const cfSlug = String(instance.config.CF_SLUG ?? '').trim();
         const cfFileId = String(instance.config.CF_FILE_ID ?? '').trim();
@@ -998,6 +1006,14 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         });
         zipSource = resolved.downloadUrl;
         recommendedJavaTag = resolved.recommendedJavaTag;
+        resolvedPackMeta = {
+          slug: cfSlug || resolved.slug,
+          modId: resolved.modId,
+          modName: resolved.modName,
+          fileId: resolved.fileId,
+          serverPackFileId: resolved.serverPackFileId,
+          displayName: resolved.fileName,
+        };
         onLog(
           `[CurseForge] Found Server Pack for "${resolved.modName}" (file #${resolved.serverPackFileId}, recommended ${resolved.recommendedJavaTag}).`
         );
@@ -1020,6 +1036,18 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
 
       if (flattenSingleRootSubdir(serverDir)) {
         onLog('[CurseForge] Flattened nested server pack directory into server root.');
+      }
+
+      if (resolvedPackMeta) {
+        try {
+          fs.writeFileSync(
+            path.join(serverDir, '.serverforge-modpack.json'),
+            JSON.stringify({ ...resolvedPackMeta, installedAt: new Date().toISOString() }, null, 2),
+            'utf8'
+          );
+        } catch {
+          // non-fatal
+        }
       }
 
       fs.writeFileSync(markerPath, new Date().toISOString(), 'utf8');

@@ -739,6 +739,40 @@ export function InstanceDetailPage({
         </div>
       </header>
 
+      {updateCheck?.updateAvailable && !showUpdatePanel && (
+        <div
+          className="alert alert-info"
+          style={{
+            marginBottom: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ArrowUpCircle size={16} />
+            <div>
+              <strong>
+                {updateCheck.kind === 'curseforge' || updateCheck.kind === 'modrinth'
+                  ? 'Modpack Update Available'
+                  : 'Server Update Available'}
+              </strong>
+              <div style={{ fontSize: 12.5, opacity: 0.92 }}>{updateCheck.message}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busy || updatingServer || isStatusTransition}
+            onClick={() => setShowUpdatePanel(true)}
+          >
+            <ArrowUpCircle size={13} /> Review &amp; Update
+          </button>
+        </div>
+      )}
+
       {showUpdatePanel && updateCheck?.supported && (
         <section className="panel" style={{ marginBottom: 18 }}>
           <div className="panel-header">

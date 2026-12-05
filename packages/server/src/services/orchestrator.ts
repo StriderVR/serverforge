@@ -2079,7 +2079,25 @@ export class ServerOrchestrator extends EventEmitter {
       const apiKey = settings.curseforgeApiKey || this.config.curseforgeApiKey || '';
       let slug = String(instance.config.CF_SLUG ?? '').trim().toLowerCase();
       const pageUrl = String(instance.config.CF_PAGE_URL ?? '').trim();
-      const currentFileId = String(instance.config.CF_FILE_ID ?? '').trim() || null;
+      let currentFileId = String(instance.config.CF_FILE_ID ?? '').trim() || null;
+      let currentServerPackFileId: string | null = null;
+
+      // Fall back to on-disk metadata saved during native install when CF_FILE_ID wasn't explicitly set
+      try {
+        const metaPath = path.join(this.getServerContentDir(instance), '.serverforge-modpack.json');
+        if (fs.existsSync(metaPath)) {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+            slug?: string;
+            fileId?: number | string;
+            serverPackFileId?: number | string;
+          };
+          if (!slug && meta.slug) slug = String(meta.slug).trim().toLowerCase();
+          if (!currentFileId && meta.fileId) currentFileId = String(meta.fileId);
+          if (meta.serverPackFileId) currentServerPackFileId = String(meta.serverPackFileId);
+        }
+      } catch {
+        // non-fatal
+      }
 
       if (!slug && pageUrl) {
         slug = parseCurseForgeUrl(pageUrl).slug ?? '';
@@ -2099,10 +2117,7 @@ export class ServerOrchestrator extends EventEmitter {
         };
       }
 
-      const results = await this.curseforge.searchModpacks(slug, apiKey, 10);
-      const match =
-        results.find((m) => m.slug.toLowerCase() === slug) ??
-        results[0];
+      const match = await this.curseforge.findModpackBySlug(slug, apiKey);
       if (!match) {
         return {
           supported: true,
@@ -2116,22 +2131,34 @@ export class ServerOrchestrator extends EventEmitter {
         };
       }
 
-      const files = await this.curseforge.getModpackFiles(match.id, apiKey, 15);
-      const latest = files[0] ?? null;
+      const files = await this.curseforge.getModpackFiles(match.id, apiKey, 20);
+      const installableFiles =
+        instance.runtime === 'native'
+          ? files.filter((f) => Boolean(f.serverPackFileId) || f.isServerPack)
+          : files;
+      const orderedFiles = installableFiles.length > 0 ? installableFiles : files;
+      const latest = orderedFiles[0] ?? null;
       const latestId = latest ? String(latest.id) : null;
-      const updateAvailable = Boolean(latestId && (!currentFileId || latestId !== currentFileId));
+      const latestServerPackId = latest?.serverPackFileId ? String(latest.serverPackFileId) : null;
+      const matchesLatest = Boolean(
+        latestId &&
+          ((currentFileId && (currentFileId === latestId || currentFileId === latestServerPackId)) ||
+            (currentServerPackFileId &&
+              (currentServerPackFileId === latestId || currentServerPackFileId === latestServerPackId)))
+      );
+      const updateAvailable = Boolean(latestId && !matchesLatest);
 
       return {
         supported: true,
         kind: 'curseforge',
         message: updateAvailable
-          ? `New version available for ${match.name}: ${latest?.displayName}`
-          : `${match.name} is on the latest tracked version.`,
+          ? `New pack version available for ${match.name}: ${latest?.displayName}`
+          : `${match.name} is on the latest tracked version (${latest?.displayName ?? currentFileId}).`,
         updateAvailable,
         currentVersionId: currentFileId,
         latestVersionId: latestId,
         latestVersionLabel: latest?.displayName ?? null,
-        availableVersions: files.map((f) => ({
+        availableVersions: orderedFiles.slice(0, 15).map((f) => ({
           id: String(f.id),
           label: f.displayName,
           date: f.fileDate,
