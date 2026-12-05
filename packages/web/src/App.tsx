@@ -44,6 +44,7 @@ const VALID_INSTANCE_TABS = new Set<InstanceTabId>([
   'palworld-saves',
   'ark-settings',
   'ark-mods',
+  'zomboid-mods',
   'backups',
 ]);
 const WHATS_NEW_STORAGE_KEY = 'sf_last_seen_release';

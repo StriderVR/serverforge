@@ -53,6 +53,7 @@ import { NetworkTab } from './instance/NetworkTab';
 import { PalworldLiveTab } from './instance/PalworldLiveTab';
 import { PalworldSaveImportTab } from './instance/PalworldSaveImportTab';
 import { PalworldSettingsTab } from './instance/PalworldSettingsTab';
+import { ProjectZomboidModsTab } from './instance/ProjectZomboidModsTab';
 import { SatisfactorySavesTab } from './instance/SatisfactorySavesTab';
 import { SatisfactorySettingsTab } from './instance/SatisfactorySettingsTab';
 import type { PushToastFn } from './ToastStack';
@@ -76,6 +77,7 @@ export type InstanceTabId =
   | 'palworld-saves'
   | 'ark-settings'
   | 'ark-mods'
+  | 'zomboid-mods'
   | 'backups';
 
 interface InstanceDetailPageProps {
@@ -1678,6 +1680,14 @@ export function InstanceDetailPage({
             </button>
           </>
         )}
+        {detail.gameId === 'project-zomboid' && (
+          <button
+            className={`tab-btn ${tab === 'zomboid-mods' ? 'active' : ''}`}
+            onClick={() => setTab('zomboid-mods')}
+          >
+            Steam Workshop Mods
+          </button>
+        )}
         <button className={`tab-btn ${tab === 'backups' ? 'active' : ''}`} onClick={() => setTab('backups')}>
           World Backups ({detail.backups.length})
         </button>
@@ -2404,6 +2414,18 @@ export function InstanceDetailPage({
 
       {tab === 'ark-mods' && detail.gameId === 'ark-survival-ascended' && (
         <ArkModsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(true);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'zomboid-mods' && detail.gameId === 'project-zomboid' && (
+        <ProjectZomboidModsTab
           instanceId={detail.id}
           isRunning={detail.status === 'running'}
           onChanged={() => {

@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.5',
+    title: 'Project Zomboid Steam Workshop Mod & Collection Support',
+    summary:
+      'Adds a dedicated Steam Workshop Mods tab for Project Zomboid servers with zero-API-key Steam Collection & Item snapshot imports, automatic Build 42 backslash Mod ID formatting, on-disk mod.info scanning, optional SteamCMD pre-fetch, and custom Map= support.',
+    added: [
+      'Steam Workshop Collection & Mod Importer: paste any public Steam Workshop Collection URL/ID or individual Mod URL/ID (no Steam API key required) to populate WorkshopItems=, Mods=, and Map= automatically.',
+      'Build 42 & Legacy Build 41 INI Support: automatically prefixes active Mod IDs with \\ for Build 42 (with a Legacy Build 41 toggle), supports per-sub-mod checkboxes, drag/arrow load ordering, custom Map= folders (always keeping Muldraugh, KY last), and live INI preview with Save & Restart.',
+      'Hybrid Mod ID Discovery: combines instant Steam description parsing with authoritative on-disk mod.info scanning plus a one-click "Fetch Missing via SteamCMD" button for mods whose descriptions omit their Mod ID.',
+    ],
+  },
+  {
     version: '1.10.4',
     title: 'Project Zomboid Automatic Firewall & Build 42 Networking Fix',
     summary:

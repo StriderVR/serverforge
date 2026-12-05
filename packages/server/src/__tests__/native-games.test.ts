@@ -1490,7 +1490,7 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     expect(iniText).toContain('UDPPort=16262');
     expect(iniText).toContain('RCONPort=27015');
     expect(iniText).toContain('WorkshopItems=2169435993;2392709985');
-    expect(iniText).toContain('Mods=ModA;ModB');
+    expect(iniText).toContain('Mods=\\ModA;\\ModB');
 
     const plan = buildProjectZomboidNativeLaunchPlan(serverDir, inst, 'win32');
     expect(plan).not.toBeNull();

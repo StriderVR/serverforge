@@ -929,6 +929,15 @@ export function writeProjectZomboidServerIni(serverDir: string, instance: Server
   fs.mkdirSync(iniDir, { recursive: true });
   const iniPath = path.join(iniDir, `${slug}.ini`);
 
+  const modFormat = String(instance.config.MOD_FORMAT ?? 'b42').toLowerCase() === 'b41' ? 'b41' : 'b42';
+  const rawModIds = stripLineBreaks(String(instance.config.MOD_IDS ?? ''));
+  const formattedMods = rawModIds
+    .split(';')
+    .map((token) => token.trim().replace(/^\\+/, '').trim())
+    .filter(Boolean)
+    .map((id) => (modFormat === 'b42' ? `\\${id}` : id))
+    .join(';');
+
   const managed = new Map<string, string>([
     ['PublicName', stripLineBreaks(String(instance.config.PUBLIC_NAME ?? instance.name))],
     ['DefaultPort', String(instance.ports.game ?? 16261)],
@@ -941,8 +950,18 @@ export function writeProjectZomboidServerIni(serverDir: string, instance: Server
     ['Public', Boolean(instance.config.PUBLIC_SERVER) ? 'true' : 'false'],
     ['Open', 'true'],
     ['WorkshopItems', stripLineBreaks(String(instance.config.WORKSHOP_ITEMS ?? ''))],
-    ['Mods', stripLineBreaks(String(instance.config.MOD_IDS ?? ''))],
+    ['Mods', formattedMods],
   ]);
+
+  if (Object.prototype.hasOwnProperty.call(instance.config, 'MAP_FOLDERS')) {
+    const customMaps = stripLineBreaks(String(instance.config.MAP_FOLDERS ?? ''))
+      .split(';')
+      .map((m) => m.trim())
+      .filter((m) => Boolean(m) && m.toLowerCase() !== 'muldraugh, ky');
+    const uniqueMaps = Array.from(new Set(customMaps));
+    uniqueMaps.push('Muldraugh, KY');
+    managed.set('Map', uniqueMaps.join(';'));
+  }
 
   const existingLines = fs.existsSync(iniPath)
     ? fs.readFileSync(iniPath, 'utf8').split(/\r?\n/)
