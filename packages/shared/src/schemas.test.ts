@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CreateInstanceInputSchema, GameTemplateSchema, SystemSettingsSchema } from './index.js';
+import {
+  CreateInstanceInputSchema,
+  GameTemplateSchema,
+  resolveTemplateBoxArtUrl,
+  SystemSettingsSchema,
+} from './index.js';
 
 describe('Shared Zod Schemas', () => {
   it('requires at least one runtime in GameTemplateSchema', () => {
@@ -176,5 +181,19 @@ describe('Shared Zod Schemas', () => {
         networkNotes: ['   '],
       }).success
     ).toBe(false);
+  });
+
+  it('resolves online box art URLs with explicit boxArtUrl precedence and Steam CDN derivation', () => {
+    expect(resolveTemplateBoxArtUrl({ steamStoreAppId: 252490 })).toBe(
+      'https://cdn.cloudflare.steamstatic.com/steam/apps/252490/header.jpg'
+    );
+    expect(
+      resolveTemplateBoxArtUrl({
+        steamStoreAppId: 3041230,
+        boxArtUrl: 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3041230/abc/header.jpg',
+      })
+    ).toBe('https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3041230/abc/header.jpg');
+    expect(resolveTemplateBoxArtUrl({})).toBeNull();
+    expect(resolveTemplateBoxArtUrl(null)).toBeNull();
   });
 });

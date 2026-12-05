@@ -4,6 +4,7 @@ shortName: "Satisfactory"
 category: factory
 description: "First-person open-world factory building dedicated server (Satisfactory 1.0+)."
 accentColor: "#f59e0b"
+steamStoreAppId: 526870
 joinHint: "Server Manager -> Add Server -> {{HOST}}:{{PORT_GAME}}"
 connectSteps:
   - "Launch Satisfactory and open Server Manager from the main menu."

@@ -34,10 +34,19 @@ import { NativeProcessRuntimeAdapter } from '../runtimes/native-runtime.js';
 import {
   buildArkAsaNativeLaunchPlan,
   buildPalworldNativeLaunchPlan,
+  buildProjectZomboidNativeLaunchPlan,
+  buildRustNativeLaunchPlan,
   buildSatisfactoryNativeLaunchPlan,
   buildSteamCmdDownloadUrl,
+  buildValheimNativeLaunchPlan,
+  buildVRisingNativeLaunchPlan,
+  buildWindroseNativeLaunchPlan,
   ensureSteamCmd,
   writePalworldSettingsIni,
+  writeProjectZomboidServerIni,
+  writeRustServerCfg,
+  writeVRisingSettingsJson,
+  writeWindroseServerDescription,
 } from '../runtimes/steamcmd-helper.js';
 import {
   pickInternalUdpPort,
@@ -1255,5 +1264,202 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
       clientB.close();
       backend.close();
     }
+  });
+
+  it('writes Rust server.cfg and builds Source RCON native launch plan (Refs #166)', () => {
+    const serverDir = makeTempDir('sf-rust-');
+    const exe = path.join(serverDir, 'RustDedicated.exe');
+    fs.writeFileSync(exe, 'exe');
+
+    const inst = makeInstance({
+      gameId: 'rust',
+      name: 'Crew Rust',
+      ports: { game: 28015, query: 28017, rcon: 28016 },
+      config: {
+        SERVER_NAME: 'Crew Rust',
+        SERVER_DESCRIPTION: 'Weekend Wipe',
+        SERVER_IDENTITY: 'crew_wipe',
+        WORLD_SIZE: 4000,
+        WORLD_SEED: 4242,
+        MAX_PLAYERS: 30,
+        RCON_PASSWORD: 'rcon-secret-value',
+      },
+    });
+
+    const cfgPath = writeRustServerCfg(serverDir, inst);
+    expect(cfgPath).toContain(path.join('server', 'crew_wipe', 'cfg', 'server.cfg'));
+    const cfgContent = fs.readFileSync(cfgPath, 'utf8');
+    expect(cfgContent).toContain('server.hostname "Crew Rust"');
+    expect(cfgContent).toContain('server.maxplayers 30');
+
+    const plan = buildRustNativeLaunchPlan(serverDir, inst, 'win32');
+    expect(plan).not.toBeNull();
+    expect(plan!.exe).toBe(exe);
+    expect(plan!.args).toContain('+rcon.ip');
+    expect(plan!.args).toContain('127.0.0.1');
+    expect(plan!.args).toContain('+rcon.web');
+    expect(plan!.args).toContain('0');
+    expect(plan!.args).toContain('+server.worldsize');
+    expect(plan!.args).toContain('4000');
+  });
+
+  it('merges Windrose ServerDescription.json preserving WorldIslandId and prefers shipping binary (Refs #136)', () => {
+    const serverDir = makeTempDir('sf-windrose-');
+    const shippingExe = path.join(serverDir, 'R5', 'Binaries', 'Win64', 'WindroseServer-Win64-Shipping.exe');
+    fs.mkdirSync(path.dirname(shippingExe), { recursive: true });
+    fs.writeFileSync(shippingExe, 'exe');
+    fs.writeFileSync(path.join(serverDir, 'WindroseServer.exe'), 'stub');
+    fs.writeFileSync(
+      path.join(serverDir, 'R5', 'ServerDescription.json'),
+      JSON.stringify({ WorldIslandId: 'island_abc123', InviteCode: 'auto9999' })
+    );
+
+    const inviteInst = makeInstance({
+      gameId: 'windrose',
+      name: 'Pirate Crew',
+      ports: { game: 7777 },
+      config: {
+        SERVER_NAME: 'Pirate Crew',
+        CONNECTION_MODE: 'invite',
+        INVITE_CODE: '',
+        MAX_PLAYERS: 5,
+        SERVER_PASSWORD: 'ahoy',
+      },
+    });
+
+    const descPath = writeWindroseServerDescription(serverDir, inviteInst);
+    const parsed = JSON.parse(fs.readFileSync(descPath, 'utf8')) as Record<string, unknown>;
+    expect(parsed.WorldIslandId).toBe('island_abc123');
+    expect(parsed.InviteCode).toBe('auto9999');
+    expect(parsed.UseDirectConnection).toBe(false);
+    expect(parsed.IsPasswordProtected).toBe(true);
+    expect(parsed.MaxPlayerCount).toBe(5);
+
+    const invitePlan = buildWindroseNativeLaunchPlan(serverDir, inviteInst, 'win32');
+    expect(invitePlan?.exe).toBe(shippingExe);
+    expect(invitePlan?.args).toEqual(['-log']);
+
+    const directInst = makeInstance({
+      gameId: 'windrose',
+      ports: { game: 7788 },
+      config: { CONNECTION_MODE: 'direct', INVITE_CODE: 'MYCREW1' },
+    });
+    writeWindroseServerDescription(serverDir, directInst);
+    const directParsed = JSON.parse(fs.readFileSync(descPath, 'utf8')) as Record<string, unknown>;
+    expect(directParsed.UseDirectConnection).toBe(true);
+    expect(directParsed.Port).toBe(7788);
+    expect(directParsed.InviteCode).toBe('MYCREW1');
+
+    const directPlan = buildWindroseNativeLaunchPlan(serverDir, directInst, 'win32');
+    expect(directPlan?.args).toEqual(['-log', '-Port=7788']);
+  });
+
+  it('builds Valheim native launch plan with crossplay, preset, and savedir (Refs #131)', () => {
+    const serverDir = makeTempDir('sf-valheim-');
+    const exe = path.join(serverDir, 'valheim_server.exe');
+    fs.writeFileSync(exe, 'exe');
+
+    const inst = makeInstance({
+      gameId: 'valheim',
+      ports: { game: 2456 },
+      config: {
+        SERVER_NAME: 'Valhalla',
+        WORLD_NAME: 'Midgard',
+        SERVER_PASS: 'odin123',
+        PUBLIC_SERVER: true,
+        CROSSPLAY: true,
+        WORLD_PRESET: 'hard',
+        SAVE_INTERVAL: 900,
+      },
+    });
+
+    const plan = buildValheimNativeLaunchPlan(serverDir, inst, 'win32');
+    expect(plan).not.toBeNull();
+    expect(plan!.exe).toBe(exe);
+    expect(plan!.args).toContain('-crossplay');
+    expect(plan!.args).toContain('-preset');
+    expect(plan!.args).toContain('hard');
+    expect(plan!.args).toContain('-public');
+    expect(plan!.args).toContain('1');
+    expect(plan!.args).toContain('-savedir');
+    expect(plan!.extraEnv?.SteamAppId).toBe('892970');
+  });
+
+  it('merges V Rising JSON settings with loopback RCON and builds launch plan (Refs #130)', () => {
+    const serverDir = makeTempDir('sf-vrising-');
+    const exe = path.join(serverDir, 'VRisingServer.exe');
+    fs.writeFileSync(exe, 'exe');
+
+    const inst = makeInstance({
+      gameId: 'v-rising',
+      name: 'Vardoran Keep',
+      ports: { game: 9876, query: 9877, rcon: 25575 },
+      config: {
+        SERVER_NAME: 'Vardoran Keep',
+        SAVE_NAME: 'keep_save',
+        GAME_MODE: 'PvP',
+        MAX_PLAYERS: 12,
+        RCON_PASSWORD: 'vamp-rcon-password',
+      },
+    });
+
+    const { hostSettingsPath, gameSettingsPath } = writeVRisingSettingsJson(serverDir, inst);
+    const hostJson = JSON.parse(fs.readFileSync(hostSettingsPath, 'utf8')) as {
+      Name: string;
+      Port: number;
+      Rcon: { Enabled: boolean; Port: number; Password: string };
+    };
+    const gameJson = JSON.parse(fs.readFileSync(gameSettingsPath, 'utf8')) as { GameModeType: string };
+
+    expect(hostJson.Name).toBe('Vardoran Keep');
+    expect(hostJson.Port).toBe(9876);
+    expect(hostJson.Rcon).toEqual({ Enabled: true, Port: 25575, Password: 'vamp-rcon-password' });
+    expect(gameJson.GameModeType).toBe('PvP');
+
+    const plan = buildVRisingNativeLaunchPlan(serverDir, inst, 'win32');
+    expect(plan).not.toBeNull();
+    expect(plan!.exe).toBe(exe);
+    expect(plan!.args).toContain('-persistentDataPath');
+    expect(plan!.args).toContain('-saveName');
+    expect(plan!.args).toContain('keep_save');
+  });
+
+  it('writes Project Zomboid server INI and scales JVM heap in launch plan (Refs #144)', () => {
+    const serverDir = makeTempDir('sf-zomboid-');
+    const bat = path.join(serverDir, 'StartServer64.bat');
+    fs.writeFileSync(bat, '@echo off\n');
+
+    const inst = makeInstance({
+      gameId: 'project-zomboid',
+      memoryLimitMb: 10240,
+      ports: { game: 16261, udp: 16262, rcon: 27015 },
+      config: {
+        SERVER_NAME: 'knox_coop',
+        PUBLIC_NAME: 'Knox Co-Op',
+        MAX_PLAYERS: 8,
+        PAUSE_EMPTY: true,
+        ADMIN_PASSWORD: 'admin-secret',
+        RCON_PASSWORD: 'rcon-secret',
+        WORKSHOP_ITEMS: '2169435993;2392709985',
+        MOD_IDS: 'ModA;ModB',
+      },
+    });
+
+    const iniPath = writeProjectZomboidServerIni(serverDir, inst);
+    expect(iniPath).toContain(path.join('Zomboid', 'Server', 'knox_coop.ini'));
+    const iniText = fs.readFileSync(iniPath, 'utf8');
+    expect(iniText).toContain('PublicName=Knox Co-Op');
+    expect(iniText).toContain('DefaultPort=16261');
+    expect(iniText).toContain('UDPPort=16262');
+    expect(iniText).toContain('RCONPort=27015');
+    expect(iniText).toContain('WorkshopItems=2169435993;2392709985');
+    expect(iniText).toContain('Mods=ModA;ModB');
+
+    const plan = buildProjectZomboidNativeLaunchPlan(serverDir, inst, 'win32');
+    expect(plan).not.toBeNull();
+    expect(plan!.exe).toBe('cmd.exe');
+    expect(plan!.args).toContain('-servername');
+    expect(plan!.args).toContain('knox_coop');
+    expect(plan!.args).toContain('-adminpassword');
   });
 });

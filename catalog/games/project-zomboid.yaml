@@ -1,0 +1,135 @@
+id: project-zomboid
+name: "Project Zomboid"
+shortName: "Zomboid"
+category: survival
+description: "Hardcore zombie survival dedicated server with RCON player queries, safe world saving, and optional Steam Workshop IDs."
+accentColor: "#84cc16"
+steamStoreAppId: 108600
+joinHint: "Join -> Add to Favorites -> IP: {{HOST}}, Port: {{PORT_GAME}}"
+connectSteps:
+  - "Launch Project Zomboid and click Join on the main menu."
+  - "Enter the server IP and Port ({address}) on the right-hand panel."
+  - "Choose a survivor username/password (and enter the Server Password if set), then click Add and Join Server."
+networkNotes:
+  - "Forward both UDP Game Port (default 16261) and UDP Direct Port (default 16262) for external WAN connections."
+  - "Keep the RCON TCP port (default 27015) strictly local — never forward it on your router."
+  - "Steam Workshop mods are optional: leave Workshop Items & Mod IDs blank for a clean vanilla server."
+resources:
+  minRamGb: 6
+  recommendedRamGb: 10
+  minDiskGb: 10
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 16261
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 16271
+    notes: "Primary Project Zomboid UDP handshake & query port."
+  - key: udp
+    label: "Direct Stream Port"
+    defaultPort: 16262
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 16272
+    notes: "Secondary Project Zomboid UDP direct data port (typically Game Port + 1)."
+  - key: rcon
+    label: "RCON Port"
+    defaultPort: 27015
+    protocol: tcp
+    internalOnly: true
+    requiredForWan: false
+    notes: "Local Source RCON admin console — do NOT forward on your router."
+runtimes:
+  preferred: native
+  docker:
+    image: "renegademaster/zomboid-dedicated-server:latest"
+    volumes:
+      - hostSubdir: "Zomboid"
+        containerPath: "/home/steam/Zomboid"
+    envTemplate:
+      SERVER_NAME: "{{SERVER_NAME}}"
+      ADMIN_PASSWORD: "{{ADMIN_PASSWORD}}"
+      RCON_PORT: "{{PORT_RCON}}"
+      RCON_PASSWORD: "{{RCON_PASSWORD}}"
+      DEFAULT_PORT: "{{PORT_GAME}}"
+      UDP_PORT: "{{PORT_UDP}}"
+      MAX_PLAYERS: "{{MAX_PLAYERS}}"
+      PASSWORD: "{{SERVER_PASSWORD}}"
+      WORKSHOP_ITEMS: "{{WORKSHOP_ITEMS}}"
+      MOD_NAMES: "{{MOD_IDS}}"
+  native:
+    installer: steamcmd
+    steamAppId: 380870
+    executableWindows: "StartServer64.bat"
+    executableLinux: "start-server.sh"
+    argsTemplate: "-servername \"{{SERVER_NAME}}\" -adminpassword \"{{ADMIN_PASSWORD}}\""
+    saveSubdir: "Zomboid"
+    envTemplate: {}
+query:
+  protocol: rcon
+  rconPortKey: rcon
+  passwordField: RCON_PASSWORD
+  listPlayersCommand: "players"
+  listPlayersCountRegex: "Players connected \\((\\d+)\\)"
+  listPlayersNameRegex: "^-([A-Za-z0-9_ .-]+)$"
+lifecycle:
+  bootGraceSeconds: 240
+  gracefulStopTimeoutSeconds: 60
+  saveMethod: rcon
+  saveCommand: "save"
+  stopCommand: "quit"
+maintenance:
+  broadcastCommand: "servermsg \"{message}\""
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Server Config Name (Slug)"
+    description: "Alphanumeric save/INI identifier (e.g., serverforge)."
+    type: string
+    default: "serverforge"
+    required: true
+  - key: PUBLIC_NAME
+    label: "Public Display Name"
+    type: string
+    default: "ServerForge Zomboid"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 16
+    min: 2
+    max: 64
+  - key: PAUSE_EMPTY
+    label: "Pause World When Empty"
+    type: boolean
+    default: true
+  - key: PUBLIC_SERVER
+    label: "List on Public Server Browser"
+    type: boolean
+    default: false
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+  - key: ADMIN_PASSWORD
+    label: "Admin Password"
+    type: secret
+    autoGenerate: true
+    required: true
+  - key: RCON_PASSWORD
+    label: "RCON Password"
+    type: secret
+    autoGenerate: true
+    required: true
+  - key: WORKSHOP_ITEMS
+    label: "Steam Workshop Item IDs (optional)"
+    description: "Semicolon-separated Workshop IDs (e.g. 2169435993;2392709985). Leave blank for vanilla."
+    type: string
+    default: ""
+  - key: MOD_IDS
+    label: "Mod IDs (optional)"
+    description: "Semicolon-separated Mod IDs matching your Workshop items. Leave blank for vanilla."
+    type: string
+    default: ""

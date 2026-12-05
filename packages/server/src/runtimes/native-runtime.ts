@@ -46,11 +46,20 @@ import { splitArgs, type RuntimeAdapter, type RuntimeStartResult } from './runti
 import {
   buildArkAsaNativeLaunchPlan,
   buildPalworldNativeLaunchPlan,
+  buildProjectZomboidNativeLaunchPlan,
+  buildRustNativeLaunchPlan,
   buildSatisfactoryNativeLaunchPlan,
   buildSteamCmdAppUpdateArgs,
+  buildValheimNativeLaunchPlan,
+  buildVRisingNativeLaunchPlan,
+  buildWindroseNativeLaunchPlan,
   ensureSteamCmd,
   resolveSatisfactoryBranch,
   writePalworldSettingsIni,
+  writeProjectZomboidServerIni,
+  writeRustServerCfg,
+  writeVRisingSettingsJson,
+  writeWindroseServerDescription,
 } from './steamcmd-helper.js';
 import {
   pickInternalUdpPort,
@@ -1851,6 +1860,24 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           customLaunch = buildPalworldNativeLaunchPlan(serverDir, instance);
         } else if (template.id === 'ark-survival-ascended') {
           customLaunch = buildArkAsaNativeLaunchPlan(serverDir, instance, { dataDir: this.dataDir });
+        } else if (template.id === 'rust') {
+          writeRustServerCfg(serverDir, instance);
+          onLog('[Rust] Synced server.cfg (Source RCON enabled on loopback 127.0.0.1).');
+          customLaunch = buildRustNativeLaunchPlan(serverDir, instance);
+        } else if (template.id === 'windrose') {
+          writeWindroseServerDescription(serverDir, instance);
+          onLog('[Windrose] Synced R5/ServerDescription.json.');
+          customLaunch = buildWindroseNativeLaunchPlan(serverDir, instance);
+        } else if (template.id === 'valheim') {
+          customLaunch = buildValheimNativeLaunchPlan(serverDir, instance);
+        } else if (template.id === 'v-rising') {
+          writeVRisingSettingsJson(serverDir, instance);
+          onLog('[V Rising] Synced ServerHostSettings.json & ServerGameSettings.json (RCON enabled).');
+          customLaunch = buildVRisingNativeLaunchPlan(serverDir, instance);
+        } else if (template.id === 'project-zomboid') {
+          writeProjectZomboidServerIni(serverDir, instance);
+          onLog('[Project Zomboid] Synced server INI (ports, RCON & optional Workshop settings).');
+          customLaunch = buildProjectZomboidNativeLaunchPlan(serverDir, instance);
         }
 
         onStatus?.('starting');

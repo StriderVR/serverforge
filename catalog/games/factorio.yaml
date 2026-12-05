@@ -4,6 +4,7 @@ shortName: "Factorio"
 category: automation
 description: "Headless Factorio 2.0 / Space Age multiplayer server with RCON control and automatic map saves."
 accentColor: "#ea580c"
+steamStoreAppId: 427520
 joinHint: "Multiplayer -> Connect to address -> {{HOST}}:{{PORT_GAME}}"
 connectSteps:
   - "Launch Factorio (make sure your game version matches the server)."

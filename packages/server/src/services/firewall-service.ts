@@ -174,6 +174,22 @@ export function resolveInstanceExecutablePath(
     );
   } else if (instance.gameId === 'ark-survival-ascended') {
     candidates.push(path.join(serverDir, 'ShooterGame', 'Binaries', 'Win64', 'ArkAscendedServer.exe'));
+  } else if (instance.gameId === 'rust') {
+    candidates.push(path.join(serverDir, 'RustDedicated.exe'));
+  } else if (instance.gameId === 'windrose') {
+    candidates.push(
+      path.join(serverDir, 'R5', 'Binaries', 'Win64', 'WindroseServer-Win64-Shipping.exe'),
+      path.join(serverDir, 'WindroseServer.exe')
+    );
+  } else if (instance.gameId === 'valheim') {
+    candidates.push(path.join(serverDir, 'valheim_server.exe'));
+  } else if (instance.gameId === 'v-rising') {
+    candidates.push(path.join(serverDir, 'VRisingServer.exe'));
+  } else if (instance.gameId === 'project-zomboid') {
+    candidates.push(
+      path.join(serverDir, 'jre64', 'bin', 'java.exe'),
+      path.join(serverDir, 'ProjectZomboid64.exe')
+    );
   } else if (instance.gameId === 'factorio') {
     candidates.push(path.join(serverDir, 'bin', 'x64', 'factorio.exe'));
   } else if (
@@ -340,6 +356,11 @@ function getGameExecutableHint(gameId: string, template: GameTemplate | null): s
   if (gameId === 'satisfactory') return 'FactoryServer';
   if (gameId === 'palworld') return 'PalServer';
   if (gameId === 'ark-survival-ascended') return 'ArkAscendedServer';
+  if (gameId === 'rust') return 'RustDedicated';
+  if (gameId === 'windrose') return 'WindroseServer';
+  if (gameId === 'valheim') return 'valheim_server';
+  if (gameId === 'v-rising') return 'VRisingServer';
+  if (gameId === 'project-zomboid') return 'ProjectZomboid';
   if (gameId === 'factorio') return 'factorio';
   if (gameId.startsWith('minecraft')) return 'java';
   const winExe = template?.runtimes.native?.executableWindows ?? '';

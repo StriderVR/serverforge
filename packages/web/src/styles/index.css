@@ -1820,3 +1820,354 @@ pre,
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Split Master-Detail Deploy Catalog & Online Box Art ---------- */
+
+.deploy-split {
+  display: grid;
+  grid-template-columns: minmax(290px, 340px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.deploy-rail {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 110px);
+  overflow: hidden;
+}
+
+.deploy-rail-controls {
+  padding: 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.deploy-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.deploy-search-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.deploy-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.deploy-search-input {
+  width: 100%;
+  padding-left: 30px !important;
+  padding-right: 28px !important;
+  font-size: 13px;
+}
+
+.deploy-search-clear {
+  position: absolute;
+  right: 6px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 3px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.deploy-search-clear:hover {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+}
+
+.deploy-art-toggle {
+  flex-shrink: 0;
+  gap: 5px;
+  padding: 6px 10px;
+}
+
+.deploy-art-toggle.active {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: rgba(99, 102, 241, 0.14);
+}
+
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-pill {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-transform: capitalize;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.filter-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.filter-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.deploy-rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.deploy-rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px 8px 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+
+.deploy-rail-item:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.deploy-rail-item.selected {
+  border-color: var(--tile-accent, var(--accent));
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.deploy-rail-accent {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--tile-accent, var(--border-strong));
+  opacity: 0.45;
+  transition: opacity 140ms ease;
+}
+
+.deploy-rail-item.selected .deploy-rail-accent,
+.deploy-rail-item:hover .deploy-rail-accent {
+  opacity: 1;
+}
+
+.deploy-rail-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.deploy-rail-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.deploy-rail-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deploy-rail-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deploy-rail-cat {
+  text-transform: capitalize;
+}
+
+.deploy-rail-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.deploy-detail {
+  min-width: 0;
+}
+
+.deploy-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 100%);
+}
+
+.deploy-hero-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.deploy-hero-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.deploy-hero-title-row h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.deploy-hero-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.deploy-hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.deploy-hero-chips strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Online Box Art (Steam native 460x215 ~2.14:1 landscape header ratio) */
+.game-art {
+  position: relative;
+  flex-shrink: 0;
+  aspect-ratio: 460 / 215;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.game-art-sm {
+  width: 56px;
+}
+
+.game-art-md {
+  width: 72px;
+}
+
+.game-art-hero {
+  width: 176px;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.game-art-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.game-art-img.loaded {
+  opacity: 1;
+}
+
+.game-art-fallback {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  opacity: 0.9;
+}
+
+.game-art-hero .game-art-fallback {
+  font-size: 22px;
+}
+
+@media (max-width: 960px) {
+  .deploy-split {
+    grid-template-columns: 1fr;
+  }
+
+  .deploy-rail {
+    position: static;
+    max-height: none;
+  }
+
+  .deploy-rail-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    max-height: 260px;
+  }
+
+  .deploy-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .game-art-hero {
+    width: 100%;
+    max-width: 260px;
+  }
+}
+

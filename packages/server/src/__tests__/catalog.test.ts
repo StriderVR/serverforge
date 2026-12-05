@@ -21,7 +21,7 @@ describe('CatalogService & Built-in Game Templates', () => {
     }
   });
 
-  it('loads and validates all 7 built-in game YAML manifests', () => {
+  it('loads and validates all 12 built-in game YAML manifests', () => {
     const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-'));
     tempDirs.push(customDir);
 
@@ -35,13 +35,50 @@ describe('CatalogService & Built-in Game Templates', () => {
       'minecraft-curseforge',
       'minecraft-modrinth',
       'palworld',
+      'project-zomboid',
+      'rust',
       'satisfactory',
+      'v-rising',
+      'valheim',
+      'windrose',
     ]);
 
     const asa = catalog.getTemplate('ark-survival-ascended');
     expect(asa?.runtimes.preferred).toBe('native');
     expect(asa?.runtimes.native?.steamAppId).toBe(2430930);
     expect(asa?.lifecycle.saveCommand).toBe('SaveWorld');
+
+    // Verify all 5 priority game templates (#130, #131, #136, #144, #166)
+    const rust = catalog.getTemplate('rust')!;
+    expect(rust.runtimes.native?.steamAppId).toBe(258550);
+    expect(rust.steamStoreAppId).toBe(252490);
+    expect(rust.ports.find((p) => p.key === 'rcon')?.internalOnly).toBe(true);
+    expect(rust.resources).toMatchObject({ minRamGb: 8, recommendedRamGb: 16 });
+
+    const windrose = catalog.getTemplate('windrose')!;
+    expect(windrose.runtimes.native?.steamAppId).toBe(4129620);
+    expect(windrose.steamStoreAppId).toBe(3041230);
+    expect(windrose.boxArtUrl).toContain('3041230');
+    expect(windrose.runtimes.docker).toBeUndefined();
+    expect(windrose.resources).toMatchObject({ minRamGb: 8, recommendedRamGb: 16 });
+
+    const valheim = catalog.getTemplate('valheim')!;
+    expect(valheim.runtimes.native?.steamAppId).toBe(896660);
+    expect(valheim.steamStoreAppId).toBe(892970);
+    expect(valheim.ports.map((p) => p.defaultPort)).toEqual([2456, 2457, 2458]);
+    expect(valheim.resources).toMatchObject({ minRamGb: 4, recommendedRamGb: 6 });
+
+    const vrising = catalog.getTemplate('v-rising')!;
+    expect(vrising.runtimes.native?.steamAppId).toBe(1829350);
+    expect(vrising.steamStoreAppId).toBe(1604030);
+    expect(vrising.ports.find((p) => p.key === 'rcon')?.internalOnly).toBe(true);
+    expect(vrising.resources).toMatchObject({ minRamGb: 4, recommendedRamGb: 8 });
+
+    const zomboid = catalog.getTemplate('project-zomboid')!;
+    expect(zomboid.runtimes.native?.steamAppId).toBe(380870);
+    expect(zomboid.steamStoreAppId).toBe(108600);
+    expect(zomboid.ports.find((p) => p.key === 'rcon')?.internalOnly).toBe(true);
+    expect(zomboid.resources).toMatchObject({ minRamGb: 6, recommendedRamGb: 10 });
   });
 
   it('unifies minecraft, minecraft-curseforge, and minecraft-modrinth into a single deploy tile (Issues #14, #37)', () => {
@@ -51,13 +88,18 @@ describe('CatalogService & Built-in Game Templates', () => {
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
     const tiles = groupCatalogTemplates(catalog.listTemplates());
 
-    // 7 templates collapse cleanly into 5 deploy tiles
+    // 12 templates collapse cleanly into 10 deploy tiles
     expect(tiles.map((t) => t.key)).toEqual([
       'ark-survival-ascended',
       'factorio',
       'minecraft',
       'palworld',
+      'project-zomboid',
+      'rust',
       'satisfactory',
+      'v-rising',
+      'valheim',
+      'windrose',
     ]);
 
     const mcTile = tiles.find((t) => t.key === 'minecraft')!;
@@ -130,44 +172,46 @@ describe('CatalogService & Built-in Game Templates', () => {
     const invalid = catalog.validateYaml('id: bad\nname: Missing Ports');
     expect(invalid.valid).toBe(false);
 
-    const valheimYaml = `
-id: valheim
-name: Valheim
-shortName: Valheim
+    const customYaml = `
+id: enshrouded
+name: Enshrouded
+shortName: Enshrouded
 category: survival
-description: Viking co-op survival server
+description: Co-op voxel survival RPG server
 resources:
-  minRamGb: 4
-  recommendedRamGb: 6
-  minDiskGb: 5
+  minRamGb: 6
+  recommendedRamGb: 12
+  minDiskGb: 30
 ports:
   - key: game
     label: Game Port
-    defaultPort: 2456
+    defaultPort: 15636
     protocol: udp
     primary: true
 runtimes:
-  preferred: docker
-  docker:
-    image: lloesche/valheim-server:latest
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 2278520
+    executableWindows: enshrouded_server.exe
 maintenance:
   broadcastCommand: unsupported
   playerCount: unsupported
 `;
-    const imported = catalog.importCustomTemplate(valheimYaml);
-    expect(imported.id).toBe('valheim');
+    const imported = catalog.importCustomTemplate(customYaml);
+    expect(imported.id).toBe('enshrouded');
     expect(imported.isCustom).toBe(true);
-    expect(catalog.getTemplate('valheim')).not.toBeNull();
+    expect(catalog.getTemplate('enshrouded')).not.toBeNull();
 
     // Custom templates without maintenance block must fail validation
-    const missingMaintYaml = valheimYaml.replace(/maintenance:[\s\S]*$/, '');
+    const missingMaintYaml = customYaml.replace(/maintenance:[\s\S]*$/, '');
     expect(catalog.validateYaml(missingMaintYaml).valid).toBe(false);
 
     // Built-in templates cannot be deleted
     expect(catalog.deleteCustomTemplate('minecraft')).toBe(false);
     // Custom templates can be deleted
-    expect(catalog.deleteCustomTemplate('valheim')).toBe(true);
-    expect(catalog.getTemplate('valheim')).toBeNull();
+    expect(catalog.deleteCustomTemplate('enshrouded')).toBe(true);
+    expect(catalog.getTemplate('enshrouded')).toBeNull();
   });
 
   it('enforces mandatory maintenance block on every raw catalog/games/*.yaml manifest (Issue #175)', () => {
@@ -176,7 +220,7 @@ maintenance:
       .readdirSync(builtInDir)
       .filter((f) => f.endsWith('.yaml') || f.endsWith('.yml'))
       .sort();
-    expect(yamlFiles.length).toBeGreaterThanOrEqual(7);
+    expect(yamlFiles.length).toBeGreaterThanOrEqual(12);
 
     for (const file of yamlFiles) {
       const raw = fs.readFileSync(path.join(builtInDir, file), 'utf8');
@@ -274,34 +318,36 @@ maintenance:
     tempDirs.push(customDir);
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
 
-    const valheimNoSteps = `
-id: valheim
-name: Valheim
-shortName: Valheim
+    const enshroudedNoSteps = `
+id: enshrouded
+name: Enshrouded
+shortName: Enshrouded
 category: survival
-description: Viking co-op survival server
+description: Co-op voxel survival server
 resources:
-  minRamGb: 4
-  recommendedRamGb: 6
-  minDiskGb: 5
+  minRamGb: 6
+  recommendedRamGb: 12
+  minDiskGb: 30
 ports:
   - key: game
     label: Game Port
-    defaultPort: 2456
+    defaultPort: 15636
     protocol: udp
     primary: true
 runtimes:
-  preferred: docker
-  docker:
-    image: lloesche/valheim-server:latest
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 2278520
+    executableWindows: enshrouded_server.exe
 maintenance:
   broadcastCommand: unsupported
   playerCount: unsupported
 `;
-    const importedValheim = catalog.importCustomTemplate(valheimNoSteps);
-    expect(importedValheim.connectSteps).toBeUndefined();
+    const importedEnshrouded = catalog.importCustomTemplate(enshroudedNoSteps);
+    expect(importedEnshrouded.connectSteps).toBeUndefined();
     catalog.reload();
-    expect(catalog.getTemplate('valheim')?.connectSteps).toBeUndefined();
+    expect(catalog.getTemplate('enshrouded')?.connectSteps).toBeUndefined();
 
     const terrariaWithSteps = `
 id: terraria

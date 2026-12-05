@@ -4,6 +4,7 @@ shortName: "Palworld"
 category: survival
 description: "Dedicated Palworld multiplayer server with built-in REST API player queries and safe world saving."
 accentColor: "#0ea5e9"
+steamStoreAppId: 1623730
 joinHint: "Join Multiplayer Game -> Bottom IP field -> {{HOST}}:{{PORT_GAME}}"
 connectSteps:
   - "Launch Palworld and click Join Multiplayer Game."

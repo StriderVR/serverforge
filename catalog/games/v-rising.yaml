@@ -1,0 +1,121 @@
+id: v-rising
+name: "V Rising"
+shortName: "V Rising"
+category: survival
+description: "Vampire survival & castle-building dedicated server with auto-generated JSON settings and local RCON support."
+accentColor: "#dc2626"
+steamStoreAppId: 1604030
+joinHint: "Play -> Online Play -> Find Servers -> Direct Connect -> {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch V Rising and click Play -> Online Play -> Find Servers."
+  - "Click Direct Connect at the bottom of the server browser."
+  - "Enter {address} and click Connect (enter the password if set)."
+networkNotes:
+  - "Forward UDP Game Port (default 9876) and UDP Query Port (default 9877) for external WAN connections."
+  - "Keep the RCON TCP port (default 25575) strictly local — never forward it on your router."
+resources:
+  minRamGb: 4
+  recommendedRamGb: 8
+  minDiskGb: 8
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 9876
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 9886
+    notes: "Primary V Rising UDP game port."
+  - key: query
+    label: "Query Port"
+    defaultPort: 9877
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 9887
+    notes: "Steam/EOS server browser query UDP port."
+  - key: rcon
+    label: "RCON Port"
+    defaultPort: 25575
+    protocol: tcp
+    internalOnly: true
+    requiredForWan: false
+    notes: "Local RCON admin console — do NOT forward on your router."
+runtimes:
+  preferred: native
+  docker:
+    image: "trueosiris/vrising:latest"
+    volumes:
+      - hostSubdir: "server"
+        containerPath: "/mnt/vrising/server"
+      - hostSubdir: "saves"
+        containerPath: "/mnt/vrising/persistentdata"
+    envTemplate:
+      SERVERNAME: "{{SERVER_NAME}}"
+      WORLDNAME: "{{SAVE_NAME}}"
+      GAMEPORT: "{{PORT_GAME}}"
+      QUERYPORT: "{{PORT_QUERY}}"
+  native:
+    installer: steamcmd
+    steamAppId: 1829350
+    executableWindows: "VRisingServer.exe"
+    argsTemplate: "-persistentDataPath \"saves\" -serverName \"{{SERVER_NAME}}\" -saveName \"{{SAVE_NAME}}\""
+    saveSubdir: "saves"
+    envTemplate: {}
+query:
+  protocol: rcon
+  rconPortKey: rcon
+  passwordField: RCON_PASSWORD
+lifecycle:
+  bootGraceSeconds: 240
+  gracefulStopTimeoutSeconds: 60
+  saveMethod: rcon
+  saveCommand: "save"
+  stopCommand: "shutdown"
+maintenance:
+  broadcastCommand: "announcerestart 1 {message}"
+  playerCount: unsupported
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge V Rising"
+    required: true
+  - key: SERVER_DESCRIPTION
+    label: "Server Description"
+    type: string
+    default: "Hosted on demand via ServerForge"
+  - key: SAVE_NAME
+    label: "World Save Name"
+    type: string
+    default: "vardoran"
+    required: true
+  - key: GAME_MODE
+    label: "Game Mode"
+    type: select
+    default: "PvE"
+    options:
+      - "PvE"
+      - "PvP"
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 10
+    min: 2
+    max: 60
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+  - key: LIST_ON_STEAM
+    label: "List on Steam Server Browser"
+    type: boolean
+    default: false
+  - key: LIST_ON_EOS
+    label: "List on Epic Online Services"
+    type: boolean
+    default: false
+  - key: RCON_PASSWORD
+    label: "RCON Password"
+    type: secret
+    autoGenerate: true
+    required: true

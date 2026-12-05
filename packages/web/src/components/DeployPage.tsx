@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Layers, Play, Rocket } from 'lucide-react';
+import { CheckCircle2, Image as ImageIcon, ImageOff, Layers, Play, Rocket, Search, X } from 'lucide-react';
 import {
   groupCatalogTemplates,
   type FactorioEdition,
@@ -10,6 +10,7 @@ import {
 } from '@serverforge/shared';
 import { api } from '../api';
 import { CurseForgeBrowser, type SelectedCurseForgePack } from './CurseForgeBrowser';
+import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import { ModrinthBrowser, type SelectedModrinthPack } from './ModrinthBrowser';
 
 interface DeployPageProps {
@@ -49,6 +50,38 @@ function buildTemplateDefaults(tpl: GameTemplate): Record<string, string | numbe
 export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: DeployPageProps) {
   const tiles = useMemo(() => groupCatalogTemplates(catalog), [catalog]);
   const [selectedId, setSelectedId] = useState<string>(tiles[0]?.variants[0]?.id ?? catalog[0]?.id ?? '');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [showBoxArt, setShowBoxArt] = useShowBoxArt();
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const tile of tiles) {
+      set.add(tile.isCustom ? 'custom' : tile.category);
+    }
+    return ['all', ...Array.from(set).sort()];
+  }, [tiles]);
+
+  const filteredTiles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tiles.filter((tile) => {
+      const tileCat = tile.isCustom ? 'custom' : tile.category;
+      if (categoryFilter !== 'all' && tileCat !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = [
+        tile.name,
+        tile.description,
+        tileCat,
+        ...tile.variants.map((v) => `${v.name} ${v.variantLabel ?? ''}`),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [tiles, searchQuery, categoryFilter]);
+
   const selected = catalog.find((t) => t.id === selectedId) ?? tiles[0]?.variants[0] ?? catalog[0] ?? null;
   const activeTile =
     tiles.find((tile) => tile.variants.some((v) => v.id === selected?.id)) ?? tiles[0] ?? null;
@@ -258,52 +291,162 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
         </div>
       </header>
 
-      <section className="catalog-grid" aria-label="Game server templates">
-        {tiles.map((tile) => {
-          const isSelected = activeTile?.key === tile.key;
-          return (
-            <button
-              key={tile.key}
-              type="button"
-              className={`catalog-card ${isSelected ? 'selected' : ''}`}
-              onClick={() => {
-                if (!isSelected) {
-                  setSelectedId(tile.variants[0].id);
-                }
-              }}
-            >
-              <div className="catalog-title-row">
-                <span className="catalog-name">{tile.name}</span>
-                <span className="catalog-cat">{tile.isCustom ? 'Custom' : tile.category}</span>
-              </div>
-              <p className="catalog-desc">{tile.description}</p>
-              <div className="catalog-specs tabular">
-                <span>Min {tile.minRamGb} GB RAM</span>
-                <span>•</span>
-                <span>{tile.hasNative ? 'Local Native' : 'Docker Only'}</span>
-                {tile.variants.length > 1 && (
-                  <>
-                    <span>•</span>
-                    <span className="catalog-editions-pill">{tile.variants.length} Editions</span>
-                  </>
+      <div className="deploy-split">
+        <aside className="deploy-rail panel" aria-label="Game server templates">
+          <div className="deploy-rail-controls">
+            <div className="deploy-search-row">
+              <div className="deploy-search-box">
+                <Search size={14} className="deploy-search-icon" />
+                <input
+                  id="deploy-catalog-search"
+                  type="text"
+                  className="input deploy-search-input"
+                  placeholder={`Search ${tiles.length} games...`}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="deploy-search-clear"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
                 )}
               </div>
-            </button>
-          );
-        })}
-      </section>
+              <button
+                type="button"
+                className={`btn btn-sm deploy-art-toggle ${showBoxArt ? 'active' : ''}`}
+                onClick={() => setShowBoxArt(!showBoxArt)}
+                title={showBoxArt ? 'Hide game box art' : 'Show game box art'}
+                aria-pressed={showBoxArt}
+              >
+                {showBoxArt ? <ImageIcon size={14} /> : <ImageOff size={14} />}
+                <span className="deploy-art-toggle-label">Art</span>
+              </button>
+            </div>
 
-      {selected && activeTile && (
-        <section className="panel">
-          <div className="panel-header">
-            <h2>Configure {activeTile.variants.length > 1 ? activeTile.name : selected.name}</h2>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Ports auto-assigned starting from{' '}
-              <span className="mono">{selected.ports.map((p) => `${p.defaultPort}/${p.protocol}`).join(', ')}</span>
-            </span>
+            <div className="filter-pills" role="group" aria-label="Filter games by category">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`filter-pill ${categoryFilter === cat ? 'active' : ''}`}
+                  onClick={() => setCategoryFilter(cat)}
+                >
+                  {cat === 'all' ? `All (${tiles.length})` : cat}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="panel-body">
+          <div className="deploy-rail-list" role="listbox" aria-label="Available game templates">
+            {filteredTiles.map((tile) => {
+              const isSelected = activeTile?.key === tile.key;
+              return (
+                <button
+                  key={tile.key}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`deploy-rail-item ${isSelected ? 'selected' : ''}`}
+                  style={
+                    tile.accentColor
+                      ? ({ '--tile-accent': tile.accentColor } as React.CSSProperties)
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (!isSelected) {
+                      setSelectedId(tile.variants[0].id);
+                    }
+                  }}
+                >
+                  <span className="deploy-rail-accent" />
+                  {showBoxArt && (
+                    <GameArtwork
+                      name={tile.name}
+                      accentColor={tile.accentColor}
+                      boxArtUrl={tile.boxArtUrl}
+                      steamStoreAppId={tile.steamStoreAppId}
+                      size="md"
+                    />
+                  )}
+                  <div className="deploy-rail-meta">
+                    <div className="deploy-rail-title-row">
+                      <span className="deploy-rail-name">{tile.name}</span>
+                      {tile.variants.length > 1 && (
+                        <span className="catalog-editions-pill">{tile.variants.length} Editions</span>
+                      )}
+                    </div>
+                    <div className="deploy-rail-sub tabular">
+                      <span className="deploy-rail-cat">{tile.isCustom ? 'Custom' : tile.category}</span>
+                      <span>•</span>
+                      <span>Min {tile.minRamGb} GB</span>
+                      <span>•</span>
+                      <span>{tile.hasNative ? 'Native' : 'Docker'}</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+            {filteredTiles.length === 0 && (
+              <div className="deploy-rail-empty">
+                No games match &ldquo;{searchQuery}&rdquo;.{' '}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCategoryFilter('all');
+                  }}
+                >
+                  Reset
+                </button>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {selected && activeTile && (
+          <section className="panel deploy-detail">
+            <div className="deploy-hero">
+              {showBoxArt && (
+                <GameArtwork
+                  name={activeTile.variants.length > 1 ? activeTile.name : selected.name}
+                  accentColor={selected.accentColor ?? activeTile.accentColor}
+                  boxArtUrl={selected.boxArtUrl ?? activeTile.boxArtUrl}
+                  steamStoreAppId={selected.steamStoreAppId ?? activeTile.steamStoreAppId}
+                  size="hero"
+                />
+              )}
+              <div className="deploy-hero-body">
+                <div className="deploy-hero-title-row">
+                  <h2>Configure {activeTile.variants.length > 1 ? activeTile.name : selected.name}</h2>
+                  <span className="catalog-cat">{selected.isCustom ? 'Custom' : selected.category}</span>
+                </div>
+                <p className="deploy-hero-desc">{selected.description}</p>
+                <div className="deploy-hero-chips tabular">
+                  <span>
+                    RAM: <strong>{selected.resources.minRamGb}–{selected.resources.recommendedRamGb} GB</strong>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    Disk: <strong>{selected.resources.minDiskGb}+ GB</strong>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    Ports:{' '}
+                    <span className="mono">
+                      {selected.ports.map((p) => `${p.defaultPort}/${p.protocol}`).join(', ')}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="panel-body">
             {error && <div className="alert alert-error">{error}</div>}
 
             {activeTile.variants.length > 1 && (
@@ -698,7 +841,8 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
             </div>
           </div>
         </section>
-      )}
+        )}
+      </div>
     </div>
   );
 }
