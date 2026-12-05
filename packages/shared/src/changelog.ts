@@ -14,6 +14,16 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.4',
+    title: 'Project Zomboid Automatic Firewall & Build 42 Networking Fix',
+    summary:
+      'Fixes Windows Defender Firewall rule targeting for bundled JVM game servers (preventing global JAVA_HOME from hijacking Project Zomboid firewall rules) and passes full Build 42 native library paths and explicit UDP port flags on launch.',
+    changed: [
+      'Windows Firewall Bundled JVM Fix: explicit absolute java.exe binaries (such as Project Zomboid\'s bundled jre64/bin/java.exe) are now always preserved for pre-launch Windows Firewall -Program rules instead of being overridden by a global JAVA_HOME, and firewall auto-block inspection now detects blocks on Zomboid\'s java.exe.',
+      'Project Zomboid Build 42 Launch Flags: adds natives/win64 to -Djava.library.path and passes explicit -port and -udpport CLI flags matching ServerForge\'s Firewall and UPnP port allocations.',
+    ],
+  },
+  {
     version: '1.10.3',
     title: 'Project Zomboid & Windrose Boot Fixes, Live SteamCMD Progress & Clickable Fleet Cards',
     summary:

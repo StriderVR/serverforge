@@ -697,6 +697,61 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     await adapter.stop(inst, fakeTpl, () => {});
   });
 
+  it('preserves explicit bundled java executable for firewall rules even when global JAVA_HOME is set', async () => {
+    const toolsDir = makeTempDir();
+    const instanceDir = makeTempDir();
+    const serverDir = path.join(instanceDir, 'server');
+    const bundledJavaDir = path.join(serverDir, 'jre64', 'bin');
+    const fakeGlobalJdkDir = path.join(makeTempDir(), 'bin');
+    fs.mkdirSync(bundledJavaDir, { recursive: true });
+    fs.mkdirSync(fakeGlobalJdkDir, { recursive: true });
+
+    const bundledJava = path.join(bundledJavaDir, 'java');
+    const globalJava = path.join(fakeGlobalJdkDir, 'java');
+    fs.writeFileSync(bundledJava, '#!/bin/sh\nsleep 0.25\n', { mode: 0o755 });
+    fs.writeFileSync(globalJava, '#!/bin/sh\nsleep 0.25\n', { mode: 0o755 });
+
+    const adapter = new NativeProcessRuntimeAdapter(toolsDir, new QueryService());
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
+    const baseTpl = catalog.getTemplate('project-zomboid')!;
+
+    let observedExe: string | null = null;
+    adapter.setBeforeSpawnHook(async (_inst, _tpl, exePath) => {
+      observedExe = exePath;
+    });
+
+    const inst = makeTestInstance({
+      id: 'inst-pz-fw',
+      gameId: 'project-zomboid',
+      slug: 'pz-fw-test',
+      externalDir: serverDir,
+      launchScript: null,
+      ports: { game: 16261, udp: 16262, rcon: 27015 },
+    });
+    const fakeTpl = {
+      ...baseTpl,
+      runtimes: {
+        ...baseTpl.runtimes,
+        native: {
+          ...baseTpl.runtimes.native!,
+          installer: 'custom' as const,
+          executableWindows: bundledJava,
+          executableLinux: bundledJava,
+          argsTemplate: '',
+          envTemplate: {
+            JAVA_HOME: path.dirname(fakeGlobalJdkDir),
+          },
+        },
+      },
+    };
+
+    const res = await adapter.start(inst, fakeTpl, instanceDir, () => {}, () => {});
+    expect(res.externalId).toBeTruthy();
+    expect(observedExe).toBe(path.resolve(bundledJava));
+    expect(observedExe).not.toBe(path.resolve(globalJava));
+    await adapter.stop(inst, fakeTpl, () => {});
+  });
+
   it('forwards suppressFirewallPopups through /api/instances/:id/firewall endpoints (v1.8.3)', async () => {
     const dataDir = makeTempDir();
     const appliedScripts: string[] = [];
