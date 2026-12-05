@@ -218,9 +218,11 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         this.activeLogStreams.set(instanceId, stream);
         let leftover = '';
         stream.on('data', (chunk: Buffer) => {
-          // Strip Docker multiplexed 8-byte header bytes if present
+          // Strip full ANSI escape sequences first (before control bytes), then Docker 8-byte header bytes
           const text = chunk
             .toString('utf8')
+            .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+            .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
             .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
           const combined = leftover + text;
           const lines = combined.split(/\r?\n/);

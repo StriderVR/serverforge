@@ -32,30 +32,60 @@ export class QueryService {
 
     try {
       if (query.protocol === 'minecraft-slp') {
-        const res = await queryMinecraftSlp(host, port);
-        let players = Array.from(new Set(res.players.map((p) => p.trim()).filter(Boolean)));
-        if (res.online > 0 && players.length < res.online && query.listPlayersCommand) {
-          try {
-            const rconOut = await this.sendRcon(instance, template, query.listPlayersCommand);
-            if (rconOut) {
-              const parsed = parseRconPlayerCount(rconOut, {
-                listPlayersCountRegex: query.listPlayersCountRegex,
-                listPlayersPattern: query.listPlayersPattern,
-                listPlayersNameRegex: query.listPlayersNameRegex,
-              });
-              if (parsed.players.length > players.length) {
-                players = parsed.players;
+        try {
+          const res = await queryMinecraftSlp(host, port);
+          let players = Array.from(
+            new Set(
+              res.players
+                .map((p) => p.trim())
+                .filter((p) => p.length > 0 && p.toLowerCase() !== 'anonymous player')
+            )
+          );
+          if (res.online > 0 && players.length < res.online && query.listPlayersCommand) {
+            try {
+              const rconOut = await this.sendRcon(instance, template, query.listPlayersCommand);
+              if (rconOut) {
+                const parsed = parseRconPlayerCount(rconOut, {
+                  listPlayersCountRegex: query.listPlayersCountRegex,
+                  listPlayersPattern: query.listPlayersPattern,
+                  listPlayersNameRegex: query.listPlayersNameRegex,
+                });
+                if (parsed.players.length > players.length) {
+                  players = parsed.players;
+                }
               }
+            } catch {
+              // Non-fatal: keep SLP count & sample players if RCON is unavailable
             }
-          } catch {
-            // Non-fatal: keep SLP count & sample players if RCON is unavailable
           }
+          return {
+            playerCount: res.online,
+            maxPlayers: res.max || maxPlayers,
+            players,
+          };
+        } catch {
+          // Fallback to RCON `list` if Minecraft SLP is unavailable (e.g. enable-status=false)
+          if (query.listPlayersCommand) {
+            try {
+              const rconOut = await this.sendRcon(instance, template, query.listPlayersCommand);
+              if (rconOut) {
+                const parsed = parseRconPlayerCount(rconOut, {
+                  listPlayersCountRegex: query.listPlayersCountRegex,
+                  listPlayersPattern: query.listPlayersPattern,
+                  listPlayersNameRegex: query.listPlayersNameRegex,
+                });
+                return {
+                  playerCount: parsed.count,
+                  maxPlayers,
+                  players: parsed.players,
+                };
+              }
+            } catch {
+              // Both SLP and RCON failed
+            }
+          }
+          return { playerCount: null, maxPlayers, players: [] };
         }
-        return {
-          playerCount: res.online,
-          maxPlayers: res.max || maxPlayers,
-          players,
-        };
       }
 
       if (query.protocol === 'palworld-rest') {

@@ -308,4 +308,67 @@ describe('ServerOrchestrator & LeaseReaper', () => {
       source: 'query',
     });
   });
+
+  it('strips ANSI/color codes on Minecraft console joins, supports renames & dot usernames, and reports joins before the first 30s poll (v1.9.1)', async () => {
+    const sf = await makeApp();
+    // Admin Channel player activity feed defaults ON (only fires if Admin Channel is configured)
+    expect(sf.db.getSettings().discordAdminFeedPlayerActivity).toBe(true);
+
+    const mc = sf.orchestrator.createInstance({
+      name: 'Modded ATM10',
+      gameId: 'minecraft-curseforge',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    const mcQuery = sf.orchestrator.createInstance({
+      name: 'Query Join MC',
+      gameId: 'minecraft',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    await sf.orchestrator.startInstance(mc.id);
+    await sf.orchestrator.startInstance(mcQuery.id);
+
+    const events: Array<{ instanceId: string; joined: string[]; left: string[]; source: string }> = [];
+    sf.orchestrator.on('player:activity', (ev) => {
+      events.push({ instanceId: ev.instanceId, joined: ev.joined, left: ev.left, source: ev.source });
+    });
+
+    // 1. ANSI CSI color codes (Paper/Docker) — fires immediately even BEFORE first query poll & populates statsCache!
+    sf.runtimeManager.mock.emitConsoleLine(
+      mc.id,
+      '[21:45:12] [Server thread/INFO]: \u001b[33mStriderVR joined the game\u001b[0m'
+    );
+    expect(events[0]).toEqual({ instanceId: mc.id, joined: ['StriderVR'], left: [], source: 'log' });
+    expect(sf.orchestrator.getInstance(mc.id)?.stats?.players).toContain('StriderVR');
+
+    // 2. Orphaned SGR codes + Minecraft § formatting + "(formerly known as ...)" rename
+    sf.runtimeManager.mock.emitConsoleLine(
+      mc.id,
+      '[21:46:01 INFO]: [33m§eJordan (formerly known as OldJordan) joined the game[m'
+    );
+    expect(events[1]).toEqual({ instanceId: mc.id, joined: ['Jordan'], left: [], source: 'log' });
+
+    // 3. Forge/NeoForge logger format + Bedrock dot-prefixed username
+    sf.runtimeManager.mock.emitConsoleLine(
+      mc.id,
+      '[04Dec2026 21:47:00.123] [Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: .BedrockBob joined the game'
+    );
+    expect(events[2]).toEqual({ instanceId: mc.id, joined: ['.BedrockBob'], left: [], source: 'log' });
+
+    // 4. Leave with trailing ANSI reset
+    sf.runtimeManager.mock.emitConsoleLine(
+      mc.id,
+      '[21:49:10] [Server thread/INFO]: StriderVR left the game\u001b[m'
+    );
+    expect(events[3]).toEqual({ instanceId: mc.id, joined: [], left: ['StriderVR'], source: 'log' });
+
+    // 5. Freshly started server detects query-only join on the VERY FIRST poll (not swallowed as boot snapshot!)
+    sf.runtimeManager.mock.setSimulatedPlayers(mcQuery.id, ['QuickJoiner']);
+    await sf.orchestrator.refreshInstanceStats(mcQuery.id);
+    expect(events[4]).toEqual({ instanceId: mcQuery.id, joined: ['QuickJoiner'], left: [], source: 'query' });
+  });
 });

@@ -67,6 +67,19 @@ const CRASH_HIGH_SIGNAL_PATTERN =
 const PLAYER_LOG_DEDUP_MS = 45_000;
 
 /**
+ * Strips ANSI escape sequences (CSI/OSC), orphaned SGR fragments (e.g. `[33m` / `[0m` / `[m`),
+ * and Minecraft section-sign formatting codes (`§e`, `§#rrggbb`) so console regex hooks match cleanly.
+ */
+export function stripConsoleFormatting(line: string): string {
+  return line
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\[(?:\d{1,3}(?:;\d{1,3})*)?m/g, '')
+    .replace(/§#[0-9a-fA-F]{6}|§[0-9a-fk-orxA-FK-ORX]/g, '')
+    .replace(/\r/g, '');
+}
+
+/**
  * Selects the most informative crash line from the console tail, skipping generic
  * wrapper exit/restart-prompt chatter and prioritizing real JVM/server errors.
  */
@@ -692,7 +705,7 @@ export class ServerOrchestrator extends EventEmitter {
     const playerEvents = template?.playerEvents;
     if (!playerEvents || (!playerEvents.joinRegex && !playerEvents.leaveRegex)) return;
 
-    const trimmed = line.trim();
+    const trimmed = stripConsoleFormatting(line).trim();
     if (!trimmed) return;
 
     let joinedPlayer: string | null = null;
@@ -728,13 +741,15 @@ export class ServerOrchestrator extends EventEmitter {
       this.knownPlayers.set(instanceId, currentSet);
       this.knownPlayerCounts.set(instanceId, currentSet.size);
       this.recordRecentLogPlayerEvent(instanceId, joinedPlayer, 'join');
-      if (cachedStats) {
-        this.statsCache.set(instanceId, {
-          ...cachedStats,
-          playerCount: currentSet.size,
-          players: [...currentSet],
-        });
-      }
+      this.statsCache.set(instanceId, {
+        cpuPercent: cachedStats?.cpuPercent ?? 0,
+        memoryMb: cachedStats?.memoryMb ?? 0,
+        uptimeSeconds: cachedStats?.uptimeSeconds ?? 0,
+        maxPlayers,
+        playerCount: currentSet.size,
+        players: [...currentSet],
+        ...(cachedStats?.satisfactory ? { satisfactory: cachedStats.satisfactory } : {}),
+      });
       this.emit('player:activity', {
         instanceId,
         instanceName: inst.name,
@@ -754,20 +769,27 @@ export class ServerOrchestrator extends EventEmitter {
       this.knownPlayers.set(instanceId, currentSet);
       this.knownPlayerCounts.set(instanceId, currentSet.size);
       this.recordRecentLogPlayerEvent(instanceId, leftPlayer, 'leave');
-      if (cachedStats) {
-        this.statsCache.set(instanceId, {
-          ...cachedStats,
-          playerCount: existed ? currentSet.size : Math.max(0, (cachedStats.playerCount ?? 1) - 1),
-          players: [...currentSet],
-        });
-      }
+      const nextCount = existed
+        ? currentSet.size
+        : cachedStats?.playerCount != null
+          ? Math.max(0, cachedStats.playerCount - 1)
+          : currentSet.size;
+      this.statsCache.set(instanceId, {
+        cpuPercent: cachedStats?.cpuPercent ?? 0,
+        memoryMb: cachedStats?.memoryMb ?? 0,
+        uptimeSeconds: cachedStats?.uptimeSeconds ?? 0,
+        maxPlayers,
+        playerCount: nextCount,
+        players: [...currentSet],
+        ...(cachedStats?.satisfactory ? { satisfactory: cachedStats.satisfactory } : {}),
+      });
       this.emit('player:activity', {
         instanceId,
         instanceName: inst.name,
         joined: [],
         left: [leftPlayer],
         countDelta: -1,
-        playerCount: this.statsCache.get(instanceId)?.playerCount ?? currentSet.size,
+        playerCount: nextCount,
         maxPlayers,
         source: 'log',
       });
@@ -1112,6 +1134,12 @@ export class ServerOrchestrator extends EventEmitter {
         lastError: null,
         lastCrash: recoveredCrash,
       })!;
+
+      // Freshly booted servers start with 0 players; seed tracking baseline so joins before the
+      // first 30s query poll are reported instead of suppressed as a restart boot-snapshot (#193).
+      this.knownPlayers.set(instance.id, new Set());
+      this.knownPlayerCounts.set(instance.id, 0);
+      this.recentLogPlayerEvents.delete(instance.id);
 
       if (this.upnp && this.upnp.isEnabledForInstance(runningInst)) {
         try {

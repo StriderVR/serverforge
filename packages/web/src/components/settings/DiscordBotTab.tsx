@@ -762,12 +762,19 @@ export function DiscordBotTab({
                       className="select"
                       style={{ flex: '1 1 160px', minWidth: 0 }}
                       value={effectiveAdminChannelId}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextId = e.target.value;
                         onChange({
-                          discordAdminChannelId: e.target.value,
-                          discordNotifyChannelId: e.target.value,
-                        })
-                      }
+                          discordAdminChannelId: nextId,
+                          discordNotifyChannelId: nextId,
+                          ...(!effectiveAdminChannelId && nextId
+                            ? {
+                                discordAdminFeedPlayerActivity: true,
+                                discordPlayerActivityEnabled: true,
+                              }
+                            : {}),
+                        });
+                      }}
                     >
                       <option value="">— Disabled (optional — never falls back to App Channel) —</option>
                       {channels.map((ch) => (
@@ -784,12 +791,19 @@ export function DiscordBotTab({
                       className="input mono"
                       style={{ flex: '1 1 160px', minWidth: 0 }}
                       value={effectiveAdminChannelId}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextId = e.target.value;
                         onChange({
-                          discordAdminChannelId: e.target.value,
-                          discordNotifyChannelId: e.target.value,
-                        })
-                      }
+                          discordAdminChannelId: nextId,
+                          discordNotifyChannelId: nextId,
+                          ...(!effectiveAdminChannelId && nextId.trim()
+                            ? {
+                                discordAdminFeedPlayerActivity: true,
+                                discordPlayerActivityEnabled: true,
+                              }
+                            : {}),
+                        });
+                      }}
                       placeholder="Optional private Admin Channel ID"
                     />
                   )}
