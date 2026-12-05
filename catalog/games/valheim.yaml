@@ -65,14 +65,17 @@ runtimes:
     saveSubdir: "saves"
     envTemplate: {}
 query:
-  protocol: none
+  protocol: a2s
+  portKey: query
+playerEvents:
+  joinRegex: "Got character ZDOID from\\s+(.+?)\\s*:"
 lifecycle:
   bootGraceSeconds: 180
   gracefulStopTimeoutSeconds: 45
   saveMethod: none
 maintenance:
   broadcastCommand: unsupported
-  playerCount: unsupported
+  playerCount: query
 configFields:
   - key: SERVER_NAME
     label: "Server Name"

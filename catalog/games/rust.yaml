@@ -69,9 +69,15 @@ runtimes:
     envTemplate: {}
 query:
   protocol: rcon
+  portKey: rcon
   rconPortKey: rcon
   passwordField: RCON_PASSWORD
   listPlayersCommand: "status"
+  listPlayersCountRegex: "players\\s*:\\s*(\\d+)"
+  listPlayersNameRegex: "^\\d{17}\\s+\"([^\"]+)\""
+playerEvents:
+  joinRegex: "\\/\\d{17}\\/([^\\s\\]]+)\\s+joined\\s+\\["
+  leaveRegex: "\\/\\d{17}\\/([^\\s\\]]+)\\s+disconnecting:"
 lifecycle:
   bootGraceSeconds: 360
   gracefulStopTimeoutSeconds: 90
@@ -80,7 +86,7 @@ lifecycle:
   stopCommand: "quit"
 maintenance:
   broadcastCommand: "say {message}"
-  playerCount: unsupported
+  playerCount: query
 configFields:
   - key: SERVER_NAME
     label: "Server Name"

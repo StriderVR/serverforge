@@ -62,9 +62,13 @@ runtimes:
     saveSubdir: "saves"
     envTemplate: {}
 query:
-  protocol: rcon
+  protocol: a2s
+  portKey: query
   rconPortKey: rcon
   passwordField: RCON_PASSWORD
+playerEvents:
+  joinRegex: "User\\s+'([^']+)'\\s+connected"
+  leaveRegex: "User\\s+'([^']+)'\\s+disconnected"
 lifecycle:
   bootGraceSeconds: 240
   gracefulStopTimeoutSeconds: 60
@@ -73,7 +77,7 @@ lifecycle:
   stopCommand: "shutdown"
 maintenance:
   broadcastCommand: "announcerestart 1 {message}"
-  playerCount: unsupported
+  playerCount: query
 configFields:
   - key: SERVER_NAME
     label: "Server Name"

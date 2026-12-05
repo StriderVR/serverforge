@@ -538,4 +538,57 @@ maintenance:
       expect(legacyCatalog.getTemplate(id)?.boxArtUrl, `${id} should receive default boxArtUrl`).toMatch(/^https:\/\//);
     }
   });
+
+  it('backfills live player tracking & maintenance.playerCount on upgraded pre-v1.10.6 YAMLs', () => {
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-pcount-'));
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-pcount-custom-'));
+    tempDirs.push(legacyDir, customDir);
+
+    const builtInDir = path.join(WORKSPACE_ROOT, 'catalog', 'games');
+    for (const file of fs.readdirSync(builtInDir).filter((f) => f.endsWith('.yaml'))) {
+      const doc = YAML.parse(fs.readFileSync(path.join(builtInDir, file), 'utf8')) as Record<string, any>;
+      if (doc.id === 'project-zomboid') {
+        delete doc.query.portKey;
+        delete doc.playerEvents;
+      } else if (doc.id === 'rust') {
+        delete doc.query.portKey;
+        delete doc.query.listPlayersCountRegex;
+        delete doc.query.listPlayersNameRegex;
+        delete doc.playerEvents;
+        doc.maintenance.playerCount = 'unsupported';
+      } else if (doc.id === 'valheim') {
+        doc.query = { protocol: 'none' };
+        delete doc.playerEvents;
+        doc.maintenance.playerCount = 'unsupported';
+      } else if (doc.id === 'v-rising') {
+        doc.query = { protocol: 'rcon', rconPortKey: 'rcon', passwordField: 'RCON_PASSWORD' };
+        delete doc.playerEvents;
+        doc.maintenance.playerCount = 'unsupported';
+      } else if (doc.id === 'windrose') {
+        delete doc.playerEvents;
+        doc.maintenance.playerCount = 'unsupported';
+      }
+      fs.writeFileSync(path.join(legacyDir, file), YAML.stringify(doc), 'utf8');
+    }
+
+    const upgraded = new CatalogService(legacyDir, customDir);
+    expect(upgraded.getTemplate('project-zomboid')?.query.portKey).toBe('rcon');
+    expect(upgraded.getTemplate('project-zomboid')?.playerEvents?.joinRegex).toBeTruthy();
+
+    expect(upgraded.getTemplate('rust')?.query.portKey).toBe('rcon');
+    expect(upgraded.getTemplate('rust')?.query.listPlayersCountRegex).toBeTruthy();
+    expect(upgraded.getTemplate('rust')?.maintenance.playerCount).toBe('query');
+
+    expect(upgraded.getTemplate('valheim')?.query.protocol).toBe('a2s');
+    expect(upgraded.getTemplate('valheim')?.query.portKey).toBe('query');
+    expect(upgraded.getTemplate('valheim')?.maintenance.playerCount).toBe('query');
+
+    expect(upgraded.getTemplate('v-rising')?.query.protocol).toBe('a2s');
+    expect(upgraded.getTemplate('v-rising')?.query.portKey).toBe('query');
+    expect(upgraded.getTemplate('v-rising')?.query.rconPortKey).toBe('rcon');
+    expect(upgraded.getTemplate('v-rising')?.maintenance.playerCount).toBe('query');
+
+    expect(upgraded.getTemplate('windrose')?.playerEvents?.joinRegex).toBeTruthy();
+    expect(upgraded.getTemplate('windrose')?.maintenance.playerCount).toBe('query');
+  });
 });
