@@ -14,6 +14,16 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.1',
+    title: 'Online Box Art Backfill for Upgraded Installs & Minecraft Key Art',
+    summary:
+      'Fixes missing game box art on upgraded installations for Ark: Survival Ascended, Factorio, Palworld, Satisfactory, and Minecraft without overwriting custom YAML edits.',
+    changed: [
+      'Automatic Box Art Backfill: upgraded hosts with pre-v1.10.0 on-disk catalog YAMLs now automatically receive default Steam CDN artwork for Ark: Survival Ascended, Factorio, Palworld, and Satisfactory.',
+      'Minecraft Key Art: added official Mojang landscape key art to Minecraft Standard, CurseForge Modpack, and Modrinth Modpack templates.',
+    ],
+  },
+  {
     version: '1.10.0',
     title: '5 Priority Game Templates & Split Master-Detail Catalog UI with Online Box Art',
     summary:
