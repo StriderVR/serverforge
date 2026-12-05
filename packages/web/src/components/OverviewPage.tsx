@@ -13,12 +13,13 @@ import {
   Search,
   Server,
   Square,
-  Terminal,
   Timer,
+  Trash2,
 } from 'lucide-react';
 import type { GameTemplate, HostMetrics, InstanceUpdateCheckResult } from '@serverforge/shared';
 import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
+import type { ConfirmDialogOptions } from './ConfirmModal';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import type { PushToastFn } from './ToastStack';
 
@@ -29,6 +30,7 @@ interface OverviewPageProps {
   onRefresh: () => void;
   onSelectInstance: (id: string) => void;
   onGoToDeploy: () => void;
+  onConfirm?: (opts: ConfirmDialogOptions) => Promise<boolean>;
   onToast?: PushToastFn;
 }
 
@@ -41,14 +43,24 @@ export function OverviewPage({
   onRefresh,
   onSelectInstance,
   onGoToDeploy,
+  onConfirm,
   onToast,
 }: OverviewPageProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fleetSearch, setFleetSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<FleetStatusFilter>('all');
   const [showBoxArt] = useShowBoxArt();
+
+  useEffect(() => {
+    if (!armedDeleteId) return;
+    const timer = setTimeout(() => {
+      setArmedDeleteId((prev) => (prev === armedDeleteId ? null : prev));
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [armedDeleteId]);
   const [updateChecksByInstance, setUpdateChecksByInstance] = useState<
     Record<string, InstanceUpdateCheckResult>
   >({});
@@ -142,6 +154,37 @@ export function OverviewPage({
       onToast?.('success', `Copied join address: ${address}`);
       setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
     }
+  };
+
+  const handleDeleteClick = async (e: React.MouseEvent, inst: InstanceWithJoin) => {
+    e.stopPropagation();
+    const canDelete = inst.status === 'stopped' || inst.status === 'error';
+    if (!canDelete || busyId === inst.id) return;
+
+    if (armedDeleteId !== inst.id) {
+      setArmedDeleteId(inst.id);
+      return;
+    }
+
+    setArmedDeleteId(null);
+    const message = inst.externalDir
+      ? `Unlink "${inst.name}" from ServerForge?\n\nYour original server files in ${inst.externalDir} will NOT be deleted.`
+      : `Permanently delete "${inst.name}" and its ServerForge-managed server files from disk?`;
+
+    const confirmed = onConfirm
+      ? await onConfirm({
+          title: inst.externalDir ? 'Unlink Server?' : 'Delete Server Permanently?',
+          message,
+          confirmLabel: inst.externalDir ? 'Unlink Server' : 'Delete Server',
+          tone: 'danger',
+        })
+      : window.confirm(message);
+    if (!confirmed) return;
+
+    await runAction(inst.id, async () => {
+      await api.deleteInstance(inst.id);
+      onToast?.('info', inst.externalDir ? `Unlinked "${inst.name}".` : `Deleted "${inst.name}".`);
+    });
   };
 
   const ramPct =
@@ -330,8 +373,24 @@ export function OverviewPage({
             const isRunning = inst.status === 'running';
             const isStopped = inst.status === 'stopped' || inst.status === 'error';
 
+            const isArmedDelete = armedDeleteId === inst.id;
+
             return (
-              <article key={inst.id} className="instance-card">
+              <article
+                key={inst.id}
+                className="instance-card instance-card-clickable"
+                role="button"
+                tabIndex={0}
+                aria-label={`Manage ${inst.name}`}
+                onClick={() => onSelectInstance(inst.id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectInstance(inst.id);
+                  }
+                }}
+              >
                 <div className="instance-top">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                     {showBoxArt && (
@@ -344,9 +403,7 @@ export function OverviewPage({
                       />
                     )}
                     <div style={{ minWidth: 0 }}>
-                      <h2 className="instance-title" onClick={() => onSelectInstance(inst.id)}>
-                        {inst.name}
-                      </h2>
+                      <h2 className="instance-title">{inst.name}</h2>
                       <div className="instance-sub">
                         {tpl?.name ?? inst.gameId} • <span className="mono">{inst.runtime}</span>
                       </div>
@@ -377,7 +434,10 @@ export function OverviewPage({
                           gap: 4,
                         }}
                         title={updateChecksByInstance[inst.id].message}
-                        onClick={() => onSelectInstance(inst.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectInstance(inst.id);
+                        }}
                       >
                         <ArrowUpCircle size={11} />
                         {updateChecksByInstance[inst.id].kind === 'curseforge' ||
@@ -392,7 +452,10 @@ export function OverviewPage({
                 <button
                   type="button"
                   className="copy-address"
-                  onClick={() => copyAddress(inst.id, inst.joinAddress)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void copyAddress(inst.id, inst.joinAddress);
+                  }}
                   title={
                     inst.localJoinAddress
                       ? `Copy public join address (LAN: ${inst.localJoinAddress})`
@@ -527,10 +590,11 @@ export function OverviewPage({
                   <div style={{ fontSize: 12, color: 'hsl(0, 82%, 72%)' }}>Error: {inst.lastError}</div>
                 )}
 
-                <div className="btn-row">
+                <div className="btn-row" onClick={(e) => e.stopPropagation()}>
                   {isStopped ? (
                     <>
                       <button
+                        type="button"
                         className="btn btn-success btn-sm"
                         disabled={isBusy}
                         onClick={() => runAction(inst.id, () => api.startInstance(inst.id, { temporary: false }))}
@@ -539,6 +603,7 @@ export function OverviewPage({
                         {isBusy ? 'Starting...' : 'Start'}
                       </button>
                       <button
+                        type="button"
                         className="btn btn-sm"
                         disabled={isBusy}
                         title="Stays online while players are connected; saves & stops automatically once empty"
@@ -553,6 +618,7 @@ export function OverviewPage({
                   ) : (
                     <>
                       <button
+                        type="button"
                         className="btn btn-danger btn-sm"
                         disabled={isBusy}
                         onClick={() => runAction(inst.id, () => api.stopInstance(inst.id))}
@@ -561,6 +627,7 @@ export function OverviewPage({
                         {isBusy ? 'Stopping...' : 'Save & Stop'}
                       </button>
                       <button
+                        type="button"
                         className="btn btn-sm"
                         disabled={isBusy}
                         onClick={() => runAction(inst.id, () => api.restartInstance(inst.id))}
@@ -571,12 +638,23 @@ export function OverviewPage({
                     </>
                   )}
                   <button
-                    className="btn btn-ghost btn-sm"
+                    type="button"
+                    className={`btn btn-sm ${isArmedDelete ? 'btn-danger' : 'btn-ghost'}`}
                     style={{ marginLeft: 'auto' }}
-                    onClick={() => onSelectInstance(inst.id)}
+                    disabled={isBusy || !isStopped}
+                    title={
+                      !isStopped
+                        ? 'Stop server before deleting'
+                        : isArmedDelete
+                          ? 'Click again to open delete confirmation'
+                          : inst.externalDir
+                            ? 'Unlink server (click twice to confirm)'
+                            : 'Delete server (click twice to confirm)'
+                    }
+                    onClick={(e) => void handleDeleteClick(e, inst)}
                   >
-                    <Terminal size={13} />
-                    Manage
+                    <Trash2 size={13} />
+                    {isArmedDelete ? 'Confirm Delete?' : inst.externalDir ? 'Unlink' : 'Delete'}
                   </button>
                 </div>
               </article>
