@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.9.4',
+    title: 'Smart RAM Advisor & 1-Click Increase RAM + Restart',
+    summary:
+      'Estimates how much RAM each server actually needs based on installed Minecraft mod count, world size on disk, active/peak players, and live memory or overload pressure — and adds a 1-click button to raise the RAM limit and restart safely.',
+    added: [
+      'Smart RAM Advisor Engine: automatically estimates recommended RAM in clean 2 GB steps using installed mod count (e.g. 300+ modpacks), world size on disk, active & peak player counts, live RAM utilization, recent "Can\'t keep up!" overload warnings, and OutOfMemoryError detection, safely clamped to your host RAM minus the configured reserve.',
+      '1-Click "Increase to X GB & Restart" Button: shown directly inside the Server Detail RAM card when a running server needs more headroom (with an online-player confirmation prompt and automatic lease preservation), plus a 1-click "Set RAM to X GB" banner on stopped servers so you can right-size modpacks before booting.',
+      'Java >16 GB GC Advisory: flags when a recommended Minecraft heap exceeds 16 GB so you know when larger heaps may introduce garbage-collection pause spikes.',
+    ],
+  },
+  {
     version: '1.9.3',
     title: 'Fix Live Per-Server RAM & CPU Refresh on Server Detail Page',
     summary:

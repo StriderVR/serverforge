@@ -16,6 +16,7 @@ import type {
   MinecraftCrashAnalysis,
   PlayerActivityEvent,
   PublicHostSource,
+  RamRecommendation,
   RuntimeKind,
   ServerInstance,
   ServerLease,
@@ -49,6 +50,7 @@ import {
 import { isMinecraftInstance } from './minecraft-properties-service.js';
 import type { ModrinthService } from './modrinth-service.js';
 import type { NetworkAddressService } from './network-service.js';
+import { estimateServerRam, isMinecraftGameId, scanMinecraftDiskSignals } from './ram-advisor.js';
 import type { TelemetryService } from './telemetry-service.js';
 import type { UpnpService } from './upnp-service.js';
 
@@ -142,6 +144,10 @@ export class ServerOrchestrator extends EventEmitter {
   private readonly knownPlayers = new Map<string, Set<string>>();
   private readonly knownPlayerCounts = new Map<string, number | null>();
   private readonly recentLogPlayerEvents = new Map<string, Map<string, { type: 'join' | 'leave'; at: number }>>();
+  private readonly peakMemoryMbByInstance = new Map<string, number>();
+  private readonly peakPlayersByInstance = new Map<string, number>();
+  private readonly overloadTimestampsByInstance = new Map<string, number[]>();
+  private readonly oomDetectedByInstance = new Set<string>();
   private watchdogWindowMs = 15 * 60_000;
   private watchdogMaxRestarts = 3;
   private watchdogBaseBackoffMs = 10_000;
@@ -797,9 +803,24 @@ export class ServerOrchestrator extends EventEmitter {
     }
   }
 
+  private recordRamPressureFromLog(instanceId: string, rawLine: string): void {
+    const clean = stripConsoleFormatting(rawLine);
+    if (/OutOfMemoryError|Java heap space/i.test(clean)) {
+      this.oomDetectedByInstance.add(instanceId);
+    }
+    if (/Can't keep up!\s*Is the server overloaded\?/i.test(clean)) {
+      const now = Date.now();
+      const windowStart = now - 10 * 60_000;
+      const list = (this.overloadTimestampsByInstance.get(instanceId) ?? []).filter((t) => t >= windowStart);
+      list.push(now);
+      this.overloadTimestampsByInstance.set(instanceId, list.slice(-50));
+    }
+  }
+
   private appendLog(instanceId: string, line: string): void {
     const entry = this.logs.append(instanceId, line);
     this.emit('console:line', { instanceId, line: entry.line, timestamp: entry.timestamp });
+    this.recordRamPressureFromLog(instanceId, entry.line);
     this.ingestConsolePlayerEvent(instanceId, entry.line);
   }
 
@@ -1140,6 +1161,10 @@ export class ServerOrchestrator extends EventEmitter {
       this.knownPlayers.set(instance.id, new Set());
       this.knownPlayerCounts.set(instance.id, 0);
       this.recentLogPlayerEvents.delete(instance.id);
+      this.peakMemoryMbByInstance.set(instance.id, 0);
+      this.peakPlayersByInstance.set(instance.id, 0);
+      this.overloadTimestampsByInstance.delete(instance.id);
+      this.oomDetectedByInstance.delete(instance.id);
 
       if (this.upnp && this.upnp.isEnabledForInstance(runningInst)) {
         try {
@@ -1446,6 +1471,14 @@ export class ServerOrchestrator extends EventEmitter {
         const prevCached = this.statsCache.get(instanceId);
         this.statsCache.set(instanceId, stats);
 
+        // Track session peaks for the Smart RAM Advisor (v1.9.4)
+        if (stats.memoryMb > (this.peakMemoryMbByInstance.get(instanceId) ?? 0)) {
+          this.peakMemoryMbByInstance.set(instanceId, stats.memoryMb);
+        }
+        if (stats.playerCount !== null && stats.playerCount > (this.peakPlayersByInstance.get(instanceId) ?? 0)) {
+          this.peakPlayersByInstance.set(instanceId, stats.playerCount);
+        }
+
         // Unified player activity tracking with boot-snapshot suppression & log-hook dedup (#193)
         const currentNames = Array.from(new Set((stats.players ?? []).map((p) => p.trim()).filter(Boolean)));
         const currentSet = new Set(currentNames);
@@ -1521,6 +1554,129 @@ export class ServerOrchestrator extends EventEmitter {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Estimates recommended RAM allocation for an instance based on installed mods,
+   * world size, active/peak players, live RAM/overload/OOM signals, and host RAM headroom.
+   */
+  async getRamRecommendation(instanceId: string): Promise<RamRecommendation> {
+    const instance = this.db.getInstanceById(instanceId);
+    if (!instance) {
+      throw new Error(`Server instance "${instanceId}" not found.`);
+    }
+    const template = this.catalog.getTemplate(instance.gameId);
+    const settings = this.db.getSettings(this.config.publicHost);
+    const mem = await this.telemetry.getMemorySnapshot();
+
+    const stats = this.statsCache.get(instanceId) ?? null;
+    const currentMemoryMb = stats?.memoryMb ?? 0;
+    const peakMemoryMb = Math.max(currentMemoryMb, this.peakMemoryMbByInstance.get(instanceId) ?? 0);
+    const activePlayers = stats?.playerCount ?? 0;
+    const peakPlayers = Math.max(activePlayers, this.peakPlayersByInstance.get(instanceId) ?? 0);
+
+    const now = Date.now();
+    const windowStart = now - 10 * 60_000;
+    const recentOverloads = (this.overloadTimestampsByInstance.get(instanceId) ?? []).filter(
+      (t) => t >= windowStart
+    );
+    this.overloadTimestampsByInstance.set(instanceId, recentOverloads);
+
+    const oomFromCrash = Boolean(
+      instance.lastCrash &&
+        (instance.lastCrash.analysis?.category === 'out_of_memory' ||
+          /OutOfMemoryError|Java heap space/i.test(instance.lastCrash.reason))
+    );
+    const oomDetected = this.oomDetectedByInstance.has(instanceId) || oomFromCrash;
+
+    const serverDir = this.getServerContentDir(instance);
+    const diskSignals = scanMinecraftDiskSignals(instance.id, serverDir, template);
+
+    return estimateServerRam({
+      gameId: instance.gameId,
+      isMinecraft: isMinecraftGameId(instance.gameId),
+      currentLimitMb: instance.memoryLimitMb,
+      minRamGb: template?.resources.minRamGb ?? 2,
+      recommendedRamGb: template?.resources.recommendedRamGb ?? 4,
+      currentMemoryMb,
+      peakMemoryMb,
+      activePlayers,
+      peakPlayers,
+      modCount: diskSignals.modCount,
+      worldSizeMb: diskSignals.worldSizeMb,
+      overloadWarningsRecent: recentOverloads.length,
+      oomDetected,
+      hostTotalGb: mem.totalGb,
+      hostRamReserveGb: settings.hostRamReserveGb,
+    });
+  }
+
+  /**
+   * 1-click RAM bump: validates against host RAM limits, updates `memoryLimitMb`,
+   * and (if running and `restartIfRunning` is true) gracefully saves and restarts the server.
+   */
+  async increaseInstanceRam(
+    instanceId: string,
+    memoryLimitMb: number,
+    restartIfRunning = true,
+    actor = 'admin'
+  ): Promise<{ instance: ServerInstance; restarted: boolean }> {
+    const existing = this.db.getInstanceById(instanceId);
+    if (!existing) {
+      throw new Error(`Server instance "${instanceId}" not found.`);
+    }
+    const settings = this.db.getSettings(this.config.publicHost);
+    const mem = await this.telemetry.getMemorySnapshot();
+    const hostSafeMaxMb = Math.max(
+      existing.memoryLimitMb,
+      Math.floor(Math.max(1, mem.totalGb - settings.hostRamReserveGb)) * 1024
+    );
+    if (memoryLimitMb > hostSafeMaxMb) {
+      throw new GuardrailError(
+        `Requested ${(memoryLimitMb / 1024).toFixed(0)} GB exceeds safe host RAM limit (${(hostSafeMaxMb / 1024).toFixed(0)} GB after ${settings.hostRamReserveGb} GB OS reserve).`
+      );
+    }
+
+    const prevGb = (existing.memoryLimitMb / 1024).toFixed(1);
+    const nextGb = (memoryLimitMb / 1024).toFixed(1);
+    const wasRunning = existing.status === 'running' || existing.status === 'starting';
+    const activeLease = this.db.getActiveLeaseForInstance(instanceId);
+
+    if (wasRunning && restartIfRunning) {
+      await this.stopInstance(instanceId, actor, 'web', `Applying new RAM limit (${nextGb} GB)`);
+    }
+
+    const updated =
+      wasRunning && !restartIfRunning
+        ? this.db.updateInstance(instanceId, { memoryLimitMb })!
+        : this.updateInstanceConfig(instanceId, { memoryLimitMb }, actor);
+
+    this.db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'instance.increase_ram',
+      instanceId,
+      details: `Updated RAM limit for ${existing.name}: ${prevGb} GB -> ${nextGb} GB${wasRunning && restartIfRunning ? ' (restarting server)' : ''}`,
+    });
+
+    if (wasRunning && restartIfRunning) {
+      const restartedInst = await this.startInstance(
+        instanceId,
+        activeLease
+          ? {
+              temporary: true,
+              idleTimeoutMinutes: activeLease.idleTimeoutMinutes,
+              requestedBy: activeLease.requestedBy,
+              requestedById: activeLease.requestedById ?? undefined,
+              source: activeLease.source,
+            }
+          : { temporary: false, requestedBy: actor, source: 'web' }
+      );
+      return { instance: restartedInst, restarted: true };
+    }
+
+    this.emit('instance:update', this.enrichInstance(updated));
+    return { instance: updated, restarted: false };
   }
 
   private getBackupFilePath(instanceId: string, filename: string): string {

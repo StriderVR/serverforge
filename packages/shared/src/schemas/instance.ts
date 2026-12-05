@@ -50,6 +50,34 @@ export const InstanceRuntimeStatsSchema = z.object({
 });
 export type InstanceRuntimeStats = z.infer<typeof InstanceRuntimeStatsSchema>;
 
+export interface RamRecommendation {
+  currentLimitMb: number;
+  recommendedLimitMb: number;
+  needsIncrease: boolean;
+  severity: 'ok' | 'advisory' | 'high' | 'critical';
+  headline: string;
+  reasons: string[];
+  signals: {
+    currentMemoryMb: number;
+    peakMemoryMb: number;
+    usagePercent: number;
+    modCount: number | null;
+    worldSizeMb: number | null;
+    activePlayers: number;
+    peakPlayers: number;
+    overloadWarningsRecent: number;
+    oomDetected: boolean;
+    hostMaxSafeMb: number;
+    javaGcWarning: boolean;
+  };
+}
+
+export const IncreaseRamInputSchema = z.object({
+  memoryLimitMb: z.number().int().min(512).max(131072),
+  restartIfRunning: z.boolean().default(true),
+});
+export type IncreaseRamInput = z.input<typeof IncreaseRamInputSchema>;
+
 export const BackupPolicySchema = z.object({
   enabled: z.boolean().default(false),
   scheduleMode: z.enum(['interval', 'daily']).default('daily'),

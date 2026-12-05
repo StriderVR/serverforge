@@ -68,6 +68,7 @@ import type {
   PalworldSettingsResponse,
   PalworldSettingsUpdateInput,
   PublicHostSource,
+  RamRecommendation,
   SatisfactoryApiStatusResponse,
   SatisfactoryBranchSwitchInput,
   SatisfactoryBranchSwitchResult,
@@ -408,6 +409,12 @@ export const api = {
 
   getInstances: () => request<InstanceWithJoin[]>('/api/instances'),
   getInstance: (id: string) => request<InstanceDetail>(`/api/instances/${id}`),
+  getRamAdvisor: (id: string) => request<RamRecommendation>(`/api/instances/${id}/ram-advisor`),
+  increaseInstanceRam: (id: string, memoryLimitMb: number, restartIfRunning = true) =>
+    request<{ ok: boolean; restarted: boolean; instance: InstanceWithJoin }>(`/api/instances/${id}/increase-ram`, {
+      method: 'POST',
+      body: JSON.stringify({ memoryLimitMb, restartIfRunning }),
+    }),
   getConsolidatedPortMap: () =>
     request<{ lanIp: string | null; entries: ConsolidatedPortMapEntry[] }>('/api/network/port-map'),
   getInstanceNetworkGuide: (id: string) =>

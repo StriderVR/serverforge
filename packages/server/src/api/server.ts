@@ -17,6 +17,7 @@ import {
   FactorioServerSettingsUpdateSchema,
   FirewallApplyInputSchema,
   ImportServerInputSchema,
+  IncreaseRamInputSchema,
   PalworldAnnounceInputSchema,
   PalworldImportSaveInputSchema,
   PalworldModeratePlayerInputSchema,
@@ -1552,6 +1553,44 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       logs: orchestrator.logs.getLines(inst.id),
       backups: db.listBackups(inst.id),
     };
+  });
+
+  app.get('/api/instances/:id/ram-advisor', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    try {
+      return await orchestrator.getRamRecommendation(id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to compute RAM recommendation';
+      return reply.status(msg.includes('not found') ? 404 : 400).send({ error: msg });
+    }
+  });
+
+  app.post('/api/instances/:id/increase-ram', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = IncreaseRamInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: formatZodIssues('Invalid RAM limit', parsed.error.issues), issues: parsed.error.issues });
+    }
+    try {
+      const actor = req.authUser?.username || 'admin';
+      const result = await orchestrator.increaseInstanceRam(
+        id,
+        parsed.data.memoryLimitMb,
+        parsed.data.restartIfRunning,
+        actor
+      );
+      return {
+        ok: true,
+        restarted: result.restarted,
+        instance: withJoinInfo(result.instance),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update RAM limit';
+      const status = err instanceof GuardrailError ? 409 : msg.includes('not found') ? 404 : 400;
+      return reply.status(status).send({ error: msg });
+    }
   });
 
   app.post('/api/instances', { preHandler: requireAuth }, async (req, reply) => {
