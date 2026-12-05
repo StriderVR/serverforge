@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.9.5',
+    title: 'Manual Update Player Warning Countdowns (App & Game Servers)',
+    summary:
+      'Manual ServerForge app updates and manual game server updates now warn online players before resetting — reusing your configured Scheduled Reboot warning intervals (e.g., 15m / 5m / 1m) with in-game broadcasts, Discord notices, and live Cancel or Skip-Wait controls.',
+    added: [
+      'Manual Update Warning Countdowns: triggering a manual ServerForge update or a manual game server update while servers are running now schedules a player-warning countdown using your Scheduled Daily Reboot warning intervals (default 15m, 5m, 1m), broadcasting warnings in-game, logging to the console, and posting notices to the Discord Admin Channel & Splash Screen banner.',
+      'Live Top-Bar Countdown Banner with Skip Wait & Cancel: active manual update countdowns display a live ticking MM:SS banner at the top of the Web Dashboard with 1-click "Update Now (Skip Wait)" and "Cancel Update" controls (cancelling broadcasts a cancellation notice to players in-game).',
+      'Optional Warning Toggle: both the ServerForge Updater and per-server Update panels default to warning players when servers are running, while letting admins uncheck the option to update immediately.',
+    ],
+  },
+  {
     version: '1.9.4',
     title: 'Smart RAM Advisor & 1-Click Increase RAM + Restart',
     summary:

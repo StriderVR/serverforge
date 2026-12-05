@@ -130,6 +130,10 @@ import {
 import { TlsService } from '../security/tls-service.js';
 import { SecretVault, maskSecretPreview } from '../services/secret-vault.js';
 import { TelemetryService } from '../services/telemetry-service.js';
+import {
+  UpdateCountdownService,
+  type UpdateCountdownNotice,
+} from '../services/update-countdown.js';
 import { UpdaterService } from '../services/updater-service.js';
 import { UpnpService } from '../services/upnp-service.js';
 
@@ -201,6 +205,7 @@ export interface ServerForgeApp {
   smartImport: SmartImportService;
   updater: UpdaterService;
   maintenance: MaintenanceService;
+  updateCountdowns: UpdateCountdownService;
   sleepGuard: SleepGuardService;
   windowsToast: WindowsToastService;
   close: () => Promise<void>;
@@ -344,6 +349,11 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   });
   const updater = new UpdaterService(config, db, orchestrator, fetchImpl, updaterInstallModeOverride);
   const maintenance = new MaintenanceService(config, db, orchestrator, updater, osRebootExecutor);
+  const updateCountdowns = new UpdateCountdownService(config, db, orchestrator);
+  if (config.runtimeMode === 'mock') {
+    updateCountdowns.setPreStopDelayMsForTesting(0);
+  }
+  updateCountdowns.start();
   discordStatusFn = () => discord.getStatus();
 
   const tls = new TlsService(config.dataDir);
@@ -3633,9 +3643,43 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       createBackup?: boolean;
       targetVersionId?: string;
       restartIfRunning?: boolean;
+      warnPlayers?: boolean;
     };
+    const actor = req.authUser?.username || 'admin';
     try {
-      return await orchestrator.updateInstance(id, body, req.authUser?.username || 'admin');
+      const inst = orchestrator.getInstance(id);
+      if (
+        body.warnPlayers === true &&
+        inst &&
+        (inst.status === 'running' || inst.status === 'starting')
+      ) {
+        const countdown = await updateCountdowns.scheduleCountdown({
+          kind: 'instance_update',
+          instanceId: inst.id,
+          instanceName: inst.name,
+          targetVersion: body.targetVersionId?.trim() || null,
+          actor,
+          resumeRunningServers: body.restartIfRunning !== false,
+          onExecute: async () => {
+            await orchestrator.updateInstance(
+              id,
+              {
+                createBackup: body.createBackup,
+                targetVersionId: body.targetVersionId,
+                restartIfRunning: body.restartIfRunning,
+              },
+              actor
+            );
+          },
+        });
+        return reply.status(202).send({
+          ok: true,
+          scheduled: true,
+          countdown,
+          summary: `Player warning countdown started for ${inst.name} (${countdown.warningMinutes[0]}m; warnings at ${countdown.warningMinutes.join(', ')}m).`,
+        });
+      }
+      return await orchestrator.updateInstance(id, body, actor);
     } catch (err) {
       return reply.status(400).send({ error: err instanceof Error ? err.message : 'Update failed' });
     }
@@ -3779,10 +3823,11 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
 
   app.post('/api/updater/apply', { preHandler: requireAuth }, async (req, reply) => {
     const body = req.body as
-      | { resumeRunningServers?: boolean; targetTag?: string; dryRun?: boolean }
+      | { resumeRunningServers?: boolean; targetTag?: string; dryRun?: boolean; warnPlayers?: boolean }
       | undefined;
     const resumeRunningServers = body?.resumeRunningServers ?? true;
     const targetTag = body?.targetTag?.trim() || undefined;
+    const warnPlayers = body?.warnPlayers === true;
     const actor = req.authUser?.username || 'admin';
 
     const forceShutdown = async () => {
@@ -3812,8 +3857,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       }
     }
 
-    if (updater.isUpdating()) {
-      return reply.status(409).send({ error: 'An update is already in progress.' });
+    if (updater.isUpdating() || updateCountdowns.hasPendingAppUpdate()) {
+      return reply.status(409).send({ error: 'An update or update countdown is already in progress.' });
     }
 
     let resolvedTargetVersion: string;
@@ -3862,27 +3907,80 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       resolvedTargetVersion = status.latestVersion;
     }
 
-    // Run download, server save/stop, and Windows EXE swap asynchronously while streaming progress over WebSocket
-    void updater
-      .applyUpdate({
+    const startApply = async () => {
+      await updater.applyUpdate({
         resumeRunningServers,
         targetTag,
         dryRun: false,
         actor,
         onProgress: (ev) => broadcast({ type: 'updater:progress', ...ev }),
         onShutdownRequested: forceShutdown,
-      })
-      .catch((err) => {
-        console.error('[Updater] Background update failed:', err);
       });
+    };
+
+    if (warnPlayers && runningCount > 0) {
+      try {
+        const countdown = await updateCountdowns.scheduleCountdown({
+          kind: 'app_update',
+          targetVersion: resolvedTargetVersion,
+          actor,
+          resumeRunningServers,
+          onExecute: startApply,
+        });
+        return reply.status(202).send({
+          ok: true,
+          accepted: true,
+          restarting: false,
+          scheduled: true,
+          countdown,
+          targetVersion: resolvedTargetVersion,
+          rememberedServers: resumeRunningServers ? runningCount : 0,
+        });
+      } catch (err) {
+        return reply.status(409).send({ error: err instanceof Error ? err.message : 'Countdown already active' });
+      }
+    }
+
+    // Run download, server save/stop, and Windows EXE swap asynchronously while streaming progress over WebSocket
+    void startApply().catch((err) => {
+      console.error('[Updater] Background update failed:', err);
+    });
 
     return reply.status(202).send({
       ok: true,
       accepted: true,
       restarting: true,
+      scheduled: false,
       targetVersion: resolvedTargetVersion,
       rememberedServers: resumeRunningServers ? runningCount : 0,
     });
+  });
+
+  app.get('/api/updates/countdowns', { preHandler: requireAuth }, async () => ({
+    countdowns: updateCountdowns.list(),
+  }));
+
+  app.post('/api/updates/countdowns/:id/cancel', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    try {
+      const cancelled = await updateCountdowns.cancel(id, req.authUser?.username || 'admin');
+      return { ok: true, countdown: cancelled };
+    } catch (err) {
+      return reply.status(404).send({ error: err instanceof Error ? err.message : 'Countdown not found' });
+    }
+  });
+
+  app.post('/api/updates/countdowns/:id/execute-now', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const existing = updateCountdowns.getById(id);
+    if (!existing) {
+      return reply.status(404).send({ error: 'Update countdown not found or already completed.' });
+    }
+    const actor = req.authUser?.username || 'admin';
+    void updateCountdowns.executeNow(id, actor).catch((err) => {
+      console.error('[UpdateCountdown] Early execution failed:', err);
+    });
+    return reply.status(202).send({ ok: true, executing: true, countdown: existing });
   });
 
   // --- Maintenance & Managed Daily PC Reboot Routes ---
@@ -4202,6 +4300,46 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     });
   });
 
+  updateCountdowns.on('changed', (countdowns) => {
+    broadcast({ type: 'update:countdowns', countdowns });
+  });
+
+  updateCountdowns.on('notice', (notice: UpdateCountdownNotice) => {
+    const titleMap = {
+      warning:
+        notice.updateKind === 'app_update'
+          ? 'Manual ServerForge Update Warning'
+          : `Manual Server Update Warning (${notice.instanceName ?? 'Server'})`,
+      executing:
+        notice.updateKind === 'app_update'
+          ? 'Applying ServerForge Update'
+          : `Updating ${notice.instanceName ?? 'Server'} Now`,
+      cancelled:
+        notice.updateKind === 'app_update'
+          ? 'ServerForge Update Cancelled'
+          : `Manual Server Update Cancelled (${notice.instanceName ?? 'Server'})`,
+    };
+    const colorMap = {
+      warning: 0xf59e0b,
+      executing: 0xef4444,
+      cancelled: 0x10b981,
+    };
+    if (notice.kind === 'warning' || notice.kind === 'executing') {
+      const settings = db.getSettings(config.publicHost);
+      windowsToast.notify('reboot_warning', titleMap[notice.kind], notice.message, settings);
+    }
+    if (notice.kind === 'cancelled') {
+      discord.setMaintenanceBanner(updateCountdowns.list().length === 0 ? null : notice.message);
+    } else {
+      discord.setMaintenanceBanner(notice.message);
+    }
+    void discord.sendAdminNotice('security_maintenance', {
+      title: titleMap[notice.kind],
+      description: notice.message,
+      color: colorMap[notice.kind],
+    });
+  });
+
   let metricsTickCount = 0;
   const metricsTimer = setInterval(async () => {
     if (wsClients.size === 0) return;
@@ -4301,6 +4439,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     backupScheduler.stop();
     leaseReaper.stop();
     maintenance.stop();
+    updateCountdowns.stop();
     orchestrator.dispose();
     await discord.stop();
     for (const sock of wsClients) {
@@ -4341,6 +4480,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     smartImport,
     updater,
     maintenance,
+    updateCountdowns,
     sleepGuard,
     windowsToast,
     close,

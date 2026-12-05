@@ -52,6 +52,7 @@ export function UpdatesMaintenanceTab({
   const [loadingReleases, setLoadingReleases] = useState(false);
   const [selectedTag, setSelectedTag] = useState('');
   const [switchingChannel, setSwitchingChannel] = useState(false);
+  const [warnPlayersBeforeUpdate, setWarnPlayersBeforeUpdate] = useState(true);
 
   const [rebootingPc, setRebootingPc] = useState(false);
   const [inspection, setInspection] = useState<WindowsRebootInspection | null>(null);
@@ -189,23 +190,39 @@ export function UpdatesMaintenanceTab({
     if (!targetVer) return;
 
     const runningCount = updaterStatus?.runningServers.length ?? 0;
+    const intervals = (settings.dailyRebootWarningMinutes ?? [15, 5, 1]).join('m, ') + 'm';
+    const willWarn = warnPlayersBeforeUpdate && runningCount > 0;
     const actionLabel = targetRelease ? `Switch to ${targetRelease.tag}` : `Update to v${targetVer}`;
     const confirmMsg =
       runningCount > 0
-        ? `${actionLabel}? ${runningCount} running server(s) will be gracefully saved & stopped${resumeOnUpdate ? ' and automatically rebooted afterward.' : ' and left stopped.'}`
+        ? willWarn
+          ? `${actionLabel}? Players on ${runningCount} running server(s) will be warned first (using your Scheduled Reboot intervals: ${intervals}) before servers are saved & stopped${resumeOnUpdate ? ' and automatically rebooted afterward.' : ' and left stopped.'}`
+          : `${actionLabel}? ${runningCount} running server(s) will be gracefully saved & stopped immediately${resumeOnUpdate ? ' and automatically rebooted afterward.' : ' and left stopped.'}`
         : `Download and switch ServerForge to v${targetVer} and restart now?`;
 
     const confirmed = await onConfirm({
       title: actionLabel,
       message: confirmMsg,
-      confirmLabel: targetRelease ? 'Switch Version & Restart' : 'Update & Restart',
+      confirmLabel: willWarn
+        ? 'Start Warning Countdown'
+        : targetRelease
+          ? 'Switch Version & Restart'
+          : 'Update & Restart',
       tone: 'primary',
     });
     if (!confirmed) return;
 
     setApplyingUpdate(true);
     try {
-      const res = await api.applyUpdate(resumeOnUpdate, explicitTag);
+      const res = await api.applyUpdate(resumeOnUpdate, explicitTag, willWarn);
+      if (res.scheduled) {
+        onToast(
+          'info',
+          `Player warning countdown started for ServerForge v${res.targetVersion} (${intervals}). You can skip the wait or cancel from the banner above.`
+        );
+        setApplyingUpdate(false);
+        return;
+      }
       onStartReconnecting(
         `Switching to ServerForge v${res.targetVersion} and restarting...`,
         res.targetVersion
@@ -383,6 +400,20 @@ export function UpdatesMaintenanceTab({
                     : ''}
                 </span>
               </label>
+
+              {updaterStatus.runningServers.length > 0 && (
+                <label className="checkbox-row" style={{ paddingTop: 4 }}>
+                  <input
+                    type="checkbox"
+                    checked={warnPlayersBeforeUpdate}
+                    onChange={(e) => setWarnPlayersBeforeUpdate(e.target.checked)}
+                  />
+                  <span>
+                    Warn players in-game &amp; Discord before resetting (uses Scheduled Reboot intervals:{' '}
+                    {(settings.dailyRebootWarningMinutes ?? [15, 5, 1]).join('m, ')}m)
+                  </span>
+                </label>
+              )}
 
               <button
                 id="apply-update-btn"

@@ -1641,6 +1641,20 @@ export const ArkModsUpdateInputSchema = z.object({
 });
 export type ArkModsUpdateInput = z.input<typeof ArkModsUpdateInputSchema>;
 
+export interface PendingUpdateCountdown {
+  id: string;
+  kind: 'app_update' | 'instance_update';
+  instanceId: string | null;
+  instanceName: string | null;
+  targetVersion: string | null;
+  startedAt: string;
+  executeAt: string;
+  warningMinutes: number[];
+  firedWarningMinutes: number[];
+  actor: string;
+  resumeRunningServers: boolean;
+}
+
 export type WsServerEvent =
   | { type: 'console:line'; instanceId: string; line: string; timestamp: string }
   | { type: 'instance:update'; instance: ServerInstance }
@@ -1649,4 +1663,5 @@ export type WsServerEvent =
   | { type: 'host:metrics'; metrics: HostMetrics }
   | { type: 'lease:warning'; lease: ServerLease; instanceName: string; reason: 'ttl' | 'idle'; minutesRemaining: number }
   | { type: 'updater:progress'; stage: 'downloading' | 'stopping_servers' | 'installing' | 'restarting' | 'error'; percent: number; message: string }
-  | { type: 'maintenance:notice'; kind: 'warning' | 'deferred' | 'rebooting' | 'online'; message: string };
+  | { type: 'maintenance:notice'; kind: 'warning' | 'deferred' | 'rebooting' | 'online'; message: string }
+  | { type: 'update:countdowns'; countdowns: PendingUpdateCountdown[] };

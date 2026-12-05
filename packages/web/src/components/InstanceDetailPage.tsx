@@ -189,6 +189,7 @@ export function InstanceDetailPage({
   const [showUpdatePanel, setShowUpdatePanel] = useState(false);
   const [updateBackup, setUpdateBackup] = useState(true);
   const [updateRestart, setUpdateRestart] = useState(true);
+  const [updateWarnPlayers, setUpdateWarnPlayers] = useState(true);
   const [updateTargetVersion, setUpdateTargetVersion] = useState('');
   const [updatingServer, setUpdatingServer] = useState(false);
   const [ramAdvisor, setRamAdvisor] = useState<RamRecommendation | null>(null);
@@ -787,14 +788,26 @@ export function InstanceDetailPage({
                 <span>Create automatic pre-update safety backup before modifying server files (Recommended)</span>
               </label>
               {!isStopped && (
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={updateRestart}
-                    onChange={(e) => setUpdateRestart(e.target.checked)}
-                  />
-                  <span>Restart server automatically after update completes</span>
-                </label>
+                <>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={updateRestart}
+                      onChange={(e) => setUpdateRestart(e.target.checked)}
+                    />
+                    <span>Restart server automatically after update completes</span>
+                  </label>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={updateWarnPlayers}
+                      onChange={(e) => setUpdateWarnPlayers(e.target.checked)}
+                    />
+                    <span>
+                      Warn players in-game &amp; Discord before resetting (uses Scheduled Reboot warning intervals)
+                    </span>
+                  </label>
+                </>
               )}
             </div>
 
@@ -812,14 +825,17 @@ export function InstanceDetailPage({
                       createBackup: updateBackup,
                       targetVersionId: updateTargetVersion || undefined,
                       restartIfRunning: updateRestart,
+                      warnPlayers: !isStopped && updateWarnPlayers,
                     });
                     setShowUpdatePanel(false);
                     setMessage({ kind: 'success', text: res.summary });
-                    onToast?.('success', res.summary);
+                    onToast?.(res.scheduled ? 'info' : 'success', res.summary);
                     await loadDetail(true);
                     onGlobalRefresh();
-                    const refreshedCheck = await api.checkInstanceUpdate(detail.id).catch(() => null);
-                    if (refreshedCheck) setUpdateCheck(refreshedCheck);
+                    if (!res.scheduled) {
+                      const refreshedCheck = await api.checkInstanceUpdate(detail.id).catch(() => null);
+                      if (refreshedCheck) setUpdateCheck(refreshedCheck);
+                    }
                   } catch (err) {
                     const msg = err instanceof Error ? err.message : 'Update failed';
                     setMessage({ kind: 'error', text: msg });
@@ -829,7 +845,12 @@ export function InstanceDetailPage({
                   }
                 }}
               >
-                <ArrowUpCircle size={14} /> {updatingServer ? 'Updating...' : 'Run Update Now'}
+                <ArrowUpCircle size={14} />{' '}
+                {updatingServer
+                  ? 'Updating...'
+                  : !isStopped && updateWarnPlayers
+                    ? 'Warn Players & Update'
+                    : 'Run Update Now'}
               </button>
             </div>
           </div>
