@@ -1905,8 +1905,14 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           onLog('[Rust] Synced server.cfg (Source RCON enabled on loopback 127.0.0.1).');
           customLaunch = buildRustNativeLaunchPlan(serverDir, instance);
         } else if (template.id === 'windrose') {
-          writeWindroseServerDescription(serverDir, instance);
-          onLog('[Windrose] Synced R5/ServerDescription.json.');
+          const wrSync = writeWindroseServerDescription(serverDir, instance);
+          if (wrSync.action === 'synced') {
+            onLog('[Windrose] Synced R5/ServerDescription.json (ServerDescription_Persistent).');
+          } else if (wrSync.action === 'healed') {
+            onLog('[Windrose] Removed broken legacy ServerDescription.json so Windrose can regenerate a valid config on boot.');
+          } else {
+            onLog('[Windrose] First boot detected — Windrose will generate R5/ServerDescription.json and your Invite Code automatically.');
+          }
           customLaunch = buildWindroseNativeLaunchPlan(serverDir, instance);
         } else if (template.id === 'valheim') {
           customLaunch = buildValheimNativeLaunchPlan(serverDir, instance);

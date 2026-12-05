@@ -8,12 +8,13 @@ This checklist defines the manual verification gate required before promoting an
 
 1. **All Milestone Tickets Complete:** Never cut a Stable release until every ticket targeted for that milestone is merged and closed.
 2. **Automated CI Must Be Green:** `pnpm build`, `pnpm typecheck`, `pnpm test`, and Windows `ServerForge.exe` build + live self-update smoke test must pass on `main`.
-3. **Pre-Release Smoke Test on Real Windows 11 Host:**
+3. **Mandatory New-Game Live Boot Gate:** Any PR or milestone adding a **new game template** must complete at least **one full live boot to ready state** (zero startup crashes) on a real host via a `-rc` pre-release before being promoted to a Stable `vX.Y.Z` release.
+4. **Pre-Release Smoke Test on Real Windows 11 Host:**
    - Tag a pre-release (e.g. `v1.5.0-rc.1`). GitHub Actions automatically builds `ServerForge.exe` and publishes it as a GitHub **Pre-Release**.
    - On the Windows server PC, switch **Settings → Updates & Maintenance → Update Channel** to **Experimental (Pre-Releases)** and install the RC build using the **Version Selector**.
    - Sign off every applicable row in Sections 2–4 below.
    - If a bug is found, file it directly via the **Report a Bug** button in the sidebar (and roll back to the previous stable version via the Version Selector if needed).
-4. **Promote to Stable:** Only after manual sign-off, tag the Stable version (`v1.5.0`) and confirm `ServerForge.exe` is attached to the GitHub Release.
+5. **Promote to Stable:** Only after manual sign-off, tag the Stable version (`v1.5.0`) and confirm `ServerForge.exe` is attached to the GitHub Release.
 
 ---
 

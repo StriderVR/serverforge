@@ -626,28 +626,60 @@ export function buildRustNativeLaunchPlan(
   return { exe: exePath, args };
 }
 
+export interface WindroseDescriptionSyncResult {
+  path: string;
+  action: 'synced' | 'healed' | 'deferred';
+}
+
 /**
- * Merges ServerForge configuration into Windrose's `R5/ServerDescription.json`
- * while preserving server-generated fields such as `WorldIslandId` and an
- * auto-generated `InviteCode` when the user leaves Invite Code blank.
+ * Syncs ServerForge configuration into Windrose's `R5/ServerDescription.json`.
+ *
+ * Windrose requires `"Version": 1` plus server-generated `"DeploymentId"`,
+ * `"PersistentServerId"`, and `"WorldIslandId"` inside `"ServerDescription_Persistent"`.
+ * - On first boot (no file yet), defers so Windrose generates a valid JSON cleanly.
+ * - If a broken pre-v1.10.3 file exists (missing `Version` or `ServerDescription_Persistent`),
+ *   removes it so Windrose regenerates a valid file instead of crashing (#211).
+ * - Otherwise merges ServerForge fields inside `ServerDescription_Persistent` while
+ *   preserving all server-generated identifiers.
  */
-export function writeWindroseServerDescription(serverDir: string, instance: ServerInstance): string {
+export function writeWindroseServerDescription(
+  serverDir: string,
+  instance: ServerInstance
+): WindroseDescriptionSyncResult {
   const r5Dir = path.join(serverDir, 'R5');
   fs.mkdirSync(r5Dir, { recursive: true });
   const descPath = path.join(r5Dir, 'ServerDescription.json');
 
-  let existing: Record<string, unknown> = {};
-  if (fs.existsSync(descPath)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(descPath, 'utf8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        existing = parsed as Record<string, unknown>;
-      }
-    } catch {
-      existing = {};
-    }
+  if (!fs.existsSync(descPath)) {
+    return { path: descPath, action: 'deferred' };
   }
 
+  let existing: Record<string, unknown> | null = null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(descPath, 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      existing = parsed as Record<string, unknown>;
+    }
+  } catch {
+    existing = null;
+  }
+
+  const persistentRaw = existing?.ServerDescription_Persistent;
+  const hasValidSchema =
+    existing !== null &&
+    typeof existing.Version === 'number' &&
+    Boolean(persistentRaw && typeof persistentRaw === 'object' && !Array.isArray(persistentRaw));
+
+  if (!hasValidSchema) {
+    try {
+      fs.rmSync(descPath, { force: true });
+    } catch {
+      // ignore removal errors
+    }
+    return { path: descPath, action: 'healed' };
+  }
+
+  const persistent = persistentRaw as Record<string, unknown>;
   const connectionMode = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase();
   const useDirect = connectionMode === 'direct';
   const password = stripLineBreaks(String(instance.config.SERVER_PASSWORD ?? ''));
@@ -655,8 +687,8 @@ export function writeWindroseServerDescription(serverDir: string, instance: Serv
   const userRegion = stripLineBreaks(String(instance.config.USER_REGION ?? ''));
   const maxPlayers = Math.min(8, Math.max(1, Math.floor(Number(instance.config.MAX_PLAYERS ?? 5))));
 
-  const merged: Record<string, unknown> = {
-    ...existing,
+  const mergedPersistent: Record<string, unknown> = {
+    ...persistent,
     ServerName: stripLineBreaks(String(instance.config.SERVER_NAME ?? instance.name)),
     MaxPlayerCount: maxPlayers,
     IsPasswordProtected: Boolean(password),
@@ -667,8 +699,13 @@ export function writeWindroseServerDescription(serverDir: string, instance: Serv
     ...(userRegion ? { UserSelectedRegion: userRegion } : {}),
   };
 
+  const merged: Record<string, unknown> = {
+    ...existing,
+    ServerDescription_Persistent: mergedPersistent,
+  };
+
   fs.writeFileSync(descPath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
-  return descPath;
+  return { path: descPath, action: 'synced' };
 }
 
 /**
@@ -965,25 +1002,10 @@ export function buildProjectZomboidNativeLaunchPlan(
     const bundledJava = path.join(serverDir, 'jre64', 'bin', 'java.exe');
     const javaDir = path.join(serverDir, 'java');
     if (fs.existsSync(bundledJava) && fs.existsSync(javaDir)) {
-      const classpath = [
-        path.join(serverDir, 'java', 'istack-commons-runtime.jar'),
-        path.join(serverDir, 'java', 'jassimp.jar'),
-        path.join(serverDir, 'java', 'javacord-2.0.17-shaded.jar'),
-        path.join(serverDir, 'java', 'javax.activation-api.jar'),
-        path.join(serverDir, 'java', 'jaxb-api.jar'),
-        path.join(serverDir, 'java', 'jaxb-runtime.jar'),
-        path.join(serverDir, 'java', 'lwjgl.jar'),
-        path.join(serverDir, 'java', 'lwjgl-natives-windows.jar'),
-        path.join(serverDir, 'java', 'lwjgl-glfw.jar'),
-        path.join(serverDir, 'java', 'lwjgl-glfw-natives-windows.jar'),
-        path.join(serverDir, 'java', 'lwjgl-jemalloc.jar'),
-        path.join(serverDir, 'java', 'lwjgl-jemalloc-natives-windows.jar'),
-        path.join(serverDir, 'java', 'sqlite-jdbc-3.27.2.1.jar'),
-        path.join(serverDir, 'java', 'trove-3.0.3.jar'),
-        path.join(serverDir, 'java', 'uncommons-maths-1.2.3.jar'),
-        path.join(serverDir, 'java', 'commons-compress-1.18.jar'),
-        javaDir,
-      ].join(';');
+      // Use Java's wildcard classpath (`java/*;java`) so every JAR shipped by the
+      // current Project Zomboid build (including `projectzomboid.jar` on Build 42+)
+      // is loaded automatically without brittle hardcoded filenames (#209).
+      const classpath = [path.join(javaDir, '*'), javaDir].join(';');
       return {
         exe: bundledJava,
         args: [

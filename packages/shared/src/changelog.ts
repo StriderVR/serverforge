@@ -14,6 +14,20 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.3',
+    title: 'Project Zomboid & Windrose Boot Fixes, Live SteamCMD Progress & Clickable Fleet Cards',
+    summary:
+      'Fixes native startup crashes for Project Zomboid (#209) and Windrose (#211), streams live SteamCMD download progress and an elapsed timer during installs, and makes Server Fleet cards clickable to Manage with a safeguarded 2-click Delete option.',
+    added: [
+      'Live SteamCMD Download Progress & Elapsed Timer: streams real-time download percentage, GB transferred, and MB/s speed every 4 seconds during SteamCMD installs alongside a live ticking elapsed timer in the activity banner.',
+      'Clickable Server Fleet Cards & Safeguarded Delete: click anywhere on a Server Fleet card to open Manage; the old Manage button is now a 2-click armed Delete button ("Delete" → "Confirm Delete?" → Confirmation Modal) that stays disabled while a server is running.',
+    ],
+    changed: [
+      'Project Zomboid Native Launch Fix (#209): uses a dynamic java/* wildcard classpath so Build 41 and Build 42+ jars (including projectzomboid.jar) always resolve zombie.network.GameServer.',
+      'Windrose Config Sync & Auto-Heal (#211): automatically removes broken pre-v1.10.3 ServerDescription.json files so Windrose generates its valid Version: 1 / ServerDescription_Persistent schema on first boot, then safely merges settings on subsequent starts.',
+    ],
+  },
+  {
     version: '1.10.2',
     title: 'Dynamic Steam Store Genres & Multi-Genre Catalog Filters',
     summary:

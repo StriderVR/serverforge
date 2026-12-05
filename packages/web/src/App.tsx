@@ -676,6 +676,7 @@ export function App() {
             onRefresh={() => void refreshData()}
             onSelectInstance={(id) => openInstance(id, false)}
             onGoToDeploy={() => setView('deploy')}
+            onConfirm={requestConfirm}
             onToast={pushToast}
           />
         )}

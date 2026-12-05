@@ -1305,16 +1305,12 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     expect(plan!.args).toContain('4000');
   });
 
-  it('merges Windrose ServerDescription.json preserving WorldIslandId and prefers shipping binary (Refs #136)', () => {
+  it('defers first boot, auto-heals broken Windrose ServerDescription.json, and merges ServerDescription_Persistent (Closes #211)', () => {
     const serverDir = makeTempDir('sf-windrose-');
     const shippingExe = path.join(serverDir, 'R5', 'Binaries', 'Win64', 'WindroseServer-Win64-Shipping.exe');
     fs.mkdirSync(path.dirname(shippingExe), { recursive: true });
     fs.writeFileSync(shippingExe, 'exe');
     fs.writeFileSync(path.join(serverDir, 'WindroseServer.exe'), 'stub');
-    fs.writeFileSync(
-      path.join(serverDir, 'R5', 'ServerDescription.json'),
-      JSON.stringify({ WorldIslandId: 'island_abc123', InviteCode: 'auto9999' })
-    );
 
     const inviteInst = makeInstance({
       gameId: 'windrose',
@@ -1329,13 +1325,47 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
       },
     });
 
-    const descPath = writeWindroseServerDescription(serverDir, inviteInst);
-    const parsed = JSON.parse(fs.readFileSync(descPath, 'utf8')) as Record<string, unknown>;
-    expect(parsed.WorldIslandId).toBe('island_abc123');
-    expect(parsed.InviteCode).toBe('auto9999');
-    expect(parsed.UseDirectConnection).toBe(false);
-    expect(parsed.IsPasswordProtected).toBe(true);
-    expect(parsed.MaxPlayerCount).toBe(5);
+    // 1. First boot (no ServerDescription.json yet): defer so Windrose generates Version/DeploymentId/PersistentServerId
+    const firstBoot = writeWindroseServerDescription(serverDir, inviteInst);
+    expect(firstBoot.action).toBe('deferred');
+    expect(fs.existsSync(firstBoot.path)).toBe(false);
+
+    // 2. Broken pre-v1.10.3 flat JSON missing Version: auto-heal by deleting so Windrose regenerates cleanly
+    fs.writeFileSync(firstBoot.path, JSON.stringify({ ServerName: 'Old Broken', MaxPlayerCount: 5 }), 'utf8');
+    const healed = writeWindroseServerDescription(serverDir, inviteInst);
+    expect(healed.action).toBe('healed');
+    expect(fs.existsSync(healed.path)).toBe(false);
+
+    // 3. Valid Version: 1 + ServerDescription_Persistent: merge settings while preserving server-generated IDs
+    fs.writeFileSync(
+      firstBoot.path,
+      JSON.stringify({
+        Version: 1,
+        DeploymentId: '0.10.0.9-abc',
+        ServerDescription_Persistent: {
+          PersistentServerId: 'persist-123',
+          WorldIslandId: 'island_abc123',
+          InviteCode: 'auto9999',
+        },
+      }),
+      'utf8'
+    );
+
+    const synced = writeWindroseServerDescription(serverDir, inviteInst);
+    expect(synced.action).toBe('synced');
+    const parsed = JSON.parse(fs.readFileSync(synced.path, 'utf8')) as {
+      Version: number;
+      DeploymentId: string;
+      ServerDescription_Persistent: Record<string, unknown>;
+    };
+    expect(parsed.Version).toBe(1);
+    expect(parsed.DeploymentId).toBe('0.10.0.9-abc');
+    expect(parsed.ServerDescription_Persistent.PersistentServerId).toBe('persist-123');
+    expect(parsed.ServerDescription_Persistent.WorldIslandId).toBe('island_abc123');
+    expect(parsed.ServerDescription_Persistent.InviteCode).toBe('auto9999');
+    expect(parsed.ServerDescription_Persistent.UseDirectConnection).toBe(false);
+    expect(parsed.ServerDescription_Persistent.IsPasswordProtected).toBe(true);
+    expect(parsed.ServerDescription_Persistent.MaxPlayerCount).toBe(5);
 
     const invitePlan = buildWindroseNativeLaunchPlan(serverDir, inviteInst, 'win32');
     expect(invitePlan?.exe).toBe(shippingExe);
@@ -1347,10 +1377,12 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
       config: { CONNECTION_MODE: 'direct', INVITE_CODE: 'MYCREW1' },
     });
     writeWindroseServerDescription(serverDir, directInst);
-    const directParsed = JSON.parse(fs.readFileSync(descPath, 'utf8')) as Record<string, unknown>;
-    expect(directParsed.UseDirectConnection).toBe(true);
-    expect(directParsed.Port).toBe(7788);
-    expect(directParsed.InviteCode).toBe('MYCREW1');
+    const directParsed = JSON.parse(fs.readFileSync(synced.path, 'utf8')) as {
+      ServerDescription_Persistent: Record<string, unknown>;
+    };
+    expect(directParsed.ServerDescription_Persistent.UseDirectConnection).toBe(true);
+    expect(directParsed.ServerDescription_Persistent.Port).toBe(7788);
+    expect(directParsed.ServerDescription_Persistent.InviteCode).toBe('MYCREW1');
 
     const directPlan = buildWindroseNativeLaunchPlan(serverDir, directInst, 'win32');
     expect(directPlan?.args).toEqual(['-log', '-Port=7788']);
@@ -1426,10 +1458,13 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     expect(plan!.args).toContain('keep_save');
   });
 
-  it('writes Project Zomboid server INI and scales JVM heap in launch plan (Refs #144)', () => {
+  it('writes Project Zomboid server INI and uses dynamic java/* wildcard classpath (Closes #209)', () => {
     const serverDir = makeTempDir('sf-zomboid-');
-    const bat = path.join(serverDir, 'StartServer64.bat');
-    fs.writeFileSync(bat, '@echo off\n');
+    const bundledJava = path.join(serverDir, 'jre64', 'bin', 'java.exe');
+    const javaDir = path.join(serverDir, 'java');
+    fs.mkdirSync(path.dirname(bundledJava), { recursive: true });
+    fs.mkdirSync(javaDir, { recursive: true });
+    fs.writeFileSync(bundledJava, 'exe');
 
     const inst = makeInstance({
       gameId: 'project-zomboid',
@@ -1459,10 +1494,14 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
 
     const plan = buildProjectZomboidNativeLaunchPlan(serverDir, inst, 'win32');
     expect(plan).not.toBeNull();
-    expect(plan!.exe).toBe('cmd.exe');
+    expect(plan!.exe).toBe(bundledJava);
+    const cpIdx = plan!.args.indexOf('-cp');
+    expect(cpIdx).toBeGreaterThan(-1);
+    expect(plan!.args[cpIdx + 1]).toBe(`${path.join(javaDir, '*')};${javaDir}`);
+    expect(plan!.args).toContain('-Xmx10240m');
+    expect(plan!.args).toContain('zombie.network.GameServer');
     expect(plan!.args).toContain('-servername');
     expect(plan!.args).toContain('knox_coop');
-    expect(plan!.args).toContain('-adminpassword');
   });
 
   it('reads live SteamCMD download progress from appmanifest ACF and falls back to disk bytes', () => {
