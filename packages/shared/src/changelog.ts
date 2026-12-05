@@ -14,6 +14,19 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.7',
+    title: 'Project Zomboid Vanilla vs Steam Workshop (Modded) in One-Click Deploy',
+    summary:
+      'Brings Minecraft-style Server Edition cards (Vanilla vs Steam Workshop Modded) directly to Project Zomboid in One-Click Deploy, with an inline Steam Workshop Collection & Mod Importer and a quick-link shortcut from existing servers\' Configuration tab.',
+    added: [
+      'One-Click Deploy Server Edition Switcher for Project Zomboid: choose between Vanilla and Steam Workshop (Modded) right on the Deploy screen (with a 2 Editions badge matching Minecraft) — paste a Steam Workshop Collection or Mod URL/ID before deploying with zero API key required.',
+      'Pre-Deploy Collection Importer & INI Preview: resolves Steam Collections inline during deploy with Build 42 (\\ModID) / Legacy Build 41 formatting, sub-mod checkboxes, load ordering, custom Map= folders, and non-blocking missing Mod ID support.',
+    ],
+    changed: [
+      'Cleaner Project Zomboid Config Forms: replaces raw semicolon Steam Workshop Item IDs & Mod IDs textboxes on One-Click Deploy and Instance Configuration with the dedicated Steam Workshop Collection Importer and a one-click shortcut to Manage → Steam Workshop Mods.',
+    ],
+  },
+  {
     version: '1.10.6',
     title: 'Universal Player Tracking Across All 12 Games (RCON, Steam A2S & Console Logs)',
     summary:

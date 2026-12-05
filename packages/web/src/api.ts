@@ -1092,6 +1092,11 @@ export const api = {
   },
 
   // Project Zomboid Steam Workshop Mod & Collection Manager
+  resolveZomboidWorkshopStandalone: (input: string) =>
+    request<ZomboidResolveWorkshopResponse>('/api/zomboid/workshop/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ input }),
+    }),
   getZomboidMods: (id: string) =>
     request<ZomboidModsResponse>(`/api/instances/${encodeURIComponent(id)}/zomboid/mods`),
   resolveZomboidWorkshop: (id: string, input: string) =>

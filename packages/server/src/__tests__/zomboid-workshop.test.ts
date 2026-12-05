@@ -237,7 +237,18 @@ describe('Project Zomboid Steam Workshop Mod & Collection Support', () => {
     expect(cookie).toBeDefined();
     const headers = { cookie: `sf_token=${cookie!.value}` };
 
-    // Create Project Zomboid instance
+    // 0. Standalone pre-deploy resolve (used by One-Click Deploy before any instance exists)
+    const preDeployRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/zomboid/workshop/resolve',
+      headers,
+      payload: { input: 'https://steamcommunity.com/sharedfiles/filedetails/?id=3412098765' },
+    });
+    expect(preDeployRes.statusCode).toBe(200);
+    expect(preDeployRes.json().collectionTitle).toBe('Knox Friends Build 42 Pack');
+    expect(preDeployRes.json().items).toHaveLength(3);
+
+    // Create Project Zomboid instance with pre-populated Workshop deploy metadata
     const createRes = await sf.app.inject({
       method: 'POST',
       url: '/api/instances',
@@ -247,11 +258,18 @@ describe('Project Zomboid Steam Workshop Mod & Collection Support', () => {
         name: 'Knox Survival',
         runtime: 'native',
         memoryLimitMb: 8192,
-        config: { SERVER_NAME: 'knox_survival', PUBLIC_NAME: 'Knox Survival' },
+        config: {
+          SERVER_NAME: 'knox_survival',
+          PUBLIC_NAME: 'Knox Survival',
+          MOD_FORMAT: 'b42',
+          MAP_FOLDERS: 'RavenCreek',
+        },
       },
     });
     expect(createRes.statusCode).toBe(201);
     const inst = createRes.json();
+    expect(inst.config.MOD_FORMAT).toBe('b42');
+    expect(inst.config.MAP_FOLDERS).toBe('RavenCreek');
 
     // 1. Resolve Steam Workshop Collection URL (zero API key)
     const resolveRes = await sf.app.inject({

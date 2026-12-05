@@ -3388,6 +3388,22 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
 
   // --- Project Zomboid Steam Workshop Mod & Collection Routes ---
 
+  app.post('/api/zomboid/workshop/resolve', { preHandler: requireAuth }, async (req, reply) => {
+    const parsed = ZomboidResolveWorkshopRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: parsed.error.issues[0]?.message || 'Invalid Steam Workshop URL or ID.' });
+    }
+    try {
+      return await zomboidWorkshop.resolveWorkshopInput(parsed.data.input);
+    } catch (err) {
+      return reply.status(400).send({
+        error: err instanceof Error ? err.message : 'Failed to resolve Steam Workshop collection or item.',
+      });
+    }
+  });
+
   app.get('/api/instances/:id/zomboid/mods', { preHandler: requireAuth }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const inst = orchestrator.getInstance(id);
