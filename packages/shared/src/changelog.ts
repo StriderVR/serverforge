@@ -14,6 +14,20 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.9.5',
+    title: 'Manual Update Player Warning Countdowns & Modpack Update Detection',
+    summary:
+      'Manual ServerForge and game server updates now warn online players before resetting using your Scheduled Reboot warning intervals, and modded Minecraft pack updates are now accurately detected and prominently surfaced across both the Server Fleet and Server Detail views.',
+    added: [
+      'Manual Update Warning Countdowns: triggering a manual ServerForge update or a manual game server update while servers are running now schedules a player-warning countdown using your Scheduled Daily Reboot warning intervals (default 15m, 5m, 1m), broadcasting warnings in-game, logging to the console, and posting notices to the Discord Admin Channel & Splash Screen banner.',
+      'Live Top-Bar Countdown Banner with Skip Wait & Cancel: active manual update countdowns display a live ticking MM:SS banner at the top of the Web Dashboard with 1-click "Update Now (Skip Wait)" and "Cancel Update" controls (cancelling broadcasts a cancellation notice to players in-game).',
+      'Prominent Modpack Update Badges & Banner: Server Fleet cards now automatically check modded Minecraft servers and show a clickable "Pack Update" badge when a newer version is out, and the Server Detail page shows a clear "Modpack Update Available" banner with the new version name and a 1-click "Review & Update" button.',
+    ],
+    changed: [
+      'Reliable CurseForge Modpack Update Detection: uses exact CurseForge slug= API lookup (fixing hyphenated slugs like all-the-mods-10), saves installed pack metadata (.serverforge-modpack.json) on initial native install so updates are tracked even when deployed with "Latest", and filters native pack checks to releases that include a Server Pack.',
+    ],
+  },
+  {
     version: '1.9.4',
     title: 'Smart RAM Advisor & 1-Click Increase RAM + Restart',
     summary:

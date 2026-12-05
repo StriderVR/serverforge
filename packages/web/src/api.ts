@@ -67,6 +67,7 @@ import type {
   PalworldLocalSavesResponse,
   PalworldSettingsResponse,
   PalworldSettingsUpdateInput,
+  PendingUpdateCountdown,
   PublicHostSource,
   RamRecommendation,
   SatisfactoryApiStatusResponse,
@@ -274,13 +275,34 @@ export const api = {
   getUpdaterReleases: (refresh = false) =>
     request<UpdaterReleaseOption[]>(`/api/updater/releases${refresh ? '?refresh=1' : ''}`),
   getUpdaterLog: () => request<{ log: string | null }>('/api/updater/log'),
-  applyUpdate: (resumeRunningServers = true, targetTag?: string) =>
-    request<{ ok: boolean; accepted?: boolean; restarting: boolean; targetVersion: string; rememberedServers: number }>(
-      '/api/updater/apply',
-      {
-        method: 'POST',
-        body: JSON.stringify({ resumeRunningServers, ...(targetTag ? { targetTag } : {}) }),
-      }
+  applyUpdate: (resumeRunningServers = true, targetTag?: string, warnPlayers = false) =>
+    request<{
+      ok: boolean;
+      accepted?: boolean;
+      restarting: boolean;
+      scheduled?: boolean;
+      countdown?: PendingUpdateCountdown;
+      targetVersion: string;
+      rememberedServers: number;
+    }>('/api/updater/apply', {
+      method: 'POST',
+      body: JSON.stringify({
+        resumeRunningServers,
+        warnPlayers,
+        ...(targetTag ? { targetTag } : {}),
+      }),
+    }),
+  getUpdateCountdowns: () =>
+    request<{ countdowns: PendingUpdateCountdown[] }>('/api/updates/countdowns'),
+  cancelUpdateCountdown: (id: string) =>
+    request<{ ok: boolean; countdown: PendingUpdateCountdown }>(
+      `/api/updates/countdowns/${encodeURIComponent(id)}/cancel`,
+      { method: 'POST', body: '{}' }
+    ),
+  executeUpdateCountdownNow: (id: string) =>
+    request<{ ok: boolean; executing: boolean; countdown: PendingUpdateCountdown }>(
+      `/api/updates/countdowns/${encodeURIComponent(id)}/execute-now`,
+      { method: 'POST', body: '{}' }
     ),
   previewBugReport: (input: BugReportInput) =>
     request<BugReportPreviewResult>('/api/diagnostics/bug-report/preview', {
@@ -694,9 +716,19 @@ export const api = {
     request<InstanceUpdateCheckResult>(`/api/instances/${encodeURIComponent(id)}/update-check`),
   updateInstance: (
     id: string,
-    payload: { createBackup?: boolean; targetVersionId?: string; restartIfRunning?: boolean }
+    payload: {
+      createBackup?: boolean;
+      targetVersionId?: string;
+      restartIfRunning?: boolean;
+      warnPlayers?: boolean;
+    }
   ) =>
-    request<InstanceUpdateResult>(`/api/instances/${encodeURIComponent(id)}/update`, {
+    request<
+      InstanceUpdateResult & {
+        scheduled?: boolean;
+        countdown?: PendingUpdateCountdown;
+      }
+    >(`/api/instances/${encodeURIComponent(id)}/update`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

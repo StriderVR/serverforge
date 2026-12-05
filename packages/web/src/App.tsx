@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bug, Download, FileCode2, FolderInput, LogOut, Menu, PlusCircle, Server, Settings, Sparkles, Wifi, WifiOff, X } from 'lucide-react';
+import { Bug, Clock, Download, FileCode2, FolderInput, LogOut, Menu, PlusCircle, Server, Settings, Sparkles, Wifi, WifiOff, X } from 'lucide-react';
 import {
   getReleaseNotesForVersion,
   normalizeReleaseVersion,
   type GameTemplate,
   type HostMetrics,
+  type PendingUpdateCountdown,
   type UpdaterStatus,
   type WsServerEvent,
 } from '@serverforge/shared';
@@ -122,6 +123,9 @@ export function App() {
     label: string;
     expectedVersion?: string;
   } | null>(null);
+  const [pendingCountdowns, setPendingCountdowns] = useState<PendingUpdateCountdown[]>([]);
+  const [countdownNowMs, setCountdownNowMs] = useState(() => Date.now());
+  const [countdownBusyId, setCountdownBusyId] = useState<string | null>(null);
 
   const [wsConnected, setWsConnected] = useState(false);
   const [liveLogsByInstance, setLiveLogsByInstance] = useState<
@@ -221,11 +225,24 @@ export function App() {
   }, []);
 
   const refreshData = useCallback(async () => {
-    const [m, c, inst] = await Promise.all([api.getHostMetrics(), api.getCatalog(), api.getInstances()]);
+    const [m, c, inst, cd] = await Promise.all([
+      api.getHostMetrics(),
+      api.getCatalog(),
+      api.getInstances(),
+      api.getUpdateCountdowns().catch(() => ({ countdowns: [] as PendingUpdateCountdown[] })),
+    ]);
     setMetrics(m);
     setCatalog(c);
     setInstances(inst);
+    setPendingCountdowns(cd.countdowns);
   }, []);
+
+  useEffect(() => {
+    if (pendingCountdowns.length === 0) return;
+    setCountdownNowMs(Date.now());
+    const t = setInterval(() => setCountdownNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [pendingCountdowns.length]);
 
   useEffect(() => {
     void checkAuth();
@@ -306,10 +323,16 @@ export function App() {
             msg.type === 'instance:crash'
           ) {
             void refreshData();
+          } else if (msg.type === 'update:countdowns') {
+            setPendingCountdowns(msg.countdowns);
           } else if (msg.type === 'updater:progress') {
             setUpdaterProgress({ stage: msg.stage, percent: msg.percent, message: msg.message });
             if (msg.stage === 'error') {
               setReconnectingState(null);
+            } else {
+              setReconnectingState((prev) =>
+                prev ?? { label: 'Updating ServerForge and restarting...' }
+              );
             }
           }
         } catch {
@@ -561,6 +584,89 @@ export function App() {
             )}
           </div>
         )}
+
+        {pendingCountdowns.map((cd) => {
+          const remainingSec = Math.max(0, Math.ceil((new Date(cd.executeAt).getTime() - countdownNowMs) / 1000));
+          const mins = Math.floor(remainingSec / 60);
+          const secs = remainingSec % 60;
+          const timeLabel = `${mins}m ${String(secs).padStart(2, '0')}s`;
+          const title =
+            cd.kind === 'app_update'
+              ? `Pending ServerForge Update${cd.targetVersion ? ` to v${cd.targetVersion}` : ''}`
+              : `Pending Manual Update: ${cd.instanceName ?? 'Server'}${cd.targetVersion ? ` (${cd.targetVersion})` : ''}`;
+          const isBusy = countdownBusyId === cd.id;
+
+          return (
+            <div
+              key={cd.id}
+              className="alert alert-info tabular"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <Clock size={14} /> {title} — resetting in {timeLabel}
+                </div>
+                <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2 }}>
+                  Warning players in-game &amp; Discord at {cd.warningMinutes.join('m, ')}m before saving &amp;{' '}
+                  {cd.resumeRunningServers ? 'restarting' : 'stopping'}.
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={isBusy}
+                  onClick={async () => {
+                    setCountdownBusyId(cd.id);
+                    try {
+                      await api.executeUpdateCountdownNow(cd.id);
+                      if (cd.kind === 'app_update') {
+                        setReconnectingState({
+                          label: `Updating ServerForge${cd.targetVersion ? ` to v${cd.targetVersion}` : ''} and restarting...`,
+                          expectedVersion: cd.targetVersion ?? undefined,
+                        });
+                      } else {
+                        pushToast('info', `Skipping wait — updating ${cd.instanceName ?? 'server'} now.`);
+                      }
+                      await refreshData();
+                    } catch (err) {
+                      pushToast('error', err instanceof Error ? err.message : 'Failed to start update now');
+                    } finally {
+                      setCountdownBusyId(null);
+                    }
+                  }}
+                >
+                  Update Now (Skip Wait)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={isBusy}
+                  onClick={async () => {
+                    setCountdownBusyId(cd.id);
+                    try {
+                      await api.cancelUpdateCountdown(cd.id);
+                      pushToast('info', 'Manual update countdown cancelled (players notified in-game).');
+                      await refreshData();
+                    } catch (err) {
+                      pushToast('error', err instanceof Error ? err.message : 'Failed to cancel countdown');
+                    } finally {
+                      setCountdownBusyId(null);
+                    }
+                  }}
+                >
+                  Cancel Update
+                </button>
+              </div>
+            </div>
+          );
+        })}
 
         {view === 'overview' && (
           <OverviewPage

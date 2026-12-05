@@ -292,6 +292,64 @@ export class CurseForgeService {
     });
   }
 
+  /**
+   * Resolves a CurseForge modpack by exact slug using the CurseForge `slug=` query
+   * parameter first (which handles hyphenated slugs like `all-the-mods-10` reliably),
+   * falling back to `searchFilter` with exact slug matching.
+   */
+  async findModpackBySlug(
+    rawSlug: string,
+    rawKey: string
+  ): Promise<CurseForgeModpackSummary | null> {
+    const slug = rawSlug.trim().toLowerCase();
+    if (!slug) return null;
+    const key = this.assertApiKey(rawKey);
+
+    const exactParams = new URLSearchParams({
+      gameId: String(MINECRAFT_GAME_ID),
+      classId: String(MODPACKS_CLASS_ID),
+      slug,
+      pageSize: '5',
+    });
+    const exactRes = await this.fetchWithRetry(
+      `${CURSEFORGE_API_BASE}/mods/search?${exactParams.toString()}`,
+      key
+    );
+    if (exactRes.ok) {
+      const payload = (await exactRes.json()) as CfSearchResponse;
+      const mod =
+        (payload.data ?? []).find((m) => m.slug.toLowerCase() === slug) ??
+        (payload.data ?? [])[0];
+      if (mod) {
+        const versions = Array.from(
+          new Set(
+            (mod.latestFilesIndexes ?? [])
+              .map((idx) => idx.gameVersion)
+              .filter((v): v is string => Boolean(v))
+          )
+        ).slice(0, 5);
+        return {
+          id: mod.id,
+          name: mod.name,
+          slug: mod.slug,
+          summary: mod.summary ?? '',
+          downloadCount: mod.downloadCount ?? 0,
+          logoUrl: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null,
+          websiteUrl: mod.links?.websiteUrl ?? `https://www.curseforge.com/minecraft/modpacks/${mod.slug}`,
+          latestGameVersions: versions,
+          recommendedJavaTag: recommendJavaTag(versions),
+        };
+      }
+    }
+
+    const fallback = await this.searchModpacks(slug.replace(/-/g, ' '), key, 10);
+    return (
+      fallback.find((m) => m.slug.toLowerCase() === slug) ??
+      fallback.find((m) => m.slug.toLowerCase().replace(/-/g, '') === slug.replace(/-/g, '')) ??
+      null
+    );
+  }
+
   async getModpackFiles(modId: number, rawKey: string, pageSize = 20): Promise<CurseForgeModpackFile[]> {
     const key = this.assertApiKey(rawKey);
     const params = new URLSearchParams({

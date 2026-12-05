@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowUpCircle,
   Check,
   Clock,
   Copy,
@@ -15,7 +16,7 @@ import {
   Terminal,
   Timer,
 } from 'lucide-react';
-import type { GameTemplate, HostMetrics } from '@serverforge/shared';
+import type { GameTemplate, HostMetrics, InstanceUpdateCheckResult } from '@serverforge/shared';
 import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { PushToastFn } from './ToastStack';
@@ -46,6 +47,45 @@ export function OverviewPage({
   const [error, setError] = useState<string | null>(null);
   const [fleetSearch, setFleetSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<FleetStatusFilter>('all');
+  const [updateChecksByInstance, setUpdateChecksByInstance] = useState<
+    Record<string, InstanceUpdateCheckResult>
+  >({});
+
+  const checkableKey = instances
+    .filter(
+      (i) =>
+        i.gameId === 'minecraft-curseforge' ||
+        i.gameId === 'minecraft-modrinth' ||
+        i.gameId === 'minecraft'
+    )
+    .map((i) => `${i.id}:${String(i.config.CF_FILE_ID ?? i.config.MR_VERSION_ID ?? i.config.MC_VERSION ?? '')}`)
+    .join('|');
+
+  useEffect(() => {
+    let cancelled = false;
+    const targets = instances.filter(
+      (i) =>
+        i.gameId === 'minecraft-curseforge' ||
+        i.gameId === 'minecraft-modrinth' ||
+        i.gameId === 'minecraft'
+    );
+    if (targets.length === 0) return;
+    void Promise.all(
+      targets.map(async (inst) => {
+        try {
+          const res = await api.checkInstanceUpdate(inst.id);
+          if (!cancelled) {
+            setUpdateChecksByInstance((prev) => ({ ...prev, [inst.id]: res }));
+          }
+        } catch {
+          // non-fatal
+        }
+      })
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [checkableKey]);
 
   const templateMap = new Map(catalog.map((t) => [t.id, t]));
 
@@ -309,6 +349,29 @@ export function OverviewPage({
                         <Clock size={11} />
                         {formatIdleLeaseBadge(inst, tpl)}
                       </span>
+                    )}
+                    {updateChecksByInstance[inst.id]?.updateAvailable && (
+                      <button
+                        type="button"
+                        className="badge"
+                        style={{
+                          cursor: 'pointer',
+                          background: 'rgba(14, 165, 233, 0.16)',
+                          borderColor: 'rgba(14, 165, 233, 0.45)',
+                          color: '#38bdf8',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                        title={updateChecksByInstance[inst.id].message}
+                        onClick={() => onSelectInstance(inst.id)}
+                      >
+                        <ArrowUpCircle size={11} />
+                        {updateChecksByInstance[inst.id].kind === 'curseforge' ||
+                        updateChecksByInstance[inst.id].kind === 'modrinth'
+                          ? 'Pack Update'
+                          : 'Update Ready'}
+                      </button>
                     )}
                   </div>
                 </div>
