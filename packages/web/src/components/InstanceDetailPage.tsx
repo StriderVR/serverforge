@@ -1889,7 +1889,45 @@ export function InstanceDetailPage({
               </label>
             </div>
 
-            {(template?.configFields ?? []).map((field) => (
+            {detail.gameId === 'project-zomboid' && (
+              <div
+                style={{
+                  gridColumn: '1 / -1',
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: 13 }}>Steam Workshop Collections &amp; Mods</strong>
+                  <p className="muted" style={{ margin: '3px 0 0', fontSize: 12 }}>
+                    Import Steam Workshop Collections, reorder mods, toggle Build 42 <code className="mono">\ModID</code>{' '}
+                    formatting, and manage custom <code className="mono">Map=</code> folders in the dedicated tab.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setTab('zomboid-mods')}
+                >
+                  Open Steam Workshop Mods →
+                </button>
+              </div>
+            )}
+
+            {(template?.configFields ?? [])
+              .filter(
+                (field) =>
+                  detail.gameId !== 'project-zomboid' ||
+                  (field.key !== 'WORKSHOP_ITEMS' && field.key !== 'MOD_IDS')
+              )
+              .map((field) => (
               <div key={field.key} className="field">
                 <label htmlFor={`edit-${field.key}`}>{field.label}</label>
                 {field.type === 'select' && field.options ? (

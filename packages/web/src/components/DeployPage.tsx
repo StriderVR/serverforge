@@ -7,11 +7,17 @@ import {
   type GameTemplate,
   type HostMetrics,
   type RuntimeKind,
+  type ZomboidModFormat,
+  type ZomboidWorkshopModEntry,
 } from '@serverforge/shared';
 import { api } from '../api';
 import { CurseForgeBrowser, type SelectedCurseForgePack } from './CurseForgeBrowser';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import { ModrinthBrowser, type SelectedModrinthPack } from './ModrinthBrowser';
+import {
+  ZomboidWorkshopDeployPicker,
+  buildZomboidWorkshopConfigPatch,
+} from './ZomboidWorkshopDeployPicker';
 
 interface DeployPageProps {
   catalog: GameTemplate[];
@@ -32,6 +38,7 @@ const FACTORIO_ADVANCED_FIELDS = new Set([
   'FACTORIO_USERNAME',
   'FACTORIO_TOKEN',
 ]);
+const ZOMBOID_HIDDEN_FROM_MAIN_GRID = new Set(['WORKSHOP_ITEMS', 'MOD_IDS']);
 
 function buildTemplateDefaults(tpl: GameTemplate): Record<string, string | number | boolean> {
   const defaults: Record<string, string | number | boolean> = {};
@@ -109,6 +116,10 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [factorioReadiness, setFactorioReadiness] = useState<FactorioReadinessResult | null>(null);
+  const [zomboidEdition, setZomboidEdition] = useState<'vanilla' | 'modded'>('vanilla');
+  const [zomboidMods, setZomboidMods] = useState<ZomboidWorkshopModEntry[]>([]);
+  const [zomboidModFormat, setZomboidModFormat] = useState<ZomboidModFormat>('b42');
+  const [zomboidMapsInput, setZomboidMapsInput] = useState('');
 
   const lastTileKeyRef = useRef<string | null>(null);
   const lastTemplateRef = useRef<GameTemplate | null>(null);
@@ -204,6 +215,10 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
       setDiscordEnabled(true);
       setConfig(nextDefaults);
       setPorts(nextDefaultPorts);
+      setZomboidEdition('vanilla');
+      setZomboidMods([]);
+      setZomboidModFormat('b42');
+      setZomboidMapsInput('');
     }
 
     lastTileKeyRef.current = activeTile.key;
@@ -212,6 +227,40 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
     lastRecommendedRamRef.current = selected.resources.recommendedRamGb;
     setError(null);
   }, [selected?.id, activeTile?.key]);
+
+  const handleZomboidEditionChange = (nextEdition: 'vanilla' | 'modded') => {
+    setZomboidEdition(nextEdition);
+    if (nextEdition === 'vanilla') {
+      setConfig((prev) => ({
+        ...prev,
+        WORKSHOP_ITEMS: '',
+        MOD_IDS: '',
+        MOD_FORMAT: 'b42',
+        MAP_FOLDERS: '',
+        ZOMBOID_MOD_MANIFEST: '',
+      }));
+    } else {
+      setMemoryGb((prev) => Math.max(prev, 10));
+      setConfig((prev) => ({
+        ...prev,
+        ...buildZomboidWorkshopConfigPatch(zomboidMods, zomboidModFormat, zomboidMapsInput),
+      }));
+    }
+  };
+
+  const handleZomboidWorkshopChange = (next: {
+    mods: ZomboidWorkshopModEntry[];
+    modFormat: ZomboidModFormat;
+    mapsInput: string;
+  }) => {
+    setZomboidMods(next.mods);
+    setZomboidModFormat(next.modFormat);
+    setZomboidMapsInput(next.mapsInput);
+    setConfig((prev) => ({
+      ...prev,
+      ...buildZomboidWorkshopConfigPatch(next.mods, next.modFormat, next.mapsInput),
+    }));
+  };
 
   const handleSelectCurseForgePack = (pack: SelectedCurseForgePack) => {
     setName(pack.packName.slice(0, 56));
@@ -285,7 +334,9 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
 
   const mainConfigFields = isFactorioNative
     ? visibleConfigFields.filter((field) => !FACTORIO_HIDDEN_FROM_MAIN_GRID.has(field.key))
-    : visibleConfigFields;
+    : selected?.id === 'project-zomboid'
+      ? visibleConfigFields.filter((field) => !ZOMBOID_HIDDEN_FROM_MAIN_GRID.has(field.key))
+      : visibleConfigFields;
   const factorioAdvancedFields = isFactorioNative
     ? visibleConfigFields.filter((field) => FACTORIO_ADVANCED_FIELDS.has(field.key))
     : [];
@@ -388,8 +439,10 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                   <div className="deploy-rail-meta">
                     <div className="deploy-rail-title-row">
                       <span className="deploy-rail-name">{tile.name}</span>
-                      {tile.variants.length > 1 && (
-                        <span className="catalog-editions-pill">{tile.variants.length} Editions</span>
+                      {(tile.variants.length > 1 || tile.key === 'project-zomboid') && (
+                        <span className="catalog-editions-pill">
+                          {tile.variants.length > 1 ? tile.variants.length : 2} Editions
+                        </span>
                       )}
                     </div>
                     <div className="deploy-rail-sub tabular">
@@ -497,6 +550,64 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                   })}
                 </div>
               </div>
+            )}
+
+            {selected.id === 'project-zomboid' && (
+              <>
+                <div
+                  className="edition-switcher-wrap"
+                  role="radiogroup"
+                  aria-label="Project Zomboid Server Edition"
+                >
+                  <div className="edition-switcher-label">
+                    <Layers size={14} />
+                    <span>Server Edition</span>
+                  </div>
+                  <div className="edition-switcher">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={zomboidEdition === 'vanilla'}
+                      className={`edition-option ${zomboidEdition === 'vanilla' ? 'selected' : ''}`}
+                      onClick={() => handleZomboidEditionChange('vanilla')}
+                    >
+                      <div className="edition-option-head">
+                        <span className="edition-option-title">Vanilla</span>
+                        <span className="edition-option-ram tabular">Min 6 GB</span>
+                      </div>
+                      <span className="edition-option-desc">
+                        Clean vanilla Knox County dedicated server. You can still add Steam Workshop mods anytime later
+                        in Manage → Steam Workshop Mods.
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={zomboidEdition === 'modded'}
+                      className={`edition-option ${zomboidEdition === 'modded' ? 'selected' : ''}`}
+                      onClick={() => handleZomboidEditionChange('modded')}
+                    >
+                      <div className="edition-option-head">
+                        <span className="edition-option-title">Steam Workshop (Modded)</span>
+                        <span className="edition-option-ram tabular">Rec 10 GB</span>
+                      </div>
+                      <span className="edition-option-desc">
+                        Paste a Steam Workshop Collection or individual Mod URL/ID (zero API key required). Auto-formats
+                        Build 42 \ModID &amp; custom Map= entries.
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {zomboidEdition === 'modded' && (
+                  <ZomboidWorkshopDeployPicker
+                    mods={zomboidMods}
+                    modFormat={zomboidModFormat}
+                    mapsInput={zomboidMapsInput}
+                    onChange={handleZomboidWorkshopChange}
+                  />
+                )}
+              </>
             )}
 
             {selected.id === 'minecraft-curseforge' && (

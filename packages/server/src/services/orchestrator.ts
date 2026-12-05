@@ -296,6 +296,13 @@ export class ServerOrchestrator extends EventEmitter {
         merged[field.key] = '';
       }
     }
+    if (template.id === 'project-zomboid') {
+      for (const extraKey of ['MOD_FORMAT', 'MAP_FOLDERS', 'ZOMBOID_MOD_MANIFEST'] as const) {
+        if (provided[extraKey] !== undefined) {
+          merged[extraKey] = provided[extraKey];
+        }
+      }
+    }
     return merged;
   }
 
