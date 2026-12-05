@@ -54,26 +54,38 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [showBoxArt, setShowBoxArt] = useShowBoxArt();
 
-  const categories = useMemo(() => {
-    const set = new Set<string>();
+  const genrePills = useMemo(() => {
+    const counts = new Map<string, number>();
+    let customCount = 0;
     for (const tile of tiles) {
-      set.add(tile.isCustom ? 'custom' : tile.category);
+      if (tile.isCustom) customCount += 1;
+      for (const genre of tile.genres) {
+        counts.set(genre, (counts.get(genre) ?? 0) + 1);
+      }
     }
-    return ['all', ...Array.from(set).sort()];
+    const sorted = Array.from(counts.entries())
+      .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])))
+      .map(([label, count]) => ({ id: label, label, count }));
+    if (customCount > 0) {
+      sorted.push({ id: '__custom__', label: 'Custom', count: customCount });
+    }
+    return [{ id: 'all', label: 'All', count: tiles.length }, ...sorted];
   }, [tiles]);
 
   const filteredTiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tiles.filter((tile) => {
-      const tileCat = tile.isCustom ? 'custom' : tile.category;
-      if (categoryFilter !== 'all' && tileCat !== categoryFilter) {
-        return false;
+      if (categoryFilter === '__custom__') {
+        if (!tile.isCustom) return false;
+      } else if (categoryFilter !== 'all') {
+        if (!tile.genres.includes(categoryFilter)) return false;
       }
       if (!q) return true;
       const hay = [
         tile.name,
         tile.description,
-        tileCat,
+        ...tile.genres,
+        tile.isCustom ? 'custom' : '',
         ...tile.variants.map((v) => `${v.name} ${v.variantLabel ?? ''}`),
       ]
         .join(' ')
@@ -328,15 +340,15 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               </button>
             </div>
 
-            <div className="filter-pills" role="group" aria-label="Filter games by category">
-              {categories.map((cat) => (
+            <div className="filter-pills" role="group" aria-label="Filter games by genre">
+              {genrePills.map((pill) => (
                 <button
-                  key={cat}
+                  key={pill.id}
                   type="button"
-                  className={`filter-pill ${categoryFilter === cat ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(cat)}
+                  className={`filter-pill ${categoryFilter === pill.id ? 'active' : ''}`}
+                  onClick={() => setCategoryFilter(pill.id)}
                 >
-                  {cat === 'all' ? `All (${tiles.length})` : cat}
+                  {pill.label} ({pill.count})
                 </button>
               ))}
             </div>
@@ -381,11 +393,11 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                       )}
                     </div>
                     <div className="deploy-rail-sub tabular">
-                      <span className="deploy-rail-cat">{tile.isCustom ? 'Custom' : tile.category}</span>
+                      <span className="deploy-rail-cat">
+                        {tile.isCustom ? 'Custom' : tile.genres.slice(0, 2).join(' · ')}
+                      </span>
                       <span>•</span>
                       <span>Min {tile.minRamGb} GB</span>
-                      <span>•</span>
-                      <span>{tile.hasNative ? 'Native' : 'Docker'}</span>
                     </div>
                   </div>
                 </button>
@@ -424,7 +436,13 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               <div className="deploy-hero-body">
                 <div className="deploy-hero-title-row">
                   <h2>Configure {activeTile.variants.length > 1 ? activeTile.name : selected.name}</h2>
-                  <span className="catalog-cat">{selected.isCustom ? 'Custom' : selected.category}</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                    {activeTile.genres.slice(0, 3).map((genre) => (
+                      <span key={genre} className="catalog-cat">
+                        {genre}
+                      </span>
+                    ))}
+                  </div>
                 </div>
                 <p className="deploy-hero-desc">{selected.description}</p>
                 <div className="deploy-hero-chips tabular">

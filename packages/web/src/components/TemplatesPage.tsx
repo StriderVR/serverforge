@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, FileCode2, Plus, Search, Trash2 } from 'lucide-react';
-import type { GameTemplate } from '@serverforge/shared';
+import { resolveTemplateGenres, type GameTemplate } from '@serverforge/shared';
 import { api } from '../api';
 import type { ConfirmDialogOptions } from './ConfirmModal';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
@@ -74,21 +74,37 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [showBoxArt] = useShowBoxArt();
 
-  const categories = useMemo(() => {
-    const set = new Set<string>();
+  const genrePills = useMemo(() => {
+    const counts = new Map<string, number>();
+    let customCount = 0;
     for (const tpl of catalog) {
-      set.add(tpl.isCustom ? 'custom' : tpl.category);
+      if (tpl.isCustom) customCount += 1;
+      for (const genre of resolveTemplateGenres(tpl)) {
+        counts.set(genre, (counts.get(genre) ?? 0) + 1);
+      }
     }
-    return ['all', ...Array.from(set).sort()];
+    const sorted = Array.from(counts.entries())
+      .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])))
+      .map(([label, count]) => ({ id: label, label, count }));
+    if (customCount > 0) {
+      sorted.push({ id: '__custom__', label: 'Custom', count: customCount });
+    }
+    return [{ id: 'all', label: 'All', count: catalog.length }, ...sorted];
   }, [catalog]);
 
   const filteredCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return catalog.filter((tpl) => {
-      const cat = tpl.isCustom ? 'custom' : tpl.category;
-      if (categoryFilter !== 'all' && cat !== categoryFilter) return false;
+      const genres = resolveTemplateGenres(tpl);
+      if (categoryFilter === '__custom__') {
+        if (!tpl.isCustom) return false;
+      } else if (categoryFilter !== 'all') {
+        if (!genres.includes(categoryFilter)) return false;
+      }
       if (!q) return true;
-      return `${tpl.name} ${tpl.id} ${tpl.description} ${cat}`.toLowerCase().includes(q);
+      return `${tpl.name} ${tpl.id} ${tpl.description} ${genres.join(' ')} ${tpl.isCustom ? 'custom' : ''}`
+        .toLowerCase()
+        .includes(q);
     });
   }, [catalog, searchQuery, categoryFilter]);
 
@@ -181,15 +197,15 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
                 />
               </div>
             </div>
-            <div className="filter-pills" role="group" aria-label="Filter templates by category">
-              {categories.map((cat) => (
+            <div className="filter-pills" role="group" aria-label="Filter templates by genre">
+              {genrePills.map((pill) => (
                 <button
-                  key={cat}
+                  key={pill.id}
                   type="button"
-                  className={`filter-pill ${categoryFilter === cat ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(cat)}
+                  className={`filter-pill ${categoryFilter === pill.id ? 'active' : ''}`}
+                  onClick={() => setCategoryFilter(pill.id)}
                 >
-                  {cat === 'all' ? 'All' : cat}
+                  {pill.label} ({pill.count})
                 </button>
               ))}
             </div>

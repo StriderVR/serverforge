@@ -7,6 +7,10 @@ variantLabel: "CurseForge Modpack"
 variantDescription: "Browse & auto-install CurseForge modpacks (ATM, Better MC, RLCraft, etc.)"
 variantOrder: 2
 category: sandbox
+genres:
+  - "Sandbox"
+  - "Adventure"
+  - "Survival"
 description: "Dedicated modded Minecraft server built directly from any CurseForge modpack (All the Mods, Better MC, RLCraft, Create, Prominence II, etc.) with automatic Java 8/17/21/25 runtime selection."
 accentColor: "#f97316"
 boxArtUrl: "https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg"

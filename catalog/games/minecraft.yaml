@@ -8,6 +8,10 @@ variantLabel: "Standard (Vanilla / Paper / Fabric)"
 variantDescription: "Vanilla, Paper plugins, Fabric, Forge, NeoForge, or Modrinth"
 variantOrder: 1
 category: sandbox
+genres:
+  - "Sandbox"
+  - "Adventure"
+  - "Survival"
 description: "Dedicated Minecraft Java Edition server supporting Vanilla, Paper, Fabric, Forge, NeoForge, and Modrinth/CurseForge modpacks."
 accentColor: "#22c55e"
 boxArtUrl: "https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg"
