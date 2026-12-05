@@ -344,30 +344,75 @@ export function OverviewPage({
                   {copiedId === inst.id ? <Check size={13} color="var(--status-online)" /> : <Copy size={13} />}
                 </button>
 
-                <div className="instance-meta-row tabular">
-                  <div>
-                    <div className="meta-cell-label">Players</div>
-                    <div className="meta-cell-val">
-                      {isRunning
-                        ? inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined
-                          ? `${inst.stats.playerCount} / ${inst.stats.maxPlayers ?? '?'}`
-                          : 'Online'
-                        : '—'}
+                {(() => {
+                  const usedMb = isRunning ? (inst.stats?.memoryMb ?? 0) : 0;
+                  const limitMb = Math.max(1, inst.memoryLimitMb);
+                  const ramPct = isRunning && usedMb > 0 ? Math.min(100, Math.round((usedMb / limitMb) * 100)) : 0;
+                  const ramColor =
+                    ramPct >= 90 ? '#f87171' : ramPct >= 75 ? '#fbbf24' : 'var(--status-online)';
+                  return (
+                    <div
+                      className="instance-meta-row tabular"
+                      style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}
+                    >
+                      <div>
+                        <div className="meta-cell-label">Players</div>
+                        <div className="meta-cell-val">
+                          {isRunning
+                            ? inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined
+                              ? `${inst.stats.playerCount} / ${inst.stats.maxPlayers ?? '?'}`
+                              : 'Online'
+                            : '—'}
+                        </div>
+                      </div>
+                      <div
+                        title={
+                          ramPct >= 85
+                            ? `Using ${ramPct}% of allocated RAM — consider increasing RAM Limit in Config`
+                            : 'Live RAM usage vs configured server memory limit'
+                        }
+                      >
+                        <div className="meta-cell-label">{isRunning ? 'RAM Usage' : 'RAM Limit'}</div>
+                        <div className="meta-cell-val" style={{ color: ramPct >= 90 ? '#fca5a5' : undefined }}>
+                          {isRunning && usedMb > 0
+                            ? `${(usedMb / 1024).toFixed(1)} / ${(limitMb / 1024).toFixed(0)} GB`
+                            : `${(limitMb / 1024).toFixed(1)} GB`}
+                        </div>
+                        {isRunning && usedMb > 0 && (
+                          <div
+                            style={{
+                              marginTop: 4,
+                              height: 4,
+                              borderRadius: 999,
+                              background: 'rgba(148, 163, 184, 0.2)',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${ramPct}%`,
+                                height: '100%',
+                                background: ramColor,
+                                borderRadius: 999,
+                                transition: 'width 0.3s ease',
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <div className="meta-cell-label">CPU</div>
+                        <div className="meta-cell-val">
+                          {isRunning && inst.stats ? `${inst.stats.cpuPercent.toFixed(1)}%` : '—'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="meta-cell-label">Discord</div>
+                        <div className="meta-cell-val">{inst.discordEnabled ? 'Enabled' : 'Admin Only'}</div>
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <div className="meta-cell-label">RAM Limit</div>
-                    <div className="meta-cell-val">
-                      {isRunning && inst.stats?.memoryMb
-                        ? `${(inst.stats.memoryMb / 1024).toFixed(1)} / ${(inst.memoryLimitMb / 1024).toFixed(0)} GB`
-                        : `${(inst.memoryLimitMb / 1024).toFixed(1)} GB`}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="meta-cell-label">Discord Boot</div>
-                    <div className="meta-cell-val">{inst.discordEnabled ? 'Enabled' : 'Admin Only'}</div>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {isRunning && inst.stats?.satisfactory && (
                   <div

@@ -15,6 +15,7 @@ import {
 } from '../services/minecraft-loader-service.js';
 import type { ModrinthService } from '../services/modrinth-service.js';
 import { detectProcessElevation } from '../security/host-security.js';
+import { getProcessTreeUsage } from './process-metrics.js';
 import {
   buildFactorioWin64DownloadUrl,
   enableWindowsWslRuntime,
@@ -2036,11 +2037,14 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     if (!managed) return null;
 
     const uptimeSeconds = Math.max(0, Math.floor((Date.now() - managed.startedAt) / 1000));
-    const query = await this.queryService.queryPlayers(instance, template);
+    const [query, procUsage] = await Promise.all([
+      this.queryService.queryPlayers(instance, template),
+      getProcessTreeUsage(managed.child.pid),
+    ]);
 
     return {
-      cpuPercent: 0,
-      memoryMb: 0,
+      cpuPercent: procUsage.cpuPercent,
+      memoryMb: procUsage.memoryMb,
       playerCount: query.playerCount,
       maxPlayers: query.maxPlayers,
       players: query.players,

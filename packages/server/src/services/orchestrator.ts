@@ -1497,11 +1497,19 @@ export class ServerOrchestrator extends EventEmitter {
           }
         }
 
-        // Notify listeners (Web UI & Discord Splash Screen) if live player count or names changed
+        // Notify listeners (Web UI & Discord Splash Screen) if live players, RAM, or CPU changed
+        const memChanged =
+          !prevCached ||
+          (prevCached.memoryMb === 0 && stats.memoryMb > 0) ||
+          Math.abs((prevCached.memoryMb ?? 0) - (stats.memoryMb ?? 0)) >= 16;
+        const cpuChanged =
+          !prevCached || Math.abs((prevCached.cpuPercent ?? 0) - (stats.cpuPercent ?? 0)) >= 0.5;
         if (
           !prevCached ||
           prevCached.playerCount !== stats.playerCount ||
-          (prevCached.players?.join(',') ?? '') !== currentNames.join(',')
+          (prevCached.players?.join(',') ?? '') !== currentNames.join(',') ||
+          memChanged ||
+          cpuChanged
         ) {
           this.emit('instance:update', this.enrichInstance(instance));
         }

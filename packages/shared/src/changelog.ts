@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.9.2',
+    title: 'Live Per-Server RAM & CPU Resource Monitoring',
+    summary:
+      'Adds real-time per-server RAM and CPU usage tracking for both Native Windows/Linux game servers and Docker containers so you can see exactly how close each server is to its configured RAM limit.',
+    added: [
+      'Native Process-Tree RAM & CPU Telemetry: measures total RSS memory and CPU% across each native server and all child processes (e.g., run.bat -> java.exe, PalServer, ArkAscendedServer, FactoryServer) using a lightweight shared OS snapshot cache.',
+      'Server Fleet & Detail Resource Monitoring: every running server card now shows live RAM usage vs cap (with color-coded green/amber/red utilization bars) and live CPU%, plus a dedicated Live Resource Strip on each Server Detail page with a 1-click "Near RAM cap — Increase in Config" shortcut when usage reaches 85%+.',
+      '10-Second Live WebSocket Updates: per-server RAM, CPU, and player stats now refresh automatically every 10 seconds while the dashboard is open.',
+    ],
+  },
+  {
     version: '1.9.1',
     title: 'Reliable Live Player Join/Leave Detection on Upgraded Installs & Modded Minecraft',
     summary:
