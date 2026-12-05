@@ -991,10 +991,16 @@ export function buildProjectZomboidNativeLaunchPlan(
   fs.mkdirSync(cacheDir, { recursive: true });
   const maxHeapMb = Math.max(2048, Math.floor(instance.memoryLimitMb));
 
+  const gamePort = instance.ports.game ?? 16261;
+  const udpPort = instance.ports.udp ?? 16262;
   const serverArgs = [
     `-cachedir=${cacheDir}`,
     '-servername',
     slug,
+    '-port',
+    String(gamePort),
+    '-udpport',
+    String(udpPort),
     ...(adminPass ? ['-adminpassword', adminPass] : []),
   ];
 
@@ -1006,13 +1012,18 @@ export function buildProjectZomboidNativeLaunchPlan(
       // current Project Zomboid build (including `projectzomboid.jar` on Build 42+)
       // is loaded automatically without brittle hardcoded filenames (#209).
       const classpath = [path.join(javaDir, '*'), javaDir].join(';');
+      const libraryPath = [
+        path.join(serverDir, 'natives'),
+        path.join(serverDir, 'natives', 'win64'),
+        serverDir,
+      ].join(';');
       return {
         exe: bundledJava,
         args: [
           '-Djava.awt.headless=true',
           '-Dzomboid.steam=1',
           '-Dzomboid.znetlog=1',
-          `-Djava.library.path=${path.join(serverDir, 'natives')};${serverDir}`,
+          `-Djava.library.path=${libraryPath}`,
           `-Xms${Math.min(2048, maxHeapMb)}m`,
           `-Xmx${maxHeapMb}m`,
           '-cp',

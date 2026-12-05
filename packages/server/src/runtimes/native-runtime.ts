@@ -1960,10 +1960,24 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
 
     if (this.beforeSpawnHook) {
       let firewallTargetExe: string | null = null;
+      const baseName = path.basename(exePath);
+      const isJavaBinary = /^java(?:\.exe)?$/i.test(baseName);
+      const isMinecraftGame =
+        instance.gameId === 'minecraft' ||
+        instance.gameId === 'minecraft-curseforge' ||
+        instance.gameId === 'minecraft-modrinth';
+
       if (customLaunch?.wslUdpBridge) {
         firewallTargetExe = process.execPath;
-      } else if (/^(?:cmd|powershell|pwsh|bash|sh|wsl|java)(?:\.exe)?$/i.test(path.basename(exePath))) {
-        const javaHomeBin = env.JAVA_HOME ? path.join(env.JAVA_HOME, 'bin', isWin ? 'java.exe' : 'java') : null;
+      } else if (path.isAbsolute(exePath) && isJavaBinary && fs.existsSync(exePath)) {
+        // Explicit absolute JVM binary (e.g. Project Zomboid's bundled `jre64/bin/java.exe`
+        // or a portable Minecraft JRE) — never let a global `JAVA_HOME` hijack the firewall rule.
+        firewallTargetExe = path.resolve(exePath);
+      } else if (/^(?:cmd|powershell|pwsh|bash|sh|wsl|java)(?:\.exe)?$/i.test(baseName)) {
+        const scopedJavaHome = customLaunch?.extraEnv?.JAVA_HOME ?? (isMinecraftGame ? env.JAVA_HOME : undefined);
+        const javaHomeBin = scopedJavaHome
+          ? path.join(scopedJavaHome, 'bin', isWin ? 'java.exe' : 'java')
+          : null;
         if (javaHomeBin && fs.existsSync(javaHomeBin)) {
           firewallTargetExe = path.resolve(javaHomeBin);
         } else {

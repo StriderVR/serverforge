@@ -360,7 +360,7 @@ function getGameExecutableHint(gameId: string, template: GameTemplate | null): s
   if (gameId === 'windrose') return 'WindroseServer';
   if (gameId === 'valheim') return 'valheim_server';
   if (gameId === 'v-rising') return 'VRisingServer';
-  if (gameId === 'project-zomboid') return 'ProjectZomboid';
+  if (gameId === 'project-zomboid') return 'java';
   if (gameId === 'factorio') return 'factorio';
   if (gameId.startsWith('minecraft')) return 'java';
   const winExe = template?.runtimes.native?.executableWindows ?? '';

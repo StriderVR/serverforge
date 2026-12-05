@@ -1498,10 +1498,17 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     const cpIdx = plan!.args.indexOf('-cp');
     expect(cpIdx).toBeGreaterThan(-1);
     expect(plan!.args[cpIdx + 1]).toBe(`${path.join(javaDir, '*')};${javaDir}`);
+    expect(plan!.args).toContain(
+      `-Djava.library.path=${path.join(serverDir, 'natives')};${path.join(serverDir, 'natives', 'win64')};${serverDir}`
+    );
     expect(plan!.args).toContain('-Xmx10240m');
     expect(plan!.args).toContain('zombie.network.GameServer');
     expect(plan!.args).toContain('-servername');
     expect(plan!.args).toContain('knox_coop');
+    expect(plan!.args).toContain('-port');
+    expect(plan!.args).toContain('16261');
+    expect(plan!.args).toContain('-udpport');
+    expect(plan!.args).toContain('16262');
   });
 
   it('reads live SteamCMD download progress from appmanifest ACF and falls back to disk bytes', () => {
