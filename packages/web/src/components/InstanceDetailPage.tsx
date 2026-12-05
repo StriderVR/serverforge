@@ -10,9 +10,11 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  Cpu,
   Download,
   Filter,
   Loader2,
+  MemoryStick,
   Pause,
   Play,
   RotateCcw,
@@ -22,6 +24,7 @@ import {
   Square,
   Timer,
   Trash2,
+  Users,
 } from 'lucide-react';
 import type {
   BackupPolicy,
@@ -865,6 +868,142 @@ export function InstanceDetailPage({
           </div>
         )}
       </div>
+
+      {isRunning && (() => {
+        const stats = detail.stats;
+        const usedMb = stats?.memoryMb ?? 0;
+        const limitMb = Math.max(1, detail.memoryLimitMb);
+        const ramPct = usedMb > 0 ? Math.min(100, Math.round((usedMb / limitMb) * 100)) : 0;
+        const ramColor = ramPct >= 90 ? '#f87171' : ramPct >= 75 ? '#fbbf24' : 'var(--status-online)';
+        const uptimeSec = stats?.uptimeSeconds ?? 0;
+        const uptimeLabel =
+          uptimeSec >= 3600
+            ? `${Math.floor(uptimeSec / 3600)}h ${Math.floor((uptimeSec % 3600) / 60)}m`
+            : uptimeSec >= 60
+              ? `${Math.floor(uptimeSec / 60)}m`
+              : `${uptimeSec}s`;
+
+        return (
+          <div
+            className="panel panel-body tabular"
+            style={{
+              marginBottom: 18,
+              padding: '12px 16px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+              gap: 14,
+              alignItems: 'center',
+            }}
+          >
+            <div>
+              <div
+                className="meta-cell-label"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <MemoryStick size={12} /> Server RAM
+                </span>
+                {usedMb > 0 && (
+                  <span style={{ fontWeight: 600, color: ramPct >= 75 ? ramColor : 'var(--text-secondary)' }}>
+                    {ramPct}%
+                  </span>
+                )}
+              </div>
+              <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                {usedMb > 0
+                  ? `${(usedMb / 1024).toFixed(2)} / ${(limitMb / 1024).toFixed(0)} GB`
+                  : `Measuring... (cap ${(limitMb / 1024).toFixed(0)} GB)`}
+              </div>
+              <div
+                style={{
+                  marginTop: 6,
+                  height: 5,
+                  borderRadius: 999,
+                  background: 'rgba(148, 163, 184, 0.2)',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${ramPct}%`,
+                    height: '100%',
+                    background: ramColor,
+                    borderRadius: 999,
+                    transition: 'width 0.3s ease',
+                  }}
+                />
+              </div>
+              {ramPct >= 85 && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{
+                    marginTop: 7,
+                    padding: '2px 8px',
+                    fontSize: 11.5,
+                    borderColor: ramColor,
+                    color: ramColor,
+                  }}
+                  onClick={() => setTab('config')}
+                >
+                  Near RAM cap — Increase in Config
+                </button>
+              )}
+            </div>
+
+            <div>
+              <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <Cpu size={12} /> Server CPU
+              </div>
+              <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                {stats ? `${stats.cpuPercent.toFixed(1)}%` : '—'}
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                Live process-tree usage
+              </div>
+            </div>
+
+            <div>
+              <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <Users size={12} /> Players Online
+              </div>
+              <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                {stats && stats.playerCount !== null && stats.playerCount !== undefined
+                  ? `${stats.playerCount} / ${stats.maxPlayers ?? '?'}`
+                  : 'Online'}
+              </div>
+              {stats?.players && stats.players.length > 0 && (
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: 'var(--text-muted)',
+                    marginTop: 3,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={stats.players.join(', ')}
+                >
+                  {stats.players.slice(0, 4).join(', ')}
+                  {stats.players.length > 4 ? ` +${stats.players.length - 4}` : ''}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <Clock size={12} /> Uptime
+              </div>
+              <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                {stats ? uptimeLabel : '—'}
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                Updates every 10s
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {detail.runtime === 'docker' && template?.runtimes.native && (
         <div

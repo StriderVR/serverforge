@@ -4163,8 +4163,10 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     });
   });
 
+  let metricsTickCount = 0;
   const metricsTimer = setInterval(async () => {
     if (wsClients.size === 0) return;
+    metricsTickCount += 1;
     try {
       const metrics = await telemetry.getHostMetrics(orchestrator.getRunningCount());
       if (metrics.diskFreeGb > 0 && metrics.diskFreeGb < 5) {
@@ -4177,6 +4179,12 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
         );
       }
       broadcast({ type: 'host:metrics', metrics });
+
+      // Refresh per-server RAM, CPU & player stats every 10s while a dashboard tab is open
+      if (metricsTickCount % 2 === 0) {
+        const running = orchestrator.listRunningInstances();
+        await Promise.allSettled(running.map((inst) => orchestrator.refreshInstanceStats(inst.id)));
+      }
     } catch {
       // ignore transient telemetry error
     }
