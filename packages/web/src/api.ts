@@ -102,6 +102,10 @@ import type {
   UpnpRouterInfo,
   WindowsAutostartStatus,
   WindowsRebootInspection,
+  ZomboidFetchMissingResponse,
+  ZomboidModsResponse,
+  ZomboidResolveWorkshopResponse,
+  ZomboidUpdateModsRequest,
 } from '@serverforge/shared';
 
 export interface InstanceWithJoin extends ServerInstance {
@@ -1086,6 +1090,25 @@ export const api = {
     const params = new URLSearchParams({ q: query, pageSize: String(pageSize) });
     return request<{ query: string; results: ArkCurseForgeModSummary[] }>(`/api/ark/mods/search?${params.toString()}`);
   },
+
+  // Project Zomboid Steam Workshop Mod & Collection Manager
+  getZomboidMods: (id: string) =>
+    request<ZomboidModsResponse>(`/api/instances/${encodeURIComponent(id)}/zomboid/mods`),
+  resolveZomboidWorkshop: (id: string, input: string) =>
+    request<ZomboidResolveWorkshopResponse>(`/api/instances/${encodeURIComponent(id)}/zomboid/mods/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ input }),
+    }),
+  fetchMissingZomboidMods: (id: string, workshopIds: string[]) =>
+    request<ZomboidFetchMissingResponse>(`/api/instances/${encodeURIComponent(id)}/zomboid/mods/fetch-missing`, {
+      method: 'POST',
+      body: JSON.stringify({ workshopIds }),
+    }),
+  saveZomboidMods: (id: string, payload: ZomboidUpdateModsRequest) =>
+    request<ZomboidModsResponse>(`/api/instances/${encodeURIComponent(id)}/zomboid/mods`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   // Windows Always-On Host: Sleep Guard (#95) & Desktop Toasts (#96)
   getSleepGuardStatus: () => request<SleepGuardStatus>('/api/host/sleep-guard'),

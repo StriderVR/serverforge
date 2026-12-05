@@ -33,6 +33,9 @@ import {
   SystemSettingsSchema,
   UpdateInstanceConfigInputSchema,
   UpnpModeSchema,
+  ZomboidFetchMissingRequestSchema,
+  ZomboidResolveWorkshopRequestSchema,
+  ZomboidUpdateModsRequestSchema,
   type ArkModEntry,
   type ArkModsResponse,
   type DiagnosticLevel,
@@ -69,7 +72,17 @@ import {
   type ProbeFactorioReadinessOptions,
 } from '../runtimes/factorio-helper.js';
 import { RuntimeManager } from '../runtimes/runtime-manager.js';
-import { buildArkAsaLaunchArgs, resolveSatisfactoryBranch } from '../runtimes/steamcmd-helper.js';
+import {
+  buildArkAsaLaunchArgs,
+  resolveSatisfactoryBranch,
+  writeProjectZomboidServerIni,
+} from '../runtimes/steamcmd-helper.js';
+import {
+  ZomboidWorkshopService,
+  formatZomboidModIds,
+  normalizeZomboidModId,
+  type ZomboidSteamCmdRunner,
+} from '../services/zomboid-workshop-service.js';
 import {
   ArkSettingsService,
   normalizeArkModIds,
@@ -177,6 +190,7 @@ export interface CreateAppOptions extends Partial<AppConfig> {
   sleepGuardSpawnWorker?: SleepGuardSpawnFn;
   windowsToastExecImpl?: WindowsToastExecFn;
   palworldLocalAppDataOverride?: string;
+  zomboidSteamCmdRunner?: ZomboidSteamCmdRunner;
 }
 
 export interface ServerForgeApp {
@@ -232,6 +246,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     sleepGuardSpawnWorker,
     windowsToastExecImpl,
     palworldLocalAppDataOverride,
+    zomboidSteamCmdRunner,
     ...configOverrides
   } = overrides;
   const config = loadConfig(configOverrides);
@@ -346,6 +361,10 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   const leaseReaper = new LeaseReaper(config, db, catalog, orchestrator);
   const discord = new DiscordBotService(config, db, catalog, orchestrator, fetchImpl, curseforge);
   const smartImport = new SmartImportService();
+  const zomboidWorkshop = new ZomboidWorkshopService({
+    fetchImpl,
+    runSteamCmdImpl: zomboidSteamCmdRunner,
+  });
   const sleepGuard = new SleepGuardService({
     platform: platformOverride,
     disableOsExec: config.runtimeMode === 'mock' && !sleepGuardSpawnWorker,
@@ -3365,6 +3384,169 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     } catch (err) {
       return reply.status(502).send({ error: err instanceof Error ? err.message : 'CurseForge ARK mod search failed.' });
     }
+  });
+
+  // --- Project Zomboid Steam Workshop Mod & Collection Routes ---
+
+  app.get('/api/instances/:id/zomboid/mods', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'project-zomboid') {
+      return reply.status(400).send({
+        error: 'Project Zomboid Steam Workshop manager is only available for Project Zomboid instances.',
+      });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return zomboidWorkshop.getInstanceMods(inst, serverDir);
+  });
+
+  app.post('/api/instances/:id/zomboid/mods/resolve', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'project-zomboid') {
+      return reply.status(400).send({
+        error: 'Project Zomboid Steam Workshop manager is only available for Project Zomboid instances.',
+      });
+    }
+    const parsed = ZomboidResolveWorkshopRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: parsed.error.issues[0]?.message || 'Invalid Steam Workshop URL or ID.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    try {
+      return await zomboidWorkshop.resolveWorkshopInput(parsed.data.input, serverDir);
+    } catch (err) {
+      return reply.status(400).send({
+        error: err instanceof Error ? err.message : 'Failed to resolve Steam Workshop collection or item.',
+      });
+    }
+  });
+
+  app.post('/api/instances/:id/zomboid/mods/fetch-missing', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'project-zomboid') {
+      return reply.status(400).send({
+        error: 'Project Zomboid Steam Workshop manager is only available for Project Zomboid instances.',
+      });
+    }
+    const parsed = ZomboidFetchMissingRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: parsed.error.issues[0]?.message || 'Provide one or more numeric Workshop IDs.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    try {
+      const result = await zomboidWorkshop.fetchMissingWorkshopItems(
+        serverDir,
+        config.toolsDir,
+        parsed.data.workshopIds
+      );
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'instance.zomboid_mods_fetch',
+        instanceId: inst.id,
+        details: `Fetched ${result.fetchedIds.length} Workshop item(s) via SteamCMD (${Object.keys(result.resolved).length} resolved from mod.info)`,
+      });
+      return result;
+    } catch (err) {
+      return reply.status(500).send({
+        error: err instanceof Error ? err.message : 'Failed to fetch Steam Workshop items via SteamCMD.',
+      });
+    }
+  });
+
+  app.put('/api/instances/:id/zomboid/mods', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (inst.gameId !== 'project-zomboid') {
+      return reply.status(400).send({
+        error: 'Project Zomboid Steam Workshop manager is only available for Project Zomboid instances.',
+      });
+    }
+    const parsed = ZomboidUpdateModsRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: formatZodIssues('Invalid Project Zomboid mod payload', parsed.error.issues),
+      });
+    }
+
+    const seenWorkshop = new Set<string>();
+    const dedupedMods = parsed.data.mods.filter((m) => {
+      if (seenWorkshop.has(m.workshopId)) return false;
+      seenWorkshop.add(m.workshopId);
+      return true;
+    });
+
+    const modFormat = parsed.data.modFormat;
+    const workshopItems = dedupedMods.map((m) => m.workshopId).join(';');
+    const activeSubModIds = dedupedMods.flatMap((m) =>
+      m.subMods
+        .filter((s) => s.enabled)
+        .map((s) => normalizeZomboidModId(s.id))
+        .filter(Boolean)
+    );
+    const formattedMods = formatZomboidModIds(activeSubModIds, modFormat);
+    const cleanMaps = Array.from(
+      new Set(
+        parsed.data.mapFolders
+          .map((m) => m.replace(/[\r\n]/g, '').trim())
+          .filter((m) => Boolean(m) && m.toLowerCase() !== 'muldraugh, ky')
+      )
+    );
+
+    const manifest = dedupedMods.map((m) => ({
+      workshopId: m.workshopId,
+      title: m.title,
+      source: m.source,
+      subMods: m.subMods.map((s) => ({
+        id: normalizeZomboidModId(s.id),
+        enabled: s.enabled,
+        name: s.name ?? null,
+        mapFolders: s.mapFolders ?? [],
+      })),
+      mapFolders: m.mapFolders ?? [],
+    }));
+
+    const updated = db.updateInstance(inst.id, {
+      config: {
+        ...inst.config,
+        WORKSHOP_ITEMS: workshopItems,
+        MOD_IDS: formattedMods,
+        MOD_FORMAT: modFormat,
+        MAP_FOLDERS: cleanMaps.join(';'),
+        ZOMBOID_MOD_MANIFEST: JSON.stringify(manifest),
+      },
+    })!;
+
+    const serverDir = orchestrator.getServerContentDir(updated);
+    writeProjectZomboidServerIni(serverDir, updated);
+
+    db.addAuditLog({
+      actor: req.authUser?.username || 'admin',
+      source: 'web',
+      action: 'instance.zomboid_mods',
+      instanceId: inst.id,
+      details: `Updated Project Zomboid mods (${dedupedMods.length} Workshop item(s), ${activeSubModIds.length} active Mod ID(s), format=${modFormat})`,
+    });
+
+    let restarted = false;
+    if (parsed.data.restartIfRunning && inst.status === 'running') {
+      await orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
+      restarted = true;
+    }
+
+    const refreshed = orchestrator.getInstance(inst.id) ?? updated;
+    const response = await zomboidWorkshop.getInstanceMods(refreshed, serverDir);
+    return { ...response, restarted };
   });
 
   // --- Minecraft Server Loader Discovery & Safe Switcher Routes (Issue #127) ---
