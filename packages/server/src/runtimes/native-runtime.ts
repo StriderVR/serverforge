@@ -54,6 +54,8 @@ import {
   buildVRisingNativeLaunchPlan,
   buildWindroseNativeLaunchPlan,
   ensureSteamCmd,
+  formatByteSize,
+  readSteamCmdProgressSnapshot,
   resolveSatisfactoryBranch,
   writePalworldSettingsIni,
   writeProjectZomboidServerIni,
@@ -772,14 +774,50 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const runOnce = () =>
       new Promise<{ code: number | null; sawSuccess: boolean }>((resolve, reject) => {
         let sawSuccess = false;
+        const startedAt = Date.now();
+        let lastOutputAt = startedAt;
+        let lastSampleAt = startedAt;
+        let lastBytes = readSteamCmdProgressSnapshot(resolvedDir, appId).bytesDownloaded;
+
         const proc = spawn(steamcmdBin, args, {
           cwd: path.dirname(steamcmdBin),
           windowsHide: true,
         });
+
+        const heartbeat = setInterval(() => {
+          const now = Date.now();
+          if (now - lastOutputAt < 3500) return;
+
+          const snap = readSteamCmdProgressSnapshot(resolvedDir, appId);
+          const elapsedSec = Math.max(1, Math.round((now - startedAt) / 1000));
+          const dtSec = Math.max(0.5, (now - lastSampleAt) / 1000);
+          const deltaBytes = Math.max(0, snap.bytesDownloaded - lastBytes);
+          const speedBps = deltaBytes / dtSec;
+          const speedLabel = speedBps >= 1024 * 100 ? ` • ${formatByteSize(speedBps)}/s` : '';
+
+          lastSampleAt = now;
+          lastBytes = snap.bytesDownloaded;
+
+          if (snap.source === 'acf' && snap.percent !== null && snap.bytesToDownload > 0) {
+            onLog(
+              `[SteamCMD] Downloading AppID ${appId}... ${snap.percent}% (${formatByteSize(snap.bytesDownloaded)} / ${formatByteSize(snap.bytesToDownload)}${speedLabel})`
+            );
+          } else if (snap.diskBytes > 0) {
+            onLog(
+              `[SteamCMD] Downloading/verifying AppID ${appId}... ${formatByteSize(snap.diskBytes)} on disk${speedLabel} (${elapsedSec}s elapsed)`
+            );
+          } else {
+            onLog(
+              `[SteamCMD] Connecting to Steam & checking manifest for AppID ${appId}... (${elapsedSec}s elapsed)`
+            );
+          }
+        }, 4000);
+
         const handleChunk = (d: Buffer) => {
-          for (const line of d.toString('utf8').split(/\r?\n/)) {
+          for (const line of d.toString('utf8').split(/[\r\n]+/)) {
             const trimmed = line.trim();
             if (!trimmed) continue;
+            lastOutputAt = Date.now();
             if (
               new RegExp(`Success!\\s+App\\s+'?${appId}'?\\s+(?:fully installed|already up to date)`, 'i').test(trimmed)
             ) {
@@ -791,9 +829,11 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         proc.stdout?.on('data', handleChunk);
         proc.stderr?.on('data', handleChunk);
         proc.on('error', (err) => {
+          clearInterval(heartbeat);
           reject(new Error(`Failed to launch SteamCMD (${steamcmdBin}): ${err.message}`));
         });
         proc.on('close', (code) => {
+          clearInterval(heartbeat);
           resolve({ code, sawSuccess });
         });
       });

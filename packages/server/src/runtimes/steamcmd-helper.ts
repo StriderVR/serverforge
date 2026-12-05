@@ -1028,3 +1028,111 @@ export function buildProjectZomboidNativeLaunchPlan(
   }
   return null;
 }
+
+export interface SteamCmdProgressSnapshot {
+  bytesDownloaded: number;
+  bytesToDownload: number;
+  percent: number | null;
+  diskBytes: number;
+  source: 'acf' | 'disk';
+}
+
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${Math.floor(bytes)} B`;
+}
+
+/**
+ * Parses `BytesDownloaded` / `BytesToDownload` (or staged bytes) from a Valve
+ * `steamapps/appmanifest_<appId>.acf` file while SteamCMD is downloading.
+ */
+export function parseSteamAppManifestProgress(acfContent: string): {
+  bytesDownloaded: number;
+  bytesToDownload: number;
+  percent: number | null;
+} | null {
+  const readNum = (key: string): number => {
+    const match = acfContent.match(new RegExp(`"${key}"\\s+"(\\d+)"`, 'i'));
+    return match ? Number(match[1]) : 0;
+  };
+  const bytesToDownload = readNum('BytesToDownload');
+  const bytesDownloaded = readNum('BytesDownloaded');
+  if (bytesToDownload > 0) {
+    const pct = Math.min(100, Math.max(0, Math.round((bytesDownloaded / bytesToDownload) * 100)));
+    return { bytesDownloaded, bytesToDownload, percent: pct };
+  }
+  const bytesToStage = readNum('BytesToStage');
+  const bytesStaged = readNum('BytesStaged');
+  if (bytesToStage > 0) {
+    const pct = Math.min(100, Math.max(0, Math.round((bytesStaged / bytesToStage) * 100)));
+    return { bytesDownloaded: bytesStaged, bytesToDownload: bytesToStage, percent: pct };
+  }
+  return null;
+}
+
+function measureDirBytesShallow(dir: string, maxDepth = 4): number {
+  if (!fs.existsSync(dir)) return 0;
+  let total = 0;
+  const walk = (current: string, depth: number) => {
+    if (depth > maxDepth) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (entry.isFile()) {
+        try {
+          total += fs.statSync(full).size;
+        } catch {
+          // ignore transient files removed mid-download
+        }
+      }
+    }
+  };
+  walk(dir, 0);
+  return total;
+}
+
+/**
+ * Samples live SteamCMD download progress by checking `appmanifest_<appId>.acf`
+ * first and falling back to measuring bytes written on disk inside `installDir`.
+ */
+export function readSteamCmdProgressSnapshot(
+  installDir: string,
+  appId: number
+): SteamCmdProgressSnapshot {
+  const acfPath = path.join(installDir, 'steamapps', `appmanifest_${appId}.acf`);
+  if (fs.existsSync(acfPath)) {
+    try {
+      const parsed = parseSteamAppManifestProgress(fs.readFileSync(acfPath, 'utf8'));
+      if (parsed && parsed.bytesToDownload > 0) {
+        return {
+          bytesDownloaded: parsed.bytesDownloaded,
+          bytesToDownload: parsed.bytesToDownload,
+          percent: parsed.percent,
+          diskBytes: parsed.bytesDownloaded,
+          source: 'acf',
+        };
+      }
+    } catch {
+      // ignore mid-write read errors
+    }
+  }
+
+  const diskBytes = measureDirBytesShallow(installDir, 4);
+  return {
+    bytesDownloaded: diskBytes,
+    bytesToDownload: 0,
+    percent: null,
+    diskBytes,
+    source: 'disk',
+  };
+}

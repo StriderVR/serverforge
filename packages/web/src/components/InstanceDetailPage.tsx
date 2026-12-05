@@ -97,8 +97,9 @@ interface InstanceDetailPageProps {
   onStartReconnecting?: (label: string, expectedVersion?: string) => void;
 }
 
-const PROGRESS_LINE_RE = /\[(?:Download|Java)\][^\n]*?(\d{1,3})%/;
-const PHASE_AFTER_DOWNLOAD_RE = /Extracting|Launching|Starting|Prepared|installed successfully/i;
+const PROGRESS_LINE_RE = /\[(?:Download|Java|SteamCMD)\][^\n]*?(\d{1,3})(?:\.\d+)?%/;
+const STEAMCMD_RAW_PROGRESS_RE = /\[SteamCMD\][^\n]*?\bprogress:\s*(\d{1,3})(?:\.\d+)?/i;
+const PHASE_AFTER_DOWNLOAD_RE = /Extracting|Launching|Starting|Prepared|installed successfully|is up to date/i;
 const CONSOLE_ERROR_RE =
   /(\[error\]|\/error\]|fatal|exception|unrecognized vm option|could not create the java virtual machine|crash|failed to |err_|segfault|outofmemoryerror|exited unexpectedly)/i;
 const CONSOLE_WARN_RE = /(\[warn(?:ing)?\]|\/warn\]|warning:|deprecated|retrying|watchdog)/i;
@@ -112,9 +113,9 @@ function classifyConsoleLine(line: string): 'error' | 'warn' | 'normal' {
 function extractActiveDownloadPercent(logs: Array<{ timestamp: string; line: string }>): number | null {
   for (let i = logs.length - 1; i >= 0; i--) {
     const line = logs[i].line;
-    const match = line.match(PROGRESS_LINE_RE);
+    const match = line.match(PROGRESS_LINE_RE) ?? line.match(STEAMCMD_RAW_PROGRESS_RE);
     if (match) {
-      const pct = Number(match[1]);
+      const pct = Math.round(Number(match[1]));
       if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
         return pct;
       }
@@ -378,6 +379,20 @@ export function InstanceDetailPage({
     () => (isActiveTransition ? extractActiveDownloadPercent(combinedLogs) : null),
     [isActiveTransition, combinedLogs]
   );
+
+  const [transitionElapsedSec, setTransitionElapsedSec] = useState(0);
+  useEffect(() => {
+    if (!isActiveTransition) {
+      setTransitionElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setTransitionElapsedSec(0);
+    const timer = setInterval(() => {
+      setTransitionElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isActiveTransition, detail?.status]);
 
   const latestLogLine = combinedLogs.length > 0 ? combinedLogs[combinedLogs.length - 1].line : null;
 
@@ -1271,11 +1286,16 @@ export function InstanceDetailPage({
               <Loader2 size={15} className="spin" />
               {activityTitle}
             </span>
-            {activeDownloadPercent !== null && (
-              <span className="mono tabular" style={{ fontSize: 12.5, fontWeight: 600, color: 'hsl(38, 95%, 72%)' }}>
-                {activeDownloadPercent}%
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+              {activeDownloadPercent !== null && (
+                <span className="mono tabular" style={{ fontSize: 12.5, fontWeight: 600, color: 'hsl(38, 95%, 72%)' }}>
+                  {activeDownloadPercent}%
+                </span>
+              )}
+              <span className="mono tabular" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {Math.floor(transitionElapsedSec / 60)}m {String(transitionElapsedSec % 60).padStart(2, '0')}s
               </span>
-            )}
+            </span>
           </div>
           <div className="progress-track">
             {activeDownloadPercent !== null ? (

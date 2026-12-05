@@ -42,6 +42,8 @@ import {
   buildVRisingNativeLaunchPlan,
   buildWindroseNativeLaunchPlan,
   ensureSteamCmd,
+  parseSteamAppManifestProgress,
+  readSteamCmdProgressSnapshot,
   writePalworldSettingsIni,
   writeProjectZomboidServerIni,
   writeRustServerCfg,
@@ -1461,5 +1463,31 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     expect(plan!.args).toContain('-servername');
     expect(plan!.args).toContain('knox_coop');
     expect(plan!.args).toContain('-adminpassword');
+  });
+
+  it('reads live SteamCMD download progress from appmanifest ACF and falls back to disk bytes', () => {
+    const serverDir = makeTempDir('sf-steam-prog-');
+    const steamappsDir = path.join(serverDir, 'steamapps');
+    fs.mkdirSync(steamappsDir, { recursive: true });
+
+    // Without ACF, falls back to disk byte count
+    fs.writeFileSync(path.join(serverDir, 'chunk.bin'), Buffer.alloc(4096));
+    const diskSnap = readSteamCmdProgressSnapshot(serverDir, 380870);
+    expect(diskSnap.source).toBe('disk');
+    expect(diskSnap.diskBytes).toBe(4096);
+    expect(diskSnap.percent).toBeNull();
+
+    // With ACF manifest containing BytesDownloaded/BytesToDownload, computes exact %
+    const acf = `"AppState"\n{\n\t"appid"\t\t"380870"\n\t"BytesToDownload"\t\t"1000000000"\n\t"BytesDownloaded"\t\t"420000000"\n}\n`;
+    expect(parseSteamAppManifestProgress(acf)).toEqual({
+      bytesDownloaded: 420_000_000,
+      bytesToDownload: 1_000_000_000,
+      percent: 42,
+    });
+    fs.writeFileSync(path.join(steamappsDir, 'appmanifest_380870.acf'), acf, 'utf8');
+    const acfSnap = readSteamCmdProgressSnapshot(serverDir, 380870);
+    expect(acfSnap.source).toBe('acf');
+    expect(acfSnap.percent).toBe(42);
+    expect(acfSnap.bytesDownloaded).toBe(420_000_000);
   });
 });
