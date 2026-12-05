@@ -14,6 +14,16 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.2',
+    title: 'Dynamic Steam Store Genres & Multi-Genre Catalog Filters',
+    summary:
+      'Replaces static single-category pills with live multi-genre filtering pulled dynamically from Valve\'s Steam Store API (with a 24-hour disk cache and automatic offline/non-Steam fallbacks).',
+    added: [
+      'Dynamic Steam Store Genres & Artwork Sync: automatically fetches live game genres and header artwork from Steam\'s public Store API in the background with a 24-hour disk cache, so genre or artwork updates on Steam flow into ServerForge automatically.',
+      'Multi-Genre Filter Pills with Live Counts: games now match all of their genres (e.g. Action, Adventure, RPG, Simulation, Strategy, Sandbox) with live counts on every filter pill across One-Click Deploy and Game Templates.',
+    ],
+  },
+  {
     version: '1.10.1',
     title: 'Online Box Art Backfill for Upgraded Installs & Minecraft Key Art',
     summary:

@@ -142,6 +142,7 @@ export const GameTemplateSchema = z.object({
   variantDescription: z.string().min(1).optional(),
   variantOrder: z.number().int().optional(),
   category: z.enum(['sandbox', 'automation', 'survival', 'factory', 'fps', 'rpg', 'other']).default('other'),
+  genres: z.array(z.string().trim().min(1)).optional(),
   description: z.string().min(1),
   accentColor: z.string().optional(),
   steamStoreAppId: z.number().int().positive().optional(),
@@ -179,6 +180,7 @@ export interface CatalogDeployTile {
   name: string;
   description: string;
   category: GameTemplate['category'];
+  genres: string[];
   accentColor?: string;
   steamStoreAppId?: number;
   boxArtUrl?: string;
@@ -186,6 +188,43 @@ export interface CatalogDeployTile {
   minRamGb: number;
   hasNative: boolean;
   variants: GameTemplate[];
+}
+
+/**
+ * Maps a static template `category` enum to a clean human-readable genre label
+ * used as a fallback when dynamic Steam Store genres are unavailable.
+ */
+export function formatCategoryFallbackLabel(category: GameTemplate['category']): string {
+  switch (category) {
+    case 'factory':
+      return 'Simulation';
+    case 'automation':
+      return 'Strategy';
+    case 'sandbox':
+      return 'Sandbox';
+    case 'survival':
+      return 'Survival';
+    case 'fps':
+      return 'Action';
+    case 'rpg':
+      return 'RPG';
+    default:
+      return 'Other';
+  }
+}
+
+/**
+ * Resolves the effective display genres for a game template (prefers dynamic
+ * Steam Store genres or explicit YAML `genres`, falling back to `category`).
+ */
+export function resolveTemplateGenres(
+  template: Pick<GameTemplate, 'genres' | 'category'>
+): string[] {
+  const list = (template.genres ?? []).map((g) => g.trim()).filter(Boolean);
+  if (list.length > 0) {
+    return Array.from(new Set(list));
+  }
+  return [formatCategoryFallbackLabel(template.category)];
 }
 
 /**
@@ -236,11 +275,13 @@ export function groupCatalogTemplates(catalog: GameTemplate[]): CatalogDeployTil
     const accentColor = variants.find((v) => v.accentColor)?.accentColor;
     const boxArtUrl = variants.find((v) => v.boxArtUrl)?.boxArtUrl;
     const steamStoreAppId = variants.find((v) => v.steamStoreAppId)?.steamStoreAppId;
+    const genres = Array.from(new Set(variants.flatMap((v) => resolveTemplateGenres(v))));
     return {
       key,
       name: groupName,
       description: groupDescription,
       category: primary.category,
+      genres,
       accentColor,
       steamStoreAppId,
       boxArtUrl,

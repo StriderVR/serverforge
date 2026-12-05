@@ -47,6 +47,7 @@ interface WsClient {
 }
 import { AuthService, type AuthTokenPayload } from '../auth/auth-service.js';
 import { CatalogService } from '../catalog/catalog-service.js';
+import { SteamMetadataService } from '../services/steam-metadata-service.js';
 import { loadConfig, type AppConfig } from '../config.js';
 import { AppDatabase } from '../db/database.js';
 import { DiscordBotService } from '../discord/bot.js';
@@ -249,6 +250,14 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   const db = new AppDatabase(config.dbPath, secretVault);
   const auth = new AuthService(db, config.jwtSecret);
   const catalog = new CatalogService(config.catalogDir, config.customCatalogDir);
+  const steamMetadata = new SteamMetadataService({
+    dataDir: config.dataDir,
+    fetchImpl,
+  });
+  const shouldFetchSteamMetadata = config.runtimeMode !== 'mock' || Boolean(fetchImpl);
+  if (shouldFetchSteamMetadata) {
+    steamMetadata.refreshTemplatesInBackground(catalog.listTemplates());
+  }
   const queryService = new QueryService();
 
   const getEffectiveCurseForgeKey = () => {
@@ -1388,7 +1397,11 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   // --- Game Catalog ---
 
   app.get('/api/catalog', { preHandler: requireAuth }, async () => {
-    return catalog.listTemplates();
+    const templates = catalog.listTemplates();
+    if (shouldFetchSteamMetadata) {
+      steamMetadata.refreshTemplatesInBackground(templates);
+    }
+    return templates.map((tpl) => steamMetadata.enrichTemplate(tpl));
   });
 
   app.get('/api/catalog/:id/yaml', { preHandler: requireAuth }, async (req, reply) => {
@@ -1410,6 +1423,9 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
     try {
       const template = catalog.importCustomTemplate(body.yaml);
+      if (template.steamStoreAppId && shouldFetchSteamMetadata) {
+        steamMetadata.refreshTemplatesInBackground([template]);
+      }
       db.addAuditLog({
         actor: req.authUser?.username || 'admin',
         source: 'web',
@@ -1417,7 +1433,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
         instanceId: null,
         details: `Imported custom game template "${template.name}" (${template.id})`,
       });
-      return reply.status(201).send(template);
+      return reply.status(201).send(steamMetadata.enrichTemplate(template));
     } catch (err) {
       return reply.status(400).send({ error: err instanceof Error ? err.message : 'Import failed' });
     }

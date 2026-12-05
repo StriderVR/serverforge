@@ -357,6 +357,15 @@ export class CatalogService {
             }
           }
         }
+        if (
+          !isCustom &&
+          (!template.genres || template.genres.length === 0) &&
+          (template.id === 'minecraft' ||
+            template.id === 'minecraft-curseforge' ||
+            template.id === 'minecraft-modrinth')
+        ) {
+          template.genres = ['Sandbox', 'Adventure', 'Survival'];
+        }
         this.templates.set(template.id, { template, rawYaml, filePath, isCustom });
       } catch (err) {
         console.error(`[CatalogService] Failed to parse template ${filePath}:`, err);
