@@ -1,12 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Image as ImageIcon, ImageOff, Layers, Play, Rocket, Search, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  FileArchive,
+  Image as ImageIcon,
+  ImageOff,
+  Layers,
+  Play,
+  Rocket,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   groupCatalogTemplates,
+  type CustomModpackLayout,
   type FactorioEdition,
   type FactorioReadinessResult,
   type GameTemplate,
   type HostMetrics,
   type RuntimeKind,
+  type StagedModpackUploadResult,
   type ZomboidModFormat,
   type ZomboidWorkshopModEntry,
 } from '@serverforge/shared';
@@ -39,6 +53,29 @@ const FACTORIO_ADVANCED_FIELDS = new Set([
   'FACTORIO_TOKEN',
 ]);
 const ZOMBOID_HIDDEN_FROM_MAIN_GRID = new Set(['WORKSHOP_ITEMS', 'MOD_IDS']);
+
+function formatMbLimit(mb: number): string {
+  return mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
+}
+
+function formatByteProgress(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function describeCustomPackLayout(layout: CustomModpackLayout): string {
+  switch (layout) {
+    case 'server_pack':
+      return 'Full Server Pack';
+    case 'content_bundle':
+      return 'Mods & Config Bundle';
+    case 'flat_jars':
+      return 'Flat Mod JARs';
+    default:
+      return 'Custom Archive';
+  }
+}
 
 function buildTemplateDefaults(tpl: GameTemplate): Record<string, string | number | boolean> {
   const defaults: Record<string, string | number | boolean> = {};
@@ -120,6 +157,26 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [zomboidMods, setZomboidMods] = useState<ZomboidWorkshopModEntry[]>([]);
   const [zomboidModFormat, setZomboidModFormat] = useState<ZomboidModFormat>('b42');
   const [zomboidMapsInput, setZomboidMapsInput] = useState('');
+  const [maxModpackUploadMb, setMaxModpackUploadMb] = useState<number>(2048);
+  const [stagedModpack, setStagedModpack] = useState<StagedModpackUploadResult | null>(null);
+  const [modpackUploading, setModpackUploading] = useState(false);
+  const [modpackProgress, setModpackProgress] = useState<{ loaded: number; total: number; percent: number } | null>(null);
+  const [modpackDragOver, setModpackDragOver] = useState(false);
+  const [modpackError, setModpackError] = useState<string | null>(null);
+  const customPackInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    api
+      .getSettings()
+      .then((s) => {
+        if (typeof s.maxModpackUploadMb === 'number' && s.maxModpackUploadMb >= 100) {
+          setMaxModpackUploadMb(s.maxModpackUploadMb);
+        }
+      })
+      .catch(() => {
+        // non-fatal, keep default 2048 MB
+      });
+  }, []);
 
   const lastTileKeyRef = useRef<string | null>(null);
   const lastTemplateRef = useRef<GameTemplate | null>(null);
@@ -286,6 +343,83 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
       JAVA_IMAGE_TAG: pack.javaTag,
       MOTD: `${pack.packName} — ServerForge`,
     }));
+  };
+
+  const handleUploadCustomModpack = async (file: File | null | undefined) => {
+    if (!file) return;
+    setModpackError(null);
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setModpackError('Please select a .zip archive containing your custom modpack.');
+      return;
+    }
+    const maxBytes = maxModpackUploadMb * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setModpackError(
+        `Archive is ${formatByteProgress(file.size)}, which exceeds the current ${formatMbLimit(maxModpackUploadMb)} upload limit. Raise the limit in Settings -> General & Guardrails.`
+      );
+      return;
+    }
+
+    const previousUploadId = stagedModpack?.uploadId;
+    setModpackUploading(true);
+    setModpackProgress({ loaded: 0, total: file.size, percent: 0 });
+    try {
+      const result = await api.uploadStagedModpack(file, (loaded, total, percent) => {
+        setModpackProgress({ loaded, total, percent });
+      });
+      if (previousUploadId) {
+        void api.deleteStagedModpack(previousUploadId).catch(() => {});
+      }
+      setStagedModpack(result);
+
+      const cleanPackName = result.filename.replace(/\.zip$/i, '').replace(/[_-]+/g, ' ').trim();
+      if (cleanPackName) {
+        setName((prev) => (!prev.trim() || prev === lastAutoNameRef.current ? cleanPackName.slice(0, 56) : prev));
+      }
+      setConfig((prev) => {
+        const next: Record<string, string | number | boolean> = {
+          ...prev,
+          CUSTOM_PACK_SOURCE: result.stagedSource,
+        };
+        if (result.layout === 'server_pack') {
+          next.SERVER_TYPE =
+            result.detectedLoaderHint &&
+            (result.detectedLoaderHint === 'FORGE' ||
+              result.detectedLoaderHint === 'NEOFORGE' ||
+              result.detectedLoaderHint === 'FABRIC')
+              ? result.detectedLoaderHint
+              : 'AUTO_DETECT';
+        } else if (
+          result.detectedLoaderHint === 'FORGE' ||
+          result.detectedLoaderHint === 'NEOFORGE' ||
+          result.detectedLoaderHint === 'FABRIC'
+        ) {
+          next.SERVER_TYPE = result.detectedLoaderHint;
+        }
+        if (result.detectedMcVersionHint) {
+          next.MC_VERSION = result.detectedMcVersionHint;
+        }
+        if (cleanPackName && String(prev.MOTD ?? '') === 'ServerForge Custom Modpack') {
+          next.MOTD = `${cleanPackName} — ServerForge`;
+        }
+        return next;
+      });
+    } catch (err) {
+      setModpackError(err instanceof Error ? err.message : 'Failed to upload custom modpack ZIP.');
+    } finally {
+      setModpackUploading(false);
+      setModpackProgress(null);
+    }
+  };
+
+  const handleRemoveStagedModpack = async () => {
+    const uploadId = stagedModpack?.uploadId;
+    setStagedModpack(null);
+    setModpackError(null);
+    setConfig((prev) => ({ ...prev, CUSTOM_PACK_SOURCE: '' }));
+    if (uploadId) {
+      await api.deleteStagedModpack(uploadId).catch(() => {});
+    }
   };
 
   const handleDeploy = async (startImmediately: boolean) => {
@@ -637,6 +771,263 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               </div>
             )}
 
+            {selected.id === 'minecraft-custom' && (
+              <>
+                <div
+                  style={{
+                    marginBottom: 16,
+                    padding: 14,
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-elevated)',
+                    border: `1px dashed ${modpackDragOver ? 'var(--accent, #a855f7)' : 'var(--border-subtle)'}`,
+                    transition: 'border-color 0.15s ease',
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setModpackDragOver(true);
+                  }}
+                  onDragLeave={() => setModpackDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setModpackDragOver(false);
+                    const file = e.dataTransfer.files?.[0];
+                    void handleUploadCustomModpack(file);
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      marginBottom: 10,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <FileArchive size={16} color="#a855f7" />
+                      <strong style={{ fontSize: 13.5 }}>Upload Custom / Private Modpack (.zip)</strong>
+                    </div>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Max {formatMbLimit(maxModpackUploadMb)} •{' '}
+                      <button
+                        type="button"
+                        className="btn-link"
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: 'var(--accent-text, #c084fc)',
+                          cursor: 'pointer',
+                          textDecoration: 'underline',
+                          fontSize: 'inherit',
+                        }}
+                        onClick={onGoToSettings}
+                      >
+                        Adjust limit in Settings
+                      </button>
+                    </span>
+                  </div>
+
+                  <input
+                    ref={customPackInputRef}
+                    type="file"
+                    accept=".zip"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadCustomModpack(file);
+                    }}
+                  />
+
+                  {modpackError && (
+                    <div className="alert alert-error" style={{ marginBottom: 10 }}>
+                      {modpackError}
+                    </div>
+                  )}
+
+                  {modpackUploading && modpackProgress ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 12.5,
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        <span>Uploading &amp; inspecting modpack ZIP...</span>
+                        <span className="tabular">
+                          {modpackProgress.percent}% ({formatByteProgress(modpackProgress.loaded)} /{' '}
+                          {formatByteProgress(modpackProgress.total)})
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          height: 8,
+                          borderRadius: 999,
+                          background: 'rgba(255,255,255,0.08)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${modpackProgress.percent}%`,
+                            height: '100%',
+                            background: '#a855f7',
+                            transition: 'width 0.15s ease',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : stagedModpack ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        padding: 10,
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'rgba(168, 85, 247, 0.08)',
+                        border: '1px solid rgba(168, 85, 247, 0.35)',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <CheckCircle2 size={15} color="#22c55e" />
+                          <strong className="mono" style={{ fontSize: 12.5 }}>
+                            {stagedModpack.filename}
+                          </strong>
+                          <span className="badge badge-running">
+                            {describeCustomPackLayout(stagedModpack.layout)}
+                          </span>
+                          <span className="badge badge-stopped tabular">
+                            {formatByteProgress(stagedModpack.sizeBytes)}
+                          </span>
+                          {stagedModpack.modCount > 0 && (
+                            <span className="badge badge-stopped tabular">
+                              {stagedModpack.modCount} mod JAR{stagedModpack.modCount === 1 ? '' : 's'}
+                            </span>
+                          )}
+                          {stagedModpack.hasConfig && <span className="badge badge-stopped">config/</span>}
+                          {stagedModpack.hasKubejs && <span className="badge badge-stopped">kubejs/</span>}
+                          {stagedModpack.hasDatapacks && <span className="badge badge-stopped">datapacks/</span>}
+                        </div>
+                        <div className="btn-row">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => customPackInputRef.current?.click()}
+                          >
+                            <Upload size={12} /> Replace ZIP
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => void handleRemoveStagedModpack()}
+                          >
+                            <Trash2 size={12} /> Remove
+                          </button>
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        {stagedModpack.layout === 'server_pack'
+                          ? 'Full server pack detected — ServerForge will extract it, run any bundled Forge/NeoForge installer if needed, and auto-select the right Java runtime.'
+                          : stagedModpack.layout === 'flat_jars'
+                            ? `Flat .jar archive detected — ServerForge will organize all ${stagedModpack.modCount} mod JAR(s) into mods/ and auto-install the selected modloader (${String(config.SERVER_TYPE ?? 'FORGE')} ${String(config.MC_VERSION ?? '')}) on first boot.`
+                            : `Mods/config bundle detected — ServerForge will extract your pack and auto-install ${String(config.SERVER_TYPE ?? 'FORGE')} ${String(config.MC_VERSION ?? '')} + matching Java runtime on first boot.`}
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', flex: '1 1 260px' }}>
+                        Drag &amp; drop your friend&apos;s modpack <code>.zip</code> here (supports full Server Packs,{' '}
+                        <code>mods/ + config/ + kubejs/</code> bundles, or a ZIP of flat <code>.jar</code> mods).
+                        Optional — you can also deploy first and upload mods or a ZIP later in{' '}
+                        <strong>Manage → Mods / Plugins / Datapacks</strong>.
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => customPackInputRef.current?.click()}
+                      >
+                        <Upload size={13} /> Choose Modpack .zip
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    marginBottom: 16,
+                    padding: 12,
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <strong style={{ fontSize: 13 }}>Modloader (Auto-Installed if ZIP Has No Server JAR)</strong>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Auto-selects Java 8 / 17 / 21 / 25 • Switchable anytime after deploy
+                    </span>
+                  </div>
+                  <div className="btn-row">
+                    {(['FORGE', 'NEOFORGE', 'FABRIC', 'AUTO_DETECT'] as const).map((loaderId) => {
+                      const active = String(config.SERVER_TYPE ?? 'FORGE').toUpperCase() === loaderId;
+                      return (
+                        <button
+                          key={loaderId}
+                          type="button"
+                          className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                          onClick={() =>
+                            setConfig((prev) => ({
+                              ...prev,
+                              SERVER_TYPE: loaderId,
+                            }))
+                          }
+                        >
+                          {loaderId === 'FORGE'
+                            ? 'Forge'
+                            : loaderId === 'NEOFORGE'
+                              ? 'NeoForge'
+                              : loaderId === 'FABRIC'
+                                ? 'Fabric'
+                                : 'Auto-Detect (Full Server Pack)'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+
             {selected.id === 'minecraft' && (
               <div
                 style={{
@@ -951,17 +1342,17 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                 id="deploy-and-start-btn"
                 type="button"
                 className="btn btn-primary"
-                disabled={submitting || name.trim().length < 2}
+                disabled={submitting || modpackUploading || name.trim().length < 2}
                 onClick={() => handleDeploy(true)}
               >
                 <Rocket size={15} />
-                {submitting ? 'Deploying...' : 'Deploy & Boot Now'}
+                {submitting ? 'Deploying...' : modpackUploading ? 'Uploading Modpack...' : 'Deploy & Boot Now'}
               </button>
               <button
                 id="deploy-stopped-btn"
                 type="button"
                 className="btn"
-                disabled={submitting || name.trim().length < 2}
+                disabled={submitting || modpackUploading || name.trim().length < 2}
                 onClick={() => handleDeploy(false)}
               >
                 <Play size={14} />

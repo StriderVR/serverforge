@@ -36,6 +36,11 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
     'Launch Minecraft through that modpack profile.',
     'Go to Multiplayer -> Add Server, enter {address}, and click Join Server.',
   ],
+  'minecraft-custom': [
+    'Install the matching Minecraft version, modloader (Forge / NeoForge / Fabric), and custom modpack files shared by your server host.',
+    'Launch Minecraft through that custom modded profile.',
+    'Go to Multiplayer -> Add Server, enter {address}, and click Join Server.',
+  ],
   palworld: [
     'Launch Palworld and click Join Multiplayer Game.',
     'At the bottom of the server browser, enter {address} into the direct-connect field.',
@@ -70,6 +75,10 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
     'Minecraft Java Edition only requires its TCP Game Port (default 25565) forwarded externally.',
     'Keep the RCON port strictly local — never forward RCON on your router.',
   ],
+  'minecraft-custom': [
+    'Minecraft Java Edition only requires its TCP Game Port (default 25565) forwarded externally.',
+    'Keep the RCON port strictly local — never forward RCON on your router.',
+  ],
   palworld: [
     'Palworld requires its UDP Game Port (default 8211) forwarded externally for direct IP connections.',
     'The Steam Query UDP port (default 27015) is optional and only needed if listing on the public Community Servers browser.',
@@ -89,6 +98,7 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   minecraft: { broadcastCommand: 'say {message}', playerCount: 'query' },
   'minecraft-curseforge': { broadcastCommand: 'say {message}', playerCount: 'query' },
   'minecraft-modrinth': { broadcastCommand: 'say {message}', playerCount: 'query' },
+  'minecraft-custom': { broadcastCommand: 'say {message}', playerCount: 'query' },
   palworld: { broadcastCommand: 'Broadcast {message}', escapeSpacesWith: '_', playerCount: 'query' },
   'project-zomboid': { broadcastCommand: 'servermsg "{message}"', playerCount: 'query' },
   rust: { broadcastCommand: 'say {message}', playerCount: 'query' },
@@ -117,6 +127,7 @@ export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<
   minecraft: MINECRAFT_DEFAULT_PLAYER_EVENTS,
   'minecraft-curseforge': MINECRAFT_DEFAULT_PLAYER_EVENTS,
   'minecraft-modrinth': MINECRAFT_DEFAULT_PLAYER_EVENTS,
+  'minecraft-custom': MINECRAFT_DEFAULT_PLAYER_EVENTS,
   'project-zomboid': {
     joinRegex: '(?:user|player)\\s+([A-Za-z0-9_.-]{2,32})\\s+fully connected',
     leaveRegex: '(?:user|player)\\s+([A-Za-z0-9_.-]{2,32})\\s+(?:disconnected|left)',
@@ -156,6 +167,7 @@ export const DEFAULT_BUILTIN_ARTWORK: Readonly<
   minecraft: { boxArtUrl: MINECRAFT_KEY_ART_URL },
   'minecraft-curseforge': { boxArtUrl: MINECRAFT_KEY_ART_URL },
   'minecraft-modrinth': { boxArtUrl: MINECRAFT_KEY_ART_URL },
+  'minecraft-custom': { boxArtUrl: MINECRAFT_KEY_ART_URL },
   palworld: { steamStoreAppId: 1623730 },
   'project-zomboid': { steamStoreAppId: 108600 },
   rust: { steamStoreAppId: 252490 },
@@ -363,7 +375,8 @@ export class CatalogService {
           !isCustom &&
           (template.id === 'minecraft' ||
             template.id === 'minecraft-curseforge' ||
-            template.id === 'minecraft-modrinth')
+            template.id === 'minecraft-modrinth' ||
+            template.id === 'minecraft-custom')
         ) {
           if (!template.query.listPlayersCommand) {
             template.query.listPlayersCommand = 'list';
@@ -424,7 +437,8 @@ export class CatalogService {
           (!template.genres || template.genres.length === 0) &&
           (template.id === 'minecraft' ||
             template.id === 'minecraft-curseforge' ||
-            template.id === 'minecraft-modrinth')
+            template.id === 'minecraft-modrinth' ||
+            template.id === 'minecraft-custom')
         ) {
           template.genres = ['Sandbox', 'Adventure', 'Survival'];
         }

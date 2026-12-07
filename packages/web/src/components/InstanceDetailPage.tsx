@@ -1588,7 +1588,8 @@ export function InstanceDetailPage({
         </button>
         {(detail.gameId === 'minecraft' ||
           detail.gameId === 'minecraft-curseforge' ||
-          detail.gameId === 'minecraft-modrinth') && (
+          detail.gameId === 'minecraft-modrinth' ||
+          detail.gameId === 'minecraft-custom') && (
           <>
             <button
               className={`tab-btn ${tab === 'properties' ? 'active' : ''}`}
@@ -2324,7 +2325,16 @@ export function InstanceDetailPage({
       )}
 
       {tab === 'mods' && (
-        <ModsPluginsTab instanceId={detail.id} onConfirm={onConfirm} onToast={onToast} />
+        <ModsPluginsTab
+          instanceId={detail.id}
+          isRunning={
+            detail.status === 'running' ||
+            detail.status === 'starting' ||
+            detail.status === 'installing'
+          }
+          onConfirm={onConfirm}
+          onToast={onToast}
+        />
       )}
 
       {tab === 'version' && (

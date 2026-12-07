@@ -83,6 +83,43 @@ export function GeneralGuardrailsTab({ settings, onChange, onToast }: GeneralGua
               </div>
 
               <div className="field full">
+                <label htmlFor="set-max-modpack-upload">Max Custom Modpack ZIP Upload Size (MB)</label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    id="set-max-modpack-upload"
+                    type="number"
+                    min={100}
+                    max={16384}
+                    step={256}
+                    className="input tabular"
+                    style={{ maxWidth: 160 }}
+                    value={settings.maxModpackUploadMb ?? 2048}
+                    onChange={(e) => onChange({ maxModpackUploadMb: Number(e.target.value) })}
+                  />
+                  <div className="btn-row">
+                    {[
+                      { label: '1 GB', mb: 1024 },
+                      { label: '2 GB', mb: 2048 },
+                      { label: '4 GB', mb: 4096 },
+                      { label: '8 GB', mb: 8192 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.mb}
+                        type="button"
+                        className={`btn btn-sm ${(settings.maxModpackUploadMb ?? 2048) === preset.mb ? 'btn-primary' : ''}`}
+                        onClick={() => onChange({ maxModpackUploadMb: preset.mb })}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <span className="field-hint">
+                  Streamed directly to disk (100 MB – 16 GB). Default 2048 MB (2 GB) comfortably covers heavy packs like All The Mods; raise it if a friend&apos;s private pack is larger.
+                </span>
+              </div>
+
+              <div className="field full">
                 <label htmlFor="set-github-repo">GitHub Releases Repository (for App Updates)</label>
                 <input
                   id="set-github-repo"

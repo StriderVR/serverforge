@@ -19,6 +19,9 @@ import type {
   CreateInstanceInput,
   CurseForgeModpackFile,
   CurseForgeModpackSummary,
+  CustomModpackApplyMode,
+  CustomModpackApplyResult,
+  CustomModpackInstalledInfo,
   DiagnosticLevel,
   DiscordCreateRequest,
   DiscoveredProcess,
@@ -82,6 +85,7 @@ import type {
   ServerInstance,
   ServerLease,
   SleepGuardStatus,
+  StagedModpackUploadResult,
   StartInstanceInput,
   SwitchMinecraftLoaderInput,
   SwitchMinecraftLoaderResult,
@@ -714,6 +718,78 @@ export const api = {
   },
   checkInstanceAddonUpdates: (id: string) =>
     request<{ updates: AddonUpdateCandidate[] }>(`/api/instances/${encodeURIComponent(id)}/addons/updates`),
+
+  // Custom / Private Minecraft Modpack Upload & Safe Apply
+  uploadStagedModpack: (
+    file: File,
+    onProgress?: (loaded: number, total: number, percent: number) => void
+  ): Promise<StagedModpackUploadResult> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const params = new URLSearchParams({ filename: file.name });
+      xhr.open('POST', `/api/uploads/modpack?${params.toString()}`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(ev.loaded, ev.total, Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as StagedModpackUploadResult & { error?: string };
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed.error || `Upload failed (HTTP ${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`Upload failed (HTTP ${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error during modpack upload.'));
+      xhr.send(file);
+    }),
+  deleteStagedModpack: (uploadId: string) =>
+    request<{ ok: boolean; removed: boolean }>(`/api/uploads/modpack/${encodeURIComponent(uploadId)}`, {
+      method: 'DELETE',
+    }),
+  getInstanceCustomModpackInfo: (id: string) =>
+    request<{ installed: CustomModpackInstalledInfo | null; maxModpackUploadMb: number }>(
+      `/api/instances/${encodeURIComponent(id)}/custom-modpack`
+    ),
+  applyInstanceCustomModpack: (
+    id: string,
+    file: File,
+    mode: CustomModpackApplyMode,
+    onProgress?: (loaded: number, total: number, percent: number) => void
+  ): Promise<CustomModpackApplyResult> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const params = new URLSearchParams({ filename: file.name, mode });
+      xhr.open('POST', `/api/instances/${encodeURIComponent(id)}/custom-modpack/apply?${params.toString()}`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(ev.loaded, ev.total, Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as CustomModpackApplyResult & { error?: string };
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed.error || `Modpack apply failed (HTTP ${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`Modpack apply failed (HTTP ${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error during custom modpack upload.'));
+      xhr.send(file);
+    }),
 
   // One-Click Game Server & Modpack Updates (#13)
   checkInstanceUpdate: (id: string) =>

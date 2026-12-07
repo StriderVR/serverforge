@@ -20,7 +20,12 @@ export interface RamEstimatorInput {
   hostRamReserveGb: number;
 }
 
-const MINECRAFT_GAME_IDS = new Set(['minecraft', 'minecraft-curseforge', 'minecraft-modrinth']);
+const MINECRAFT_GAME_IDS = new Set([
+  'minecraft',
+  'minecraft-curseforge',
+  'minecraft-modrinth',
+  'minecraft-custom',
+]);
 
 export function isMinecraftGameId(gameId: string): boolean {
   return MINECRAFT_GAME_IDS.has(gameId) || gameId.startsWith('minecraft-');
