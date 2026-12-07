@@ -1,0 +1,166 @@
+id: minecraft-custom
+name: "Minecraft (Custom / Private Modpack)"
+shortName: "MC Custom Pack"
+group: minecraft
+groupName: "Minecraft"
+variantLabel: "Custom / Private Modpack"
+variantDescription: "Upload an unpublished .zip modpack (mods/config bundle or full server pack) with auto Forge/NeoForge/Fabric setup"
+variantOrder: 4
+category: sandbox
+genres:
+  - "Sandbox"
+  - "Adventure"
+  - "Survival"
+description: "Dedicated modded Minecraft server for private or unpublished modpacks not hosted on CurseForge or Modrinth. Upload a custom ZIP bundle (mods/ + config/ + kubejs/ or a full Server Pack) directly from your browser with automatic Forge/NeoForge/Fabric & Java 8/17/21/25 setup."
+accentColor: "#a855f7"
+boxArtUrl: "https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg"
+joinHint: "Launch matching custom modpack profile -> Multiplayer -> {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Install the matching Minecraft version, modloader (Forge / NeoForge / Fabric), and custom modpack files shared by your server host."
+  - "Launch Minecraft through that custom modded profile."
+  - "Go to Multiplayer -> Add Server, enter {address}, and click Join Server."
+networkNotes:
+  - "Minecraft Java Edition only requires its TCP Game Port (default 25565) forwarded externally."
+  - "Keep the RCON port strictly local — never forward RCON on your router."
+resources:
+  minRamGb: 4
+  recommendedRamGb: 8
+  minDiskGb: 15
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 25565
+    protocol: tcp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 25566
+    notes: "Primary Minecraft Java Edition TCP port."
+  - key: rcon
+    label: "RCON Port"
+    defaultPort: 25575
+    protocol: tcp
+    internalOnly: true
+    requiredForWan: false
+    notes: "Local RCON admin console — do NOT forward on your router."
+runtimes:
+  preferred: native
+  docker:
+    image: "itzg/minecraft-server:{{JAVA_IMAGE_TAG}}"
+    volumes:
+      - hostSubdir: "data"
+        containerPath: "/data"
+    envTemplate:
+      EULA: "TRUE"
+      TYPE: "{{SERVER_TYPE}}"
+      VERSION: "{{MC_VERSION}}"
+      MEMORY: "{{MEMORY_MB}}M"
+      USE_AIKAR_FLAGS: "{{USE_AIKAR_FLAGS}}"
+      MOTD: "{{MOTD}}"
+      MAX_PLAYERS: "{{MAX_PLAYERS}}"
+      DIFFICULTY: "{{DIFFICULTY}}"
+      MODE: "{{GAMEMODE}}"
+      VIEW_DISTANCE: "{{VIEW_DISTANCE}}"
+      ONLINE_MODE: "{{ONLINE_MODE}}"
+      ENABLE_RCON: "true"
+      RCON_PORT: "{{PORT_RCON}}"
+      RCON_PASSWORD: "{{RCON_PASSWORD}}"
+      SERVER_PORT: "{{PORT_GAME}}"
+  native:
+    installer: custom
+    executableWindows: "java"
+    executableLinux: "java"
+    argsTemplate: "-Xms2048M -Xmx{{MEMORY_MB}}M -jar server.jar nogui"
+    saveSubdir: "server"
+    envTemplate:
+      SERVER_PORT: "{{PORT_GAME}}"
+      RCON_PORT: "{{PORT_RCON}}"
+      RCON_PASSWORD: "{{RCON_PASSWORD}}"
+query:
+  protocol: minecraft-slp
+  portKey: game
+  rconPortKey: rcon
+  passwordField: RCON_PASSWORD
+  listPlayersCommand: "list"
+  listPlayersCountRegex: "There are (\\d+) of a max"
+playerEvents:
+  joinRegex: ":\\s+([A-Za-z0-9_.]{2,32})(?:\\s+\\(formerly known as [^)]+\\))?\\s+joined the game\\s*$"
+  leaveRegex: ":\\s+([A-Za-z0-9_.]{2,32})\\s+left the game\\s*$"
+lifecycle:
+  bootGraceSeconds: 480
+  gracefulStopTimeoutSeconds: 60
+  saveMethod: rcon
+  saveCommand: "save-all"
+  stopCommand: "stop"
+maintenance:
+  broadcastCommand: "say {message}"
+  playerCount: query
+configFields:
+  - key: SERVER_TYPE
+    label: "Modloader"
+    description: "Choose Forge, NeoForge, or Fabric (auto-installed if your ZIP only contains mods/ & config/), or AUTO_DETECT for full pre-built Server Pack ZIPs."
+    type: select
+    default: "FORGE"
+    options: ["FORGE", "NEOFORGE", "FABRIC", "AUTO_DETECT"]
+    required: true
+  - key: MC_VERSION
+    label: "Minecraft Version"
+    description: "Required when auto-installing Forge, NeoForge, or Fabric (e.g. 1.20.1, 1.21.1)."
+    type: string
+    default: "1.20.1"
+    required: true
+  - key: LOADER_VERSION
+    label: "Exact Loader Version (optional)"
+    description: "Leave blank for the latest recommended build for your Minecraft version, or pin an exact loader build."
+    type: string
+    default: ""
+  - key: CUSTOM_PACK_SOURCE
+    label: "Custom Modpack ZIP Source (optional)"
+    description: "Auto-filled when you upload a .zip above, or paste a direct https:// download URL / local host .zip path. Leave blank to upload mods later in Manage -> Mods."
+    type: string
+    default: ""
+  - key: JAVA_IMAGE_TAG
+    label: "Java Runtime Version (Docker & Native)"
+    description: "Leave as latest (auto) to pick the right Java for your MC version, or pin Java 8 / 17 / 21 / 25 manually."
+    type: select
+    default: "latest"
+    options: ["latest", "java25", "java21", "java17", "java8"]
+    required: true
+  - key: MOTD
+    label: "Server MOTD"
+    type: string
+    default: "ServerForge Custom Modpack"
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 100
+  - key: DIFFICULTY
+    label: "Difficulty"
+    type: select
+    default: "normal"
+    options: ["peaceful", "easy", "normal", "hard"]
+  - key: GAMEMODE
+    label: "Game Mode"
+    type: select
+    default: "survival"
+    options: ["survival", "creative", "adventure"]
+  - key: VIEW_DISTANCE
+    label: "View Distance (chunks)"
+    type: number
+    default: 8
+    min: 4
+    max: 32
+  - key: USE_AIKAR_FLAGS
+    label: "Use Aikar's GC Flags (Recommended for Modpacks)"
+    type: boolean
+    default: true
+  - key: ONLINE_MODE
+    label: "Verify Mojang Accounts"
+    type: boolean
+    default: true
+  - key: RCON_PASSWORD
+    label: "RCON Password"
+    type: secret
+    autoGenerate: true
+    required: true

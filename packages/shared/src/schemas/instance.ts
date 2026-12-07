@@ -348,6 +348,7 @@ export const SystemSettingsSchema = z.object({
   windowsToastOnLowDisk: z.boolean().default(true),
   windowsToastOnUpdateReady: z.boolean().default(true),
   windowsToastOnRebootWarning: z.boolean().default(true),
+  maxModpackUploadMb: z.number().int().min(100).max(16384).default(2048),
 });
 export type SystemSettings = z.infer<typeof SystemSettingsSchema>;
 
@@ -1653,6 +1654,47 @@ export interface PendingUpdateCountdown {
   firedWarningMinutes: number[];
   actor: string;
   resumeRunningServers: boolean;
+}
+
+export type CustomModpackLayout = 'server_pack' | 'content_bundle' | 'flat_jars' | 'unknown';
+
+export type CustomModpackApplyMode = 'replace' | 'merge';
+
+export interface StagedModpackUploadResult {
+  uploadId: string;
+  stagedSource: string;
+  filename: string;
+  sizeBytes: number;
+  layout: CustomModpackLayout;
+  modCount: number;
+  hasConfig: boolean;
+  hasKubejs: boolean;
+  hasDatapacks: boolean;
+  hasRunScript: boolean;
+  hasInstallerJar: boolean;
+  detectedLoaderHint: MinecraftLoaderKind | null;
+  detectedMcVersionHint: string | null;
+  topLevelEntries: string[];
+}
+
+export interface CustomModpackInstalledInfo {
+  filename: string;
+  layout: CustomModpackLayout;
+  modCount: number;
+  mode: CustomModpackApplyMode;
+  appliedAt: string;
+  source?: string | null;
+}
+
+export interface CustomModpackApplyResult {
+  applied: boolean;
+  layout: CustomModpackLayout;
+  mode: CustomModpackApplyMode;
+  replacedCount: number;
+  preservedEntries: string[];
+  modCount: number;
+  filename: string;
+  appliedAt: string;
 }
 
 export type WsServerEvent =

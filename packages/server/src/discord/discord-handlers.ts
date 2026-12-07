@@ -166,19 +166,25 @@ function buildGuideModpackInfo(inst: ServerInstance): { name: string; value: str
     return { name: 'Modpack', value: parts.join(' • ') };
   }
 
-  if (inst.gameId === 'minecraft') {
+  if (inst.gameId === 'minecraft' || inst.gameId === 'minecraft-custom') {
     const serverType = String(inst.config.SERVER_TYPE ?? '').trim();
     const mcVersion = String(inst.config.MC_VERSION ?? '').trim();
     const loaderVersion = String(inst.config.LOADER_VERSION ?? '').trim();
     const modpackSlug = String(inst.config.MODPACK_SLUG ?? '').trim();
     const parts: string[] = [];
-    if (serverType) {
+    if (inst.gameId === 'minecraft-custom') {
+      parts.push('Custom Modpack');
+    }
+    if (serverType && serverType !== 'AUTO_DETECT') {
       parts.push(loaderVersion ? `Loader: **${serverType}** (\`${loaderVersion}\`)` : `Loader: **${serverType}**`);
     }
     if (mcVersion) parts.push(`Minecraft: \`${mcVersion}\``);
     if (modpackSlug) parts.push(`Modpack: \`${modpackSlug}\``);
     if (parts.length === 0) return null;
-    return { name: modpackSlug ? 'Modpack & Loader' : 'Loader & Version', value: parts.join(' • ') };
+    return {
+      name: inst.gameId === 'minecraft-custom' || modpackSlug ? 'Modpack & Loader' : 'Loader & Version',
+      value: parts.join(' • '),
+    };
   }
 
   return null;
@@ -1129,7 +1135,8 @@ export class DiscordCommandHandler {
     if (
       inst.gameId !== 'minecraft' &&
       inst.gameId !== 'minecraft-curseforge' &&
-      inst.gameId !== 'minecraft-modrinth'
+      inst.gameId !== 'minecraft-modrinth' &&
+      inst.gameId !== 'minecraft-custom'
     ) {
       return {
         ok: false,
@@ -1524,7 +1531,8 @@ export class DiscordCommandHandler {
         if (
           inst.gameId === 'minecraft' ||
           inst.gameId === 'minecraft-curseforge' ||
-          inst.gameId === 'minecraft-modrinth'
+          inst.gameId === 'minecraft-modrinth' ||
+          inst.gameId === 'minecraft-custom'
         ) {
           adminRow.push({
             customId: `sf:card_whitelist_modal:${inst.id}`,

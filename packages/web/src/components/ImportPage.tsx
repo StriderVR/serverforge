@@ -174,7 +174,13 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
         ...inspection.detectedPorts,
         game: gamePort,
       };
-      if (gameId === 'minecraft' || gameId === 'minecraft-curseforge' || gameId === 'factorio') {
+      if (
+        gameId === 'minecraft' ||
+        gameId === 'minecraft-curseforge' ||
+        gameId === 'minecraft-modrinth' ||
+        gameId === 'minecraft-custom' ||
+        gameId === 'factorio'
+      ) {
         ports.rcon = rconPort;
       }
 
@@ -704,7 +710,11 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
                     onChange={(e) => setGamePort(Number(e.target.value))}
                     title="Game Port"
                   />
-                  {(gameId === 'minecraft' || gameId === 'minecraft-curseforge' || gameId === 'factorio') && (
+                  {(gameId === 'minecraft' ||
+                    gameId === 'minecraft-curseforge' ||
+                    gameId === 'minecraft-modrinth' ||
+                    gameId === 'minecraft-custom' ||
+                    gameId === 'factorio') && (
                     <input
                       type="number"
                       className="input tabular"
@@ -717,7 +727,10 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
               </div>
 
               <div className="field full">
-                {(gameId === 'minecraft' || gameId === 'minecraft-curseforge') && (
+                {(gameId === 'minecraft' ||
+                  gameId === 'minecraft-curseforge' ||
+                  gameId === 'minecraft-modrinth' ||
+                  gameId === 'minecraft-custom') && (
                   <label className="checkbox-row" style={{ paddingBottom: 2 }}>
                     <input
                       id="imp-enable-rcon"

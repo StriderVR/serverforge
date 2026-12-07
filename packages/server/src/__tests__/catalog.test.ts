@@ -21,7 +21,7 @@ describe('CatalogService & Built-in Game Templates', () => {
     }
   });
 
-  it('loads and validates all 12 built-in game YAML manifests', () => {
+  it('loads and validates all 13 built-in game YAML manifests', () => {
     const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-'));
     tempDirs.push(customDir);
 
@@ -33,6 +33,7 @@ describe('CatalogService & Built-in Game Templates', () => {
       'factorio',
       'minecraft',
       'minecraft-curseforge',
+      'minecraft-custom',
       'minecraft-modrinth',
       'palworld',
       'project-zomboid',
@@ -81,14 +82,14 @@ describe('CatalogService & Built-in Game Templates', () => {
     expect(zomboid.resources).toMatchObject({ minRamGb: 6, recommendedRamGb: 10 });
   });
 
-  it('unifies minecraft, minecraft-curseforge, and minecraft-modrinth into a single deploy tile (Issues #14, #37)', () => {
+  it('unifies minecraft, minecraft-curseforge, minecraft-modrinth, and minecraft-custom into a single deploy tile (Issues #14, #37)', () => {
     const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-group-'));
     tempDirs.push(customDir);
 
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
     const tiles = groupCatalogTemplates(catalog.listTemplates());
 
-    // 12 templates collapse cleanly into 10 deploy tiles
+    // 13 templates collapse cleanly into 10 deploy tiles
     expect(tiles.map((t) => t.key)).toEqual([
       'ark-survival-ascended',
       'factorio',
@@ -110,14 +111,17 @@ describe('CatalogService & Built-in Game Templates', () => {
       'minecraft',
       'minecraft-curseforge',
       'minecraft-modrinth',
+      'minecraft-custom',
     ]);
     expect(mcTile.variants[0].variantLabel).toContain('Standard');
     expect(mcTile.variants[1].variantLabel).toBe('CurseForge Modpack');
     expect(mcTile.variants[2].variantLabel).toBe('Modrinth Modpack');
+    expect(mcTile.variants[3].variantLabel).toBe('Custom / Private Modpack');
 
-    // Backwards compatibility: both underlying template IDs remain independently resolvable
+    // Backwards compatibility: all underlying template IDs remain independently resolvable
     expect(catalog.getTemplate('minecraft')).not.toBeNull();
     expect(catalog.getTemplate('minecraft-curseforge')).not.toBeNull();
+    expect(catalog.getTemplate('minecraft-custom')).not.toBeNull();
 
     // Verify legacy YAML files on disk without group metadata are auto-normalized
     const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-legacy-'));
@@ -256,6 +260,7 @@ maintenance:
       'minecraft',
       'minecraft-curseforge',
       'minecraft-modrinth',
+      'minecraft-custom',
       'palworld',
       'satisfactory',
     ];
@@ -409,6 +414,7 @@ maintenance:
       'minecraft',
       'minecraft-curseforge',
       'minecraft-modrinth',
+      'minecraft-custom',
       'palworld',
       'satisfactory',
     ];
@@ -499,7 +505,14 @@ maintenance:
     }
 
     const legacyCatalog = new CatalogService(legacyDir, customDir);
-    for (const id of ['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'factorio', 'ark-survival-ascended']) {
+    for (const id of [
+      'minecraft',
+      'minecraft-curseforge',
+      'minecraft-modrinth',
+      'minecraft-custom',
+      'factorio',
+      'ark-survival-ascended',
+    ]) {
       const tpl = legacyCatalog.getTemplate(id);
       expect(tpl?.playerEvents?.joinRegex, `${id} should receive default joinRegex`).toBeTruthy();
       expect(tpl?.playerEvents?.leaveRegex, `${id} should receive default leaveRegex`).toBeTruthy();
@@ -534,7 +547,7 @@ maintenance:
     ]) {
       expect(legacyCatalog.getTemplate(id)?.steamStoreAppId, `${id} should receive default steamStoreAppId`).toBeGreaterThan(0);
     }
-    for (const id of ['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'windrose']) {
+    for (const id of ['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'minecraft-custom', 'windrose']) {
       expect(legacyCatalog.getTemplate(id)?.boxArtUrl, `${id} should receive default boxArtUrl`).toMatch(/^https:\/\//);
     }
   });

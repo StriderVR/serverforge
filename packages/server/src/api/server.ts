@@ -1,5 +1,7 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
@@ -90,6 +92,18 @@ import {
 import { BackupSchedulerService } from '../services/backup-scheduler.js';
 import { ConnectivityService } from '../services/connectivity-service.js';
 import { CurseForgeService, normalizeCurseForgeApiKey } from '../services/curseforge-service.js';
+import {
+  CustomModpackSecurityError,
+  CustomModpackTooLargeError,
+  CustomModpackValidationError,
+  deleteStagedModpack,
+  getStagedModpacksDir,
+  resolveStagedModpackPath,
+  sanitizeModpackFilename,
+  STAGED_SOURCE_PREFIX,
+  stageModpackStream,
+  streamZipUploadToDisk,
+} from '../services/custom-modpack-service.js';
 import { DiagnosticsService } from '../services/diagnostics-service.js';
 import { FactorioModsService } from '../services/factorio-mods-service.js';
 import { FactorioSavesService, type SpawnCreateMapFn } from '../services/factorio-saves-service.js';
@@ -1647,17 +1661,49 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
 
     try {
-      let inst = orchestrator.createInstance(parsed.data, req.authUser?.username || 'admin', 'web');
+      const rawCustomSource =
+        parsed.data.gameId === 'minecraft-custom'
+          ? String(parsed.data.config?.CUSTOM_PACK_SOURCE ?? '').trim()
+          : '';
+      if (rawCustomSource.toLowerCase().startsWith(STAGED_SOURCE_PREFIX)) {
+        const stagingRoot = getStagedModpacksDir(config.dataDir);
+        const stagedPath = resolveStagedModpackPath(rawCustomSource, stagingRoot);
+        if (!stagedPath || !fs.existsSync(stagedPath)) {
+          return reply.status(400).send({
+            error: 'Uploaded custom modpack ZIP was not found or expired. Please upload the .zip file again before deploying.',
+          });
+        }
+      }
+
+      const actor = req.authUser?.username || 'admin';
+      let inst = orchestrator.createInstance(parsed.data, actor, 'web');
+      try {
+        await orchestrator.materializeStagedCustomModpack(inst.id, actor);
+      } catch (materializeErr) {
+        // Roll back instance creation if staged modpack extraction fails so no orphan instance remains
+        try {
+          await orchestrator.deleteInstance(inst.id, actor);
+        } catch {
+          // ignore cleanup failure
+        }
+        throw materializeErr;
+      }
+
       if (parsed.data.startImmediately) {
         inst = await orchestrator.startInstance(inst.id, {
           temporary: false,
-          requestedBy: req.authUser?.username || 'admin',
+          requestedBy: actor,
           source: 'web',
         });
       }
       return reply.status(201).send(withJoinInfo(inst));
     } catch (err) {
-      const status = err instanceof GuardrailError ? 409 : 400;
+      const status =
+        err instanceof GuardrailError
+          ? 409
+          : err instanceof CustomModpackSecurityError
+            ? 403
+            : 400;
       return reply.status(status).send({ error: err instanceof Error ? err.message : 'Failed to create instance' });
     }
   });
@@ -3838,6 +3884,187 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     const serverDir = orchestrator.getServerContentDir(inst);
     const updates = await modrinth.checkAddonUpdates(serverDir, inst);
     return { updates };
+  });
+
+  // --- Custom / Private Minecraft Modpack Upload & Apply Routes ---
+
+  const mapCustomModpackErrorStatus = (err: unknown): number => {
+    if (err instanceof CustomModpackTooLargeError) return 413;
+    if (err instanceof CustomModpackSecurityError) return 403;
+    if (err instanceof GuardrailError) return 409;
+    if (err instanceof CustomModpackValidationError) return 400;
+    return 400;
+  };
+
+  app.get('/api/instances/:id/custom-modpack', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (!isMinecraftInstance(inst)) {
+      return reply.status(400).send({ error: 'Custom modpack management is only available for Minecraft instances.' });
+    }
+    const settings = db.getSettings(config.publicHost);
+    return {
+      installed: orchestrator.getInstanceCustomModpackInfo(inst.id),
+      maxModpackUploadMb: settings.maxModpackUploadMb,
+    };
+  });
+
+  app.delete('/api/uploads/modpack/:uploadId', { preHandler: requireAuth }, async (req, reply) => {
+    const { uploadId } = req.params as { uploadId: string };
+    try {
+      const stagingRoot = getStagedModpacksDir(config.dataDir);
+      const removed = deleteStagedModpack(uploadId, stagingRoot);
+      return { ok: true, removed };
+    } catch (err) {
+      return reply
+        .status(mapCustomModpackErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Failed to delete staged upload' });
+    }
+  });
+
+  // Encapsulated streaming upload plugin so multi-GB modpack ZIPs stream directly to disk
+  // without buffering in RAM or raising the 100 MB limit on regular file endpoints.
+  const MAX_POSSIBLE_MODPACK_BYTES = 16384 * 1024 * 1024;
+  await app.register(async (uploadScope) => {
+    uploadScope.removeContentTypeParser('application/octet-stream');
+    uploadScope.addContentTypeParser(
+      ['application/octet-stream', 'application/zip', 'application/x-zip-compressed'],
+      { bodyLimit: MAX_POSSIBLE_MODPACK_BYTES },
+      (_req, payload, done) => {
+        done(null, payload);
+      }
+    );
+
+    uploadScope.post(
+      '/api/uploads/modpack',
+      { preHandler: requireAuth, bodyLimit: MAX_POSSIBLE_MODPACK_BYTES },
+      async (req, reply) => {
+        const { filename = 'custom-modpack.zip' } = req.query as { filename?: string };
+        const stream = req.body as Readable | undefined;
+        if (!stream || typeof stream.on !== 'function') {
+          return reply
+            .status(400)
+            .send({ error: 'Binary ZIP upload stream (application/octet-stream or application/zip) is required.' });
+        }
+
+        const settings = db.getSettings(config.publicHost);
+        const maxMb = settings.maxModpackUploadMb;
+        const maxBytes = maxMb * 1024 * 1024;
+        const contentLenHeader = req.headers['content-length'];
+        const declaredLen = contentLenHeader ? Number.parseInt(String(contentLenHeader), 10) : NaN;
+        if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+          stream.resume();
+          return reply.status(413).send({
+            error: `Modpack upload (${Math.ceil(declaredLen / (1024 * 1024))} MB) exceeds the configured ${maxMb} MB limit. You can raise this limit in Settings -> General & Guardrails.`,
+          });
+        }
+
+        try {
+          const stagingRoot = getStagedModpacksDir(config.dataDir);
+          const result = await stageModpackStream(stream, filename, stagingRoot, maxMb);
+          db.addAuditLog({
+            actor: req.authUser?.username || 'admin',
+            source: 'web',
+            action: 'modpack.stage_upload',
+            details: `Staged custom modpack "${result.filename}" (${result.layout}, ${result.modCount} mod JAR(s), ${Math.round(result.sizeBytes / (1024 * 1024))} MB)`,
+          });
+          return reply.status(201).send(result);
+        } catch (err) {
+          return reply
+            .status(mapCustomModpackErrorStatus(err))
+            .send({ error: err instanceof Error ? err.message : 'Custom modpack upload failed' });
+        }
+      }
+    );
+
+    uploadScope.post(
+      '/api/instances/:id/custom-modpack/apply',
+      { preHandler: requireAuth, bodyLimit: MAX_POSSIBLE_MODPACK_BYTES },
+      async (req, reply) => {
+        const { id } = req.params as { id: string };
+        const { filename = 'custom-modpack.zip', mode = 'replace' } = req.query as {
+          filename?: string;
+          mode?: string;
+        };
+        const stream = req.body as Readable | undefined;
+        const drainStream = () => {
+          if (stream && typeof stream.resume === 'function') stream.resume();
+        };
+
+        const inst = orchestrator.getInstance(id);
+        if (!inst) {
+          drainStream();
+          return reply.status(404).send({ error: 'Instance not found' });
+        }
+        if (!isMinecraftInstance(inst)) {
+          drainStream();
+          return reply
+            .status(400)
+            .send({ error: 'Custom modpack ZIP installation is only available for Minecraft instances.' });
+        }
+        if (inst.status === 'running' || inst.status === 'starting' || inst.status === 'installing') {
+          drainStream();
+          return reply
+            .status(409)
+            .send({ error: 'Stop the server before installing or updating a custom modpack ZIP.' });
+        }
+        if (!stream || typeof stream.on !== 'function') {
+          return reply
+            .status(400)
+            .send({ error: 'Binary ZIP upload stream (application/octet-stream or application/zip) is required.' });
+        }
+
+        const applyMode = mode === 'merge' ? 'merge' : 'replace';
+        let cleanFilename: string;
+        try {
+          cleanFilename = sanitizeModpackFilename(filename);
+        } catch (err) {
+          drainStream();
+          return reply
+            .status(400)
+            .send({ error: err instanceof Error ? err.message : 'Invalid filename.' });
+        }
+        if (!cleanFilename.toLowerCase().endsWith('.zip')) {
+          drainStream();
+          return reply.status(400).send({ error: 'Custom modpacks must be uploaded as .zip archives.' });
+        }
+
+        const settings = db.getSettings(config.publicHost);
+        const maxMb = settings.maxModpackUploadMb;
+        const maxBytes = maxMb * 1024 * 1024;
+        const contentLenHeader = req.headers['content-length'];
+        const declaredLen = contentLenHeader ? Number.parseInt(String(contentLenHeader), 10) : NaN;
+        if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+          drainStream();
+          return reply.status(413).send({
+            error: `Modpack upload (${Math.ceil(declaredLen / (1024 * 1024))} MB) exceeds the configured ${maxMb} MB limit. You can raise this limit in Settings -> General & Guardrails.`,
+          });
+        }
+
+        const tmpDir = path.join(config.dataDir, 'tmp');
+        fs.mkdirSync(tmpDir, { recursive: true });
+        const tmpZip = path.join(tmpDir, `apply-modpack-${crypto.randomUUID()}.zip`);
+
+        try {
+          await streamZipUploadToDisk(stream, tmpZip, maxBytes, maxMb);
+          const result = await orchestrator.applyCustomModpackToInstance(
+            inst.id,
+            tmpZip,
+            cleanFilename,
+            applyMode,
+            req.authUser?.username || 'admin'
+          );
+          return reply.status(200).send(result);
+        } catch (err) {
+          return reply
+            .status(mapCustomModpackErrorStatus(err))
+            .send({ error: err instanceof Error ? err.message : 'Failed to apply custom modpack ZIP' });
+        } finally {
+          fs.rmSync(tmpZip, { force: true });
+        }
+      }
+    );
   });
 
   // --- One-Click Game Server & Modpack Updater Routes (Issue #13) ---

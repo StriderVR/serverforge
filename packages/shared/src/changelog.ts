@@ -14,6 +14,18 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.8',
+    title: 'Custom / Private Minecraft Modpacks, Multi-GB ZIP Uploads & Bulk Mod Manager',
+    summary:
+      'Adds first-class support for hosting private or unpublished Minecraft modpacks not listed on CurseForge or Modrinth, with streamed multi-GB ZIP uploads, automatic Forge/NeoForge/Fabric setup, safe world-preserving updates, and bulk .jar mod uploads.',
+    added: [
+      'Minecraft Custom / Private Modpack Edition: a new 4th edition under Minecraft in One-Click Deploy with drag-and-drop ZIP uploads, live progress bars, and smart layout detection (Full Server Packs, mods/ + config/ + kubejs/ bundles, or flat .jar mod archives).',
+      'Automatic Modloader & Java Setup for Content Bundles: when a custom ZIP only includes mods/ & config/ (or flat .jar files), ServerForge automatically organizes the mods and installs the selected Forge, NeoForge, or Fabric server plus matching Java 8/17/21/25 runtime.',
+      'Safe Custom Modpack Updates & Bulk .jar Upload in Manage → Mods: upload updated private modpack ZIPs in Replace (keep worlds, server.properties, whitelist, ops & JVM args) or Merge mode, and bulk-upload multiple .jar mods/plugins at once.',
+      'Configurable Max Custom Modpack Upload Size (Settings → General & Guardrails): defaults to 2 GB (covering ATM-sized packs) and can be raised up to 16 GB with 1-click presets, streamed directly to disk with Zip-Slip & unsafe-executable protection.',
+    ],
+  },
+  {
     version: '1.10.7',
     title: 'Project Zomboid Vanilla vs Steam Workshop (Modded) in One-Click Deploy',
     summary:

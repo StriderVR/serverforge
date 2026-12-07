@@ -8,6 +8,9 @@ import type {
   BackupRecord,
   CrashSummary,
   CreateInstanceInput,
+  CustomModpackApplyMode,
+  CustomModpackApplyResult,
+  CustomModpackInstalledInfo,
   GameTemplate,
   ImportServerInput,
   InstanceRuntimeStats,
@@ -38,6 +41,15 @@ import { ConsoleLogBuffer } from '../runtimes/runtime-adapter.js';
 import type { RuntimeManager } from '../runtimes/runtime-manager.js';
 import { extractZipSafely } from './backup-scheduler.js';
 import { parseCurseForgeUrl, type CurseForgeService } from './curseforge-service.js';
+import {
+  applyCustomModpackZip,
+  deleteStagedModpack,
+  getStagedModpacksDir,
+  readInstalledCustomModpackInfo,
+  readStagedModpackFilename,
+  resolveStagedModpackPath,
+  STAGED_SOURCE_PREFIX,
+} from './custom-modpack-service.js';
 import type { DiagnosticsService } from './diagnostics-service.js';
 import type { FirewallService } from './firewall-service.js';
 import { enableRconInServerProperties } from './import-service.js';
@@ -472,7 +484,11 @@ export class ServerOrchestrator extends EventEmitter {
     }
 
     // Safely enable RCON inside server.properties for Minecraft servers if requested
-    const isMinecraft = template.id === 'minecraft' || template.id === 'minecraft-curseforge';
+    const isMinecraft =
+      template.id === 'minecraft' ||
+      template.id === 'minecraft-curseforge' ||
+      template.id === 'minecraft-modrinth' ||
+      template.id === 'minecraft-custom';
     if (isMinecraft && input.enableRcon !== false) {
       const rconPort = ports.rcon ?? 25575;
       const rconPassword = String(config.RCON_PASSWORD || this.generateSecret(16));
@@ -883,7 +899,9 @@ export class ServerOrchestrator extends EventEmitter {
     const neededJava = parseRequiredJavaFromCrashLogs(logTail) ?? crashAnalysis?.requiredJavaMajor ?? null;
     if (
       neededJava !== null &&
-      (cur.gameId === 'minecraft-curseforge' || 'JAVA_IMAGE_TAG' in cur.config)
+      (cur.gameId === 'minecraft-curseforge' ||
+        cur.gameId === 'minecraft-custom' ||
+        'JAVA_IMAGE_TAG' in cur.config)
     ) {
       const currentMajor = javaTagToMajor(String(cur.config.JAVA_IMAGE_TAG ?? 'java21'));
       if (neededJava > currentMajor) {
@@ -2631,6 +2649,116 @@ export class ServerOrchestrator extends EventEmitter {
       this.appendLog(instance.id, `[Update] Failed: ${msg}`);
       throw err;
     }
+  }
+
+  getInstanceCustomModpackInfo(instanceId: string): CustomModpackInstalledInfo | null {
+    const instance = this.db.getInstanceById(instanceId);
+    if (!instance) {
+      throw new Error('Server instance not found.');
+    }
+    const serverDir = this.getServerContentDir(instance);
+    return readInstalledCustomModpackInfo(serverDir);
+  }
+
+  /**
+   * Immediately extracts a `staged://<uploadId>` custom modpack archive into the instance's
+   * server content directory right after deployment so it never expires in staging and works
+   * for both Native ("Deploy Ready / Boot Later") and Docker runtimes.
+   */
+  async materializeStagedCustomModpack(
+    instanceId: string,
+    actor = 'admin'
+  ): Promise<CustomModpackApplyResult | null> {
+    const instance = this.db.getInstanceById(instanceId);
+    if (!instance) return null;
+    const rawSource = String(instance.config.CUSTOM_PACK_SOURCE ?? '').trim();
+    if (!rawSource.toLowerCase().startsWith(STAGED_SOURCE_PREFIX)) {
+      return null;
+    }
+
+    const stagingRoot = getStagedModpacksDir(this.config.dataDir);
+    const stagedPath = resolveStagedModpackPath(rawSource, stagingRoot);
+    if (!stagedPath || !fs.existsSync(stagedPath)) {
+      throw new Error(
+        'Staged custom modpack upload was not found or expired. Please re-upload the .zip file.'
+      );
+    }
+
+    const uploadId = rawSource.slice(STAGED_SOURCE_PREFIX.length).trim();
+    const filename = readStagedModpackFilename(uploadId, stagingRoot) ?? 'custom-modpack.zip';
+    const serverDir = this.getServerContentDir(instance);
+    const result = await applyCustomModpackZip({
+      zipPath: stagedPath,
+      serverDir,
+      filename,
+      mode: 'replace',
+      source: rawSource,
+      onLog: (line) => this.appendLog(instance.id, line),
+    });
+
+    try {
+      deleteStagedModpack(uploadId, stagingRoot);
+    } catch {
+      // non-fatal
+    }
+
+    this.db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'instance.custom_modpack_apply',
+      instanceId: instance.id,
+      details: `Extracted custom modpack "${filename}" (${result.layout}, ${result.modCount} mod JAR(s))`,
+    });
+
+    return result;
+  }
+
+  /**
+   * Safely installs or updates a custom/unpublished modpack `.zip` onto a stopped Minecraft instance,
+   * preserving existing worlds (including custom `level-name`), `server.properties`, `whitelist.json`,
+   * `ops.json`, `banned-*.json`, `eula.txt`, and `user_jvm_args.txt`.
+   */
+  async applyCustomModpackToInstance(
+    instanceId: string,
+    zipPath: string,
+    filename: string,
+    mode: CustomModpackApplyMode = 'replace',
+    actor = 'admin'
+  ): Promise<CustomModpackApplyResult> {
+    const instance = this.db.getInstanceById(instanceId);
+    if (!instance) {
+      throw new Error('Server instance not found.');
+    }
+    if (!isMinecraftInstance(instance)) {
+      throw new Error('Custom modpack ZIP installation is only available for Minecraft instances.');
+    }
+    if (
+      instance.status === 'running' ||
+      instance.status === 'starting' ||
+      instance.status === 'installing'
+    ) {
+      throw new GuardrailError('Stop the server before installing or updating a custom modpack ZIP.');
+    }
+
+    const serverDir = this.getServerContentDir(instance);
+    const result = await applyCustomModpackZip({
+      zipPath,
+      serverDir,
+      filename,
+      mode,
+      source: `upload://${filename}`,
+      onLog: (line) => this.appendLog(instance.id, line),
+    });
+
+    this.db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'instance.custom_modpack_apply',
+      instanceId: instance.id,
+      details: `Applied custom modpack "${filename}" (${result.layout}, ${mode} mode, ${result.modCount} mod JAR(s))`,
+    });
+
+    return result;
   }
 
   /**

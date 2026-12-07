@@ -17,9 +17,11 @@ export function isMinecraftInstance(instance: Pick<ServerInstance, 'gameId' | 'c
     instance.gameId === 'minecraft' ||
     instance.gameId === 'minecraft-curseforge' ||
     instance.gameId === 'minecraft-modrinth' ||
+    instance.gameId === 'minecraft-custom' ||
     'SERVER_TYPE' in instance.config ||
     'CF_SLUG' in instance.config ||
-    'MR_PROJECT_ID' in instance.config
+    'MR_PROJECT_ID' in instance.config ||
+    'CUSTOM_PACK_SOURCE' in instance.config
   );
 }
 

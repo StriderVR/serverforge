@@ -195,7 +195,8 @@ export function resolveInstanceExecutablePath(
   } else if (
     instance.gameId === 'minecraft' ||
     instance.gameId === 'minecraft-curseforge' ||
-    instance.gameId === 'minecraft-modrinth'
+    instance.gameId === 'minecraft-modrinth' ||
+    instance.gameId === 'minecraft-custom'
   ) {
     const javaRoot = path.join(toolsDir, 'java');
     const tag = String(instance.config.JAVA_IMAGE_TAG ?? '').toLowerCase();

@@ -6,6 +6,15 @@ import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import type { GameTemplate, InstanceRuntimeStats, ServerInstance } from '@serverforge/shared';
 import { buildTemplateVariables, renderTemplateString } from '../catalog/catalog-service.js';
 import type { QueryService } from '../query/query-service.js';
+import {
+  applyCustomModpackZip,
+  CUSTOM_PACK_METADATA_FILE,
+  deleteStagedModpack,
+  getStagedModpacksDir,
+  readStagedModpackFilename,
+  resolveStagedModpackPath,
+  STAGED_SOURCE_PREFIX,
+} from '../services/custom-modpack-service.js';
 import type { CurseForgeService } from '../services/curseforge-service.js';
 import { resolveInstanceExecutablePath } from '../services/firewall-service.js';
 import { parsePropertiesFile } from '../services/import-service.js';
@@ -660,6 +669,8 @@ const PRESERVED_MODPACK_ROOT_ENTRIES = new Set([
   'crash-reports',
   'backups',
   '.serverforge-modrinth.json',
+  '.serverforge-modpack.json',
+  CUSTOM_PACK_METADATA_FILE,
 ]);
 
 const MODPACK_REPLACE_DIRS = new Set([
@@ -1490,6 +1501,213 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     };
   }
 
+  public async prepareCustomModpack(
+    instance: ServerInstance,
+    serverDir: string,
+    onLog: (line: string) => void,
+    onStatus?: (status: 'installing' | 'starting') => void,
+    javaOverride?: DetectedJava
+  ): Promise<NativeLaunchPlan> {
+    const packSource = String(instance.config.CUSTOM_PACK_SOURCE ?? '').trim();
+    const metaPath = path.join(serverDir, CUSTOM_PACK_METADATA_FILE);
+    const alreadyExtracted =
+      fs.existsSync(metaPath) ||
+      Boolean(findNativeMinecraftLauncher(serverDir, 'java', instance.memoryLimitMb));
+
+    if (!alreadyExtracted && packSource) {
+      onStatus?.('installing');
+      const stagingRoot = getStagedModpacksDir(this.dataDir);
+      const stagedPath = resolveStagedModpackPath(packSource, stagingRoot);
+
+      if (stagedPath) {
+        if (!fs.existsSync(stagedPath)) {
+          throw new Error(
+            'Staged custom modpack upload was not found (it may have expired or already been installed). Re-upload your .zip in Manage -> Mods / Plugins / Datapacks.'
+          );
+        }
+        const uploadId = packSource.slice(STAGED_SOURCE_PREFIX.length).trim();
+        const origFilename = readStagedModpackFilename(uploadId, stagingRoot) ?? 'custom-modpack.zip';
+        await applyCustomModpackZip({
+          zipPath: stagedPath,
+          serverDir,
+          filename: origFilename,
+          mode: 'replace',
+          source: packSource,
+          onLog,
+        });
+        try {
+          deleteStagedModpack(uploadId, stagingRoot);
+        } catch {
+          // non-fatal
+        }
+      } else if (/^https?:\/\//i.test(packSource)) {
+        const tmpZip = path.join(serverDir, '.serverforge-custom-download.zip');
+        try {
+          onLog('[Custom Modpack] Downloading custom modpack ZIP...');
+          await this.streamDownloadToFile(packSource, tmpZip, onLog, 'Custom Modpack');
+          let urlFilename = 'custom-modpack.zip';
+          try {
+            const parsedUrl = new URL(packSource);
+            const base = path.posix.basename(parsedUrl.pathname);
+            if (base && base.toLowerCase().endsWith('.zip')) urlFilename = base;
+          } catch {
+            // keep default filename
+          }
+          await applyCustomModpackZip({
+            zipPath: tmpZip,
+            serverDir,
+            filename: urlFilename,
+            mode: 'replace',
+            source: packSource,
+            onLog,
+          });
+        } finally {
+          fs.rmSync(tmpZip, { force: true });
+        }
+      } else if (fs.existsSync(packSource)) {
+        const st = fs.statSync(packSource);
+        if (!st.isFile() || !packSource.toLowerCase().endsWith('.zip')) {
+          throw new Error(
+            'CUSTOM_PACK_SOURCE must point to a .zip archive. To host an existing unpacked folder on disk, use Smart Server Import.'
+          );
+        }
+        await applyCustomModpackZip({
+          zipPath: packSource,
+          serverDir,
+          filename: path.basename(packSource),
+          mode: 'replace',
+          source: packSource,
+          onLog,
+        });
+      } else {
+        throw new Error(`Custom modpack source not found: ${packSource}`);
+      }
+    }
+
+    const flavor = String(instance.config.SERVER_TYPE ?? 'FORGE').trim().toUpperCase();
+    const mcVersion = String(instance.config.MC_VERSION ?? '1.20.1').trim();
+    const loaderVersion = String(instance.config.LOADER_VERSION ?? '').trim() || undefined;
+    const rawJavaTag = String(instance.config.JAVA_IMAGE_TAG ?? 'latest').trim().toLowerCase();
+    const explicitJavaTag = rawJavaTag && rawJavaTag !== 'latest' && rawJavaTag !== 'auto' ? rawJavaTag : '';
+
+    let requiredMajor = explicitJavaTag
+      ? javaTagToMajor(explicitJavaTag)
+      : recommendJavaMajorForMcVersion(mcVersion);
+    const detectedFromDir = detectRequiredJavaMajorFromServerDir(serverDir);
+    if (detectedFromDir !== null && (!explicitJavaTag || detectedFromDir > requiredMajor)) {
+      if (detectedFromDir > requiredMajor) {
+        onLog(
+          `[Java] Detected pack files requiring Java ${detectedFromDir} in server directory (was Java ${requiredMajor}) — upgrading runtime automatically.`
+        );
+      }
+      requiredMajor = detectedFromDir;
+    }
+    const detectedFromCrash = parseRequiredJavaFromCrashLogs(instance.lastCrash?.logTail ?? []);
+    if (detectedFromCrash !== null && detectedFromCrash > requiredMajor) {
+      onLog(
+        `[Java] Previous crash log indicated Java ${detectedFromCrash} is required — upgrading runtime automatically.`
+      );
+      requiredMajor = detectedFromCrash;
+    }
+
+    let java =
+      javaOverride ??
+      (await ensureJavaRuntime(requiredMajor, this.toolsDir, onLog, {
+        fetchImpl: this.fetchImpl,
+      }));
+
+    let launcher = findNativeMinecraftLauncher(
+      serverDir,
+      java.javaBin,
+      instance.memoryLimitMb,
+      process.platform,
+      java.major
+    );
+
+    if (!launcher) {
+      const installerJar = findForgeOrNeoForgeInstallerJar(serverDir);
+      if (installerJar) {
+        onStatus?.('installing');
+        await this.runModloaderInstaller(installerJar, serverDir, java, onLog);
+        launcher = findNativeMinecraftLauncher(
+          serverDir,
+          java.javaBin,
+          instance.memoryLimitMb,
+          process.platform,
+          java.major
+        );
+      }
+    }
+
+    if (!launcher) {
+      onStatus?.('installing');
+      if (flavor === 'AUTO_DETECT') {
+        throw new Error(
+          'No runnable server script, server JAR, or Forge/NeoForge installer was found in the custom modpack. Set Modloader (FORGE, NEOFORGE, or FABRIC) and Minecraft Version in Configuration (or switch loaders in Version & Updates) so ServerForge can install the modloader automatically.'
+        );
+      }
+
+      const loaderKind = parseMinecraftLoaderKind(flavor);
+      if (!loaderKind) {
+        throw new Error(
+          `Unsupported modloader "${flavor}" for Custom Modpack. Choose FORGE, NEOFORGE, FABRIC, PAPER, or VANILLA.`
+        );
+      }
+
+      const loaderService = new MinecraftLoaderService(this.fetchImpl);
+      onLog(
+        `[Custom Modpack] No bundled server launcher found — auto-installing ${loaderKind} for Minecraft ${mcVersion}${loaderVersion ? ` (${loaderVersion})` : ''}...`
+      );
+      const resolved = await loaderService.resolveLoaderDownload(loaderKind, mcVersion, loaderVersion);
+
+      if (!javaOverride && resolved.requiredJavaMajor !== java.major) {
+        onLog(
+          `[Java] Resolved ${resolved.loader} ${resolved.mcVersion} requires Java ${resolved.requiredJavaMajor} (current: Java ${java.major}) — selecting matching JRE automatically.`
+        );
+        java = await ensureJavaRuntime(resolved.requiredJavaMajor, this.toolsDir, onLog, {
+          fetchImpl: this.fetchImpl,
+        });
+      }
+
+      const destPath = path.join(serverDir, resolved.filename);
+      onLog(
+        `[Custom Modpack] Downloading ${resolved.loader} ${resolved.mcVersion}${resolved.loaderVersion ? ` (${resolved.loaderVersion})` : ''} -> ${resolved.filename}...`
+      );
+      await this.streamDownloadToFile(
+        resolved.downloadUrl,
+        destPath,
+        onLog,
+        `${resolved.loader} ${resolved.mcVersion}`
+      );
+
+      if (resolved.installerKind === 'modloader_installer') {
+        await this.runModloaderInstaller(resolved.filename, serverDir, java, onLog);
+      }
+
+      launcher = findNativeMinecraftLauncher(
+        serverDir,
+        java.javaBin,
+        instance.memoryLimitMb,
+        process.platform,
+        java.major
+      );
+    }
+
+    writeMinecraftBaseConfig(serverDir, instance, 'ServerForge Custom Modpack', java.major, onLog);
+
+    if (!launcher) {
+      throw new Error(
+        `No runnable server startup script (.bat/.ps1/.sh), Forge/NeoForge args file, or server .jar was found in ${serverDir}. Verify your custom modpack ZIP or configure Modloader & Minecraft Version.`
+      );
+    }
+
+    onStatus?.('starting');
+    return {
+      ...launcher,
+      extraEnv: buildJavaEnv(process.env, java),
+    };
+  }
+
   public async prepareFactorioServer(
     instance: ServerInstance,
     serverDir: string,
@@ -1878,6 +2096,8 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         customLaunch = await this.prepareCurseForgeServerPack(instance, serverDir, onLog, onStatus);
       } else if (template.id === 'minecraft-modrinth') {
         customLaunch = await this.prepareModrinthModpack(instance, serverDir, onLog, onStatus);
+      } else if (template.id === 'minecraft-custom') {
+        customLaunch = await this.prepareCustomModpack(instance, serverDir, onLog, onStatus);
       } else if (nativeSpec.installer === 'java') {
         customLaunch = await this.prepareJavaMinecraftServer(instance, serverDir, onLog, onStatus);
       } else if (template.id === 'factorio' || nativeSpec.installer === 'download') {
@@ -1965,7 +2185,8 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       const isMinecraftGame =
         instance.gameId === 'minecraft' ||
         instance.gameId === 'minecraft-curseforge' ||
-        instance.gameId === 'minecraft-modrinth';
+        instance.gameId === 'minecraft-modrinth' ||
+        instance.gameId === 'minecraft-custom';
 
       if (customLaunch?.wslUdpBridge) {
         firewallTargetExe = process.execPath;
