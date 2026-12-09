@@ -508,6 +508,8 @@ export const api = {
     request<InstanceWithJoin>(`/api/instances/${id}/stop`, { method: 'POST', body: '{}' }),
   restartInstance: (id: string) =>
     request<InstanceWithJoin>(`/api/instances/${id}/restart`, { method: 'POST', body: '{}' }),
+  unflagInstance: (id: string) =>
+    request<InstanceWithJoin>(`/api/instances/${id}/unflag`, { method: 'POST', body: '{}' }),
   sendCommand: (id: string, command: string) =>
     request<{ ok: boolean; response: string | null }>(`/api/instances/${id}/command`, {
       method: 'POST',

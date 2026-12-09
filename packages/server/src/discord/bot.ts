@@ -958,6 +958,20 @@ export class DiscordBotService {
     }
   }
 
+  /**
+   * Posts a Flagged Server alert card with Admin quick action buttons to the Admin Channel (#232).
+   */
+  async postFlagAlertCard(inst: ServerInstance): Promise<void> {
+    const card = this.handler.buildFlagAlertCardPayload(inst);
+    await this.sendAdminNotice('approvals', {
+      title: card.title,
+      description: card.description,
+      color: card.color,
+      fields: card.fields,
+      components: this.buildButtonRows(card.buttonRows),
+    });
+  }
+
   private startBackgroundTimers(): void {
     this.stopBackgroundTimers();
 
@@ -1605,6 +1619,26 @@ export class DiscordBotService {
       return;
     }
 
+    // 2b. Flag Issue Modal (#232)
+    if (customId.startsWith('sf:modal_flag:')) {
+      const instanceId = customId.slice('sf:modal_flag:'.length);
+      const reason = interaction.fields.getTextInputValue('reason').trim();
+      const res = this.handler.handleFlagSubmission(actor, instanceId, reason);
+      const card = this.handler.buildServerCardPayload(actor, instanceId, {
+        notice: res.message,
+        noticeTone: res.ok ? 'warn' : 'error',
+      });
+      if (interaction.isFromMessage()) {
+        await interaction.update(this.buildServerCardReply(card));
+      } else {
+        await interaction.reply({ ...this.buildServerCardReply(card), ephemeral: true });
+      }
+      if (res.ok && res.instance) {
+        await this.postFlagAlertCard(res.instance);
+      }
+      return;
+    }
+
     // 3. New Server Modal from 2-Step Wizard (RAM comes from dropdown draft) (#46, #87, #89, #222)
     if (customId.startsWith('sf:modal_create_draft:') || customId.startsWith('sf:modal_create:')) {
       await interaction.deferReply({ ephemeral: true });
@@ -1899,6 +1933,93 @@ export class DiscordBotService {
           )
         );
       await interaction.showModal(modal);
+      return;
+    }
+
+    if (action === 'card_flag_modal' && targetId) {
+      const inst = this.orchestrator.getInstance(targetId);
+      if (!inst) {
+        await interaction.reply({ content: 'Server not found.', ephemeral: true });
+        return;
+      }
+      if (inst.flag) {
+        const card = this.handler.buildServerCardPayload(actor, targetId, {
+          notice: `Already flagged by **${inst.flag.flaggedBy}** — awaiting Admin review.`,
+          noticeTone: 'warn',
+        });
+        await interaction.update(this.buildServerCardReply(card));
+        return;
+      }
+      const modalTitle = `Flag Issue — ${inst.name}`.slice(0, 45);
+      const modal = new ModalBuilder()
+        .setCustomId(`sf:modal_flag:${targetId}`)
+        .setTitle(modalTitle)
+        .addComponents(
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder()
+              .setCustomId('reason')
+              .setLabel('What is wrong with this server?')
+              .setPlaceholder('e.g., Crashing on join, lagging badly, outdated modpack, abusive server name')
+              .setStyle(TextInputStyle.Paragraph)
+              .setRequired(true)
+              .setMinLength(3)
+              .setMaxLength(400)
+          )
+        );
+      await interaction.showModal(modal);
+      return;
+    }
+
+    if (action === 'card_unflag' && targetId) {
+      await interaction.deferUpdate();
+      const res = await this.handler.handleAdminFlagAction(actor, 'unflag', targetId);
+      const card = this.handler.buildServerCardPayload(actor, targetId, {
+        notice: res.summary,
+        noticeTone: res.ok ? 'success' : 'error',
+      });
+      await interaction.editReply(this.buildServerCardReply(card));
+      return;
+    }
+
+    if (
+      (action === 'flag_restart' ||
+        action === 'flag_stop' ||
+        action === 'flag_restrict' ||
+        action === 'flag_unflag') &&
+      targetId
+    ) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordAdminAccess(actor, settings)) {
+        await interaction.reply({
+          content: 'Only Discord Admins or configured Admin Roles can act on flagged servers.',
+          ephemeral: true,
+        });
+        return;
+      }
+      await interaction.deferUpdate();
+      const flagAction = action.slice('flag_'.length) as 'restart' | 'stop' | 'restrict' | 'unflag';
+      const res = await this.handler.handleAdminFlagAction(actor, flagAction, targetId);
+      if (res.instance) {
+        const card = this.handler.buildFlagAlertCardPayload(res.instance, res.resolved ? res.summary : undefined);
+        await interaction.editReply({
+          embeds: [this.buildEmbed(card)],
+          components: this.buildButtonRows(card.buttonRows),
+        });
+      } else {
+        await interaction.editReply({
+          embeds: [
+            this.buildEmbed({
+              title: res.ok ? '✅ Flag Resolved' : '❌ Action Failed',
+              description: res.summary,
+              color: res.ok ? 0x22c55e : 0xef4444,
+            }),
+          ],
+          components: [],
+        });
+      }
+      if (res.ok) {
+        this.scheduleStatusPanelUpdate();
+      }
       return;
     }
 

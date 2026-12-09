@@ -283,11 +283,10 @@ export function canAccessDiscordInstance(
 
 export function canStopFromDiscord(
   actor: DiscordActorContext,
-  instance: ServerInstance,
+  _instance: ServerInstance,
   settings: SystemSettings
 ): boolean {
-  if (hasDiscordAdminAccess(actor, settings)) return true;
-  return Boolean(instance.activeLease?.requestedById && instance.activeLease.requestedById === actor.userId);
+  return hasDiscordAdminAccess(actor, settings);
 }
 
 export interface DiscordRamDropdownOption {
@@ -752,7 +751,8 @@ export class DiscordCommandHandler {
       return {
         ok: false,
         title: 'Permission Denied',
-        description: 'Only the person who started this temporary session or an admin can stop it.',
+        description:
+          'Only Discord Admins can stop a running server. If there is an issue, click **🚩 Flag** to alert an Admin.',
         color: COLOR_RED,
         ephemeral: true,
       };
@@ -1720,6 +1720,14 @@ export class DiscordCommandHandler {
       });
     }
 
+    if (inst.flag) {
+      fields.push({
+        name: '🚩 Flagged for Admin Review',
+        value: truncateDiscordText(`Reported by **${inst.flag.flaggedBy}**: ${inst.flag.reason}`, 300),
+        inline: false,
+      });
+    }
+
     const descriptionLines: string[] = [];
     if (options.notice) {
       const icon =
@@ -1743,7 +1751,7 @@ export class DiscordCommandHandler {
       );
     }
 
-    // Row 1: Player-facing controls
+    // Row 1: Player-facing controls (up to 5 buttons max)
     const playerRow: StatusPanelButtonSpec[] = [];
     if (effectiveStatus === 'stopped' || effectiveStatus === 'error') {
       if (canBoot) {
@@ -1782,10 +1790,27 @@ export class DiscordCommandHandler {
       style: 'secondary',
       disabled: Boolean(options.isBooting),
     });
+    if (playerRow.length < 5) {
+      playerRow.push(
+        inst.flag
+          ? {
+              customId: `sf:card_flag_modal:${inst.id}`,
+              label: '🚩 Flagged',
+              style: 'secondary',
+              disabled: true,
+            }
+          : {
+              customId: `sf:card_flag_modal:${inst.id}`,
+              label: '🚩 Flag',
+              style: 'danger',
+              disabled: Boolean(options.isBooting),
+            }
+      );
+    }
 
     const buttonRows: StatusPanelButtonSpec[][] = [playerRow];
 
-    // Row 2: Role-aware Admin Controls (#192) — ONLY rendered for Guild Admins / configured Admin Roles
+    // Row 2: Role-aware Admin Controls (#192, #232) — ONLY rendered for Guild Admins / configured Admin Roles
     if (isAdmin && !options.isBooting) {
       const adminRow: StatusPanelButtonSpec[] = [
         { customId: `sf:card_backup:${inst.id}`, label: 'Backup Now', style: 'secondary' },
@@ -1812,6 +1837,13 @@ export class DiscordCommandHandler {
           });
         }
       }
+      if (inst.flag && adminRow.length < 5) {
+        adminRow.push({
+          customId: `sf:card_unflag:${inst.id}`,
+          label: '✅ Unflag',
+          style: 'success',
+        });
+      }
       buttonRows.push(adminRow);
     }
 
@@ -1835,6 +1867,176 @@ export class DiscordCommandHandler {
       color,
       fields,
       buttonRows,
+    };
+  }
+
+  /**
+   * Handles a Discord user submitting the Flag Issue modal (#232).
+   */
+  handleFlagSubmission(
+    actor: DiscordActorContext,
+    instanceId: string,
+    reason: string
+  ): { ok: boolean; instance: ServerInstance | null; message: string } {
+    const settings = this.db.getSettings(this.config.publicHost);
+    const inst = this.orchestrator.getInstance(instanceId);
+    if (!inst || !inst.discordEnabled || !canAccessDiscordInstance(actor, inst.id, settings)) {
+      return { ok: false, instance: null, message: 'Server not found or unavailable.' };
+    }
+    try {
+      const flagged = this.orchestrator.flagInstance(
+        inst.id,
+        { reason, flaggedBy: actor.username, flaggedById: actor.userId },
+        'discord'
+      );
+      return {
+        ok: true,
+        instance: flagged,
+        message: `Flagged **${flagged.name}** for Admin review. Admins have been notified.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        instance: inst,
+        message: err instanceof Error ? err.message : 'Unable to flag server.',
+      };
+    }
+  }
+
+  /**
+   * Handles Admin quick action buttons on a Flagged Server alert card in the Admin Channel (#232).
+   */
+  async handleAdminFlagAction(
+    actor: DiscordActorContext,
+    action: 'restart' | 'stop' | 'restrict' | 'unflag',
+    instanceId: string
+  ): Promise<{ ok: boolean; instance: ServerInstance | null; summary: string; resolved: boolean }> {
+    const settings = this.db.getSettings(this.config.publicHost);
+    if (!hasDiscordAdminAccess(actor, settings)) {
+      return {
+        ok: false,
+        instance: null,
+        summary: 'Only Discord Admins can act on flagged servers.',
+        resolved: false,
+      };
+    }
+    const inst = this.orchestrator.getInstance(instanceId);
+    if (!inst) {
+      return { ok: false, instance: null, summary: 'Server instance no longer exists.', resolved: true };
+    }
+
+    try {
+      if (action === 'unflag') {
+        const updated = this.orchestrator.unflagInstance(inst.id, actor.username, 'discord');
+        return {
+          ok: true,
+          instance: updated,
+          summary: `Unflagged and resolved by **${actor.username}**.`,
+          resolved: true,
+        };
+      }
+      if (action === 'stop') {
+        if (inst.status !== 'stopped') {
+          await this.orchestrator.stopInstance(inst.id, actor.username, 'discord', 'Stopped from Flagged Alert');
+        }
+        const updated = this.orchestrator.unflagInstance(inst.id, actor.username, 'discord');
+        return {
+          ok: true,
+          instance: updated,
+          summary: `Saved, stopped, and unflagged by **${actor.username}**.`,
+          resolved: true,
+        };
+      }
+      if (action === 'restart') {
+        if (inst.status === 'running') {
+          await this.orchestrator.restartInstance(inst.id, actor.username);
+        }
+        const updated = this.orchestrator.unflagInstance(inst.id, actor.username, 'discord');
+        return {
+          ok: true,
+          instance: updated,
+          summary: `Restarted and unflagged by **${actor.username}**.`,
+          resolved: true,
+        };
+      }
+      // action === 'restrict'
+      const curRestricted = new Set(settings.discordRestrictedInstanceIds ?? []);
+      curRestricted.add(inst.id);
+      this.db.saveSettings(
+        { discordRestrictedInstanceIds: Array.from(curRestricted) },
+        this.config.publicHost
+      );
+      const updated = this.orchestrator.unflagInstance(inst.id, actor.username, 'discord');
+      return {
+        ok: true,
+        instance: updated,
+        summary: `Restricted to Admins only and unflagged by **${actor.username}**.`,
+        resolved: true,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        instance: this.orchestrator.getInstance(instanceId),
+        summary: err instanceof Error ? err.message : 'Admin action failed.',
+        resolved: false,
+      };
+    }
+  }
+
+  /**
+   * Builds the Admin Channel alert card for a flagged server (and its resolved state once acted on, #232).
+   */
+  buildFlagAlertCardPayload(
+    inst: ServerInstance,
+    resolvedSummary?: string
+  ): {
+    title: string;
+    description: string;
+    color: number;
+    fields: Array<{ name: string; value: string; inline?: boolean }>;
+    buttonRows: StatusPanelButtonSpec[][];
+  } {
+    const template = this.catalog.getTemplate(inst.gameId);
+    const settings = this.db.getSettings(this.config.publicHost);
+    const isRestricted = (settings.discordRestrictedInstanceIds ?? []).includes(inst.id);
+    const flag = inst.flag;
+
+    const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+      { name: 'Server', value: `**${inst.name}**`, inline: true },
+      { name: 'Game', value: template?.name ?? inst.gameId, inline: true },
+      { name: 'Status', value: inst.status.toUpperCase(), inline: true },
+    ];
+    if (flag) {
+      fields.push({ name: 'Reported By', value: `**${flag.flaggedBy}**`, inline: true });
+      fields.push({ name: 'Reason', value: truncateDiscordText(flag.reason, 450), inline: false });
+    }
+
+    if (resolvedSummary || !flag) {
+      return {
+        title: truncateDiscordText(`✅ Flag Resolved — ${inst.name}`, DISCORD_EMBED_TITLE_MAX),
+        description: resolvedSummary ?? 'This server flag has been cleared.',
+        color: COLOR_GREEN,
+        fields,
+        buttonRows: [],
+      };
+    }
+
+    const row: StatusPanelButtonSpec[] = [];
+    if (inst.status === 'running') {
+      row.push({ customId: `sf:flag_restart:${inst.id}`, label: '🔄 Restart', style: 'primary' });
+      row.push({ customId: `sf:flag_stop:${inst.id}`, label: '⏹ Save & Stop', style: 'danger' });
+    }
+    if (!isRestricted) {
+      row.push({ customId: `sf:flag_restrict:${inst.id}`, label: '🔒 Restrict', style: 'secondary' });
+    }
+    row.push({ customId: `sf:flag_unflag:${inst.id}`, label: '✅ Unflag / Resolve', style: 'success' });
+
+    return {
+      title: truncateDiscordText(`🚩 Flagged Server — ${inst.name}`, DISCORD_EMBED_TITLE_MAX),
+      description: 'A Discord user flagged this server for Admin review. Re-flagging is locked until an Admin unflags it.',
+      color: COLOR_AMBER,
+      fields,
+      buttonRows: [row],
     };
   }
 

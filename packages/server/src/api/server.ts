@@ -1774,6 +1774,16 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
   });
 
+  app.post('/api/instances/:id/unflag', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    try {
+      const unflagged = orchestrator.unflagInstance(id, req.authUser?.username || 'admin', 'web');
+      return withJoinInfo(unflagged);
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to unflag server' });
+    }
+  });
+
   app.post('/api/instances/:id/command', { preHandler: requireAuth }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = req.body as { command?: string } | undefined;

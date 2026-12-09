@@ -191,11 +191,18 @@ pre,
   flex-wrap: wrap;
 }
 
+.page-header > :first-child {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
 .page-header h1 {
   margin: 0;
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .page-subtitle {
@@ -605,6 +612,8 @@ pre,
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .badge-dot {
@@ -641,6 +650,12 @@ pre,
   color: hsl(36, 95%, 68%);
 }
 
+.badge-flagged {
+  background: hsla(16, 88%, 54%, 0.18);
+  border: 1px solid hsla(16, 88%, 54%, 0.45);
+  color: hsl(24, 96%, 72%);
+}
+
 /* Server Instance List */
 .instance-grid {
   display: grid;
@@ -656,6 +671,8 @@ pre,
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  overflow: hidden;
   transition: border-color 150ms ease, background 150ms ease;
 }
 
@@ -668,6 +685,16 @@ pre,
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
+}
+
+.instance-top > :first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.instance-top > :last-child {
+  flex-shrink: 0;
 }
 
 .instance-title {
@@ -676,6 +703,9 @@ pre,
   font-weight: 600;
   color: var(--text-primary);
   cursor: pointer;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.3;
 }
 
 .instance-title:hover {
@@ -686,6 +716,8 @@ pre,
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 2px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .instance-meta-row {

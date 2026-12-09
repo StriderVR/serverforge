@@ -149,6 +149,14 @@ export type CrashSummary = z.infer<typeof CrashSummarySchema>;
 export const UpnpModeSchema = z.enum(['inherit', 'enabled', 'disabled']);
 export type UpnpMode = z.infer<typeof UpnpModeSchema>;
 
+export const ServerFlagInfoSchema = z.object({
+  reason: z.string().min(1).max(500),
+  flaggedBy: z.string(),
+  flaggedById: z.string(),
+  flaggedAt: z.string(),
+});
+export type ServerFlagInfo = z.infer<typeof ServerFlagInfoSchema>;
+
 export const ServerInstanceSchema = z.object({
   id: z.string(),
   slug: z.string(),
@@ -168,6 +176,7 @@ export const ServerInstanceSchema = z.object({
   launchScript: z.string().nullable().optional().default(null),
   lastError: z.string().nullable(),
   lastCrash: CrashSummarySchema.nullable().optional().default(null),
+  flag: ServerFlagInfoSchema.nullable().optional(),
   backupPolicy: BackupPolicySchema.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -604,6 +613,10 @@ export const HostMetricsSchema = z.object({
   uptimeSeconds: z.number(),
   runningServers: z.number().int(),
   maxConcurrentServers: z.number().int(),
+  committedRamGb: z.number().optional(),
+  usableRamBudgetGb: z.number().optional(),
+  smartMaxConcurrentServers: z.number().int().optional(),
+  capacityBottleneck: z.enum(['ok', 'ram', 'limit']).optional(),
   runtimesAvailable: z.object({
     docker: z.boolean(),
     native: z.boolean(),

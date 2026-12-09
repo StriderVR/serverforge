@@ -10,6 +10,7 @@ import type {
   DiscordCreateRequestStatus,
   InstanceStatus,
   RuntimeKind,
+  ServerFlagInfo,
   ServerInstance,
   ServerLease,
   SystemSettings,
@@ -156,6 +157,7 @@ export class AppDatabase {
         launch_script TEXT,
         last_error TEXT,
         last_crash_json TEXT,
+        flag_json TEXT,
         backup_policy_json TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
@@ -279,6 +281,9 @@ export class AppDatabase {
     }
     if (!colNames.has('upnp_mode')) {
       this.db.exec("ALTER TABLE instances ADD COLUMN upnp_mode TEXT NOT NULL DEFAULT 'inherit';");
+    }
+    if (!colNames.has('flag_json')) {
+      this.db.exec('ALTER TABLE instances ADD COLUMN flag_json TEXT;');
     }
   }
 
@@ -558,6 +563,14 @@ export class AppDatabase {
         lastCrash = null;
       }
     }
+    let flag: ServerFlagInfo | null = null;
+    if (row.flag_json) {
+      try {
+        flag = JSON.parse(String(row.flag_json)) as ServerFlagInfo;
+      } catch {
+        flag = null;
+      }
+    }
     let backupPolicy: BackupPolicy = BackupPolicySchema.parse({});
     if (row.backup_policy_json) {
       try {
@@ -591,6 +604,7 @@ export class AppDatabase {
       launchScript: row.launch_script ? String(row.launch_script) : null,
       lastError: row.last_error ? String(row.last_error) : null,
       lastCrash,
+      flag,
       backupPolicy,
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
@@ -630,9 +644,9 @@ export class AppDatabase {
         `INSERT INTO instances (
           id, slug, name, game_id, runtime, status, ports_json, config_json,
           memory_limit_mb, auto_start, auto_restart_on_crash, discord_enabled, upnp_mode,
-          container_id, external_dir, launch_script, last_error, last_crash_json,
+          container_id, external_dir, launch_script, last_error, last_crash_json, flag_json,
           backup_policy_json, created_at, updated_at, last_started_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         instance.id,
@@ -653,6 +667,7 @@ export class AppDatabase {
         instance.launchScript ?? null,
         instance.lastError,
         instance.lastCrash ? JSON.stringify(instance.lastCrash) : null,
+        instance.flag ? JSON.stringify(instance.flag) : null,
         JSON.stringify(policy),
         instance.createdAt,
         instance.updatedAt,
@@ -663,6 +678,7 @@ export class AppDatabase {
       autoRestartOnCrash: instance.autoRestartOnCrash === false ? false : true,
       upnpMode,
       lastCrash: instance.lastCrash ?? null,
+      flag: instance.flag ?? null,
       backupPolicy: policy,
     };
   }
@@ -685,6 +701,7 @@ export class AppDatabase {
       launchScript: string | null;
       lastError: string | null;
       lastCrash: CrashSummary | null;
+      flag: ServerFlagInfo | null;
       backupPolicy: BackupPolicy;
       lastStartedAt: string | null;
     }>
@@ -712,7 +729,7 @@ export class AppDatabase {
           name = ?, runtime = ?, status = ?, ports_json = ?, config_json = ?,
           memory_limit_mb = ?, auto_start = ?, auto_restart_on_crash = ?, discord_enabled = ?,
           upnp_mode = ?, container_id = ?, external_dir = ?, launch_script = ?,
-          last_error = ?, last_crash_json = ?, backup_policy_json = ?,
+          last_error = ?, last_crash_json = ?, flag_json = ?, backup_policy_json = ?,
           updated_at = ?, last_started_at = ?
          WHERE id = ?`
       )
@@ -732,6 +749,7 @@ export class AppDatabase {
         updated.launchScript ?? null,
         updated.lastError,
         updated.lastCrash ? JSON.stringify(updated.lastCrash) : null,
+        updated.flag ? JSON.stringify(updated.flag) : null,
         JSON.stringify(policy),
         updated.updatedAt,
         updated.lastStartedAt,
