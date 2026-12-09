@@ -756,6 +756,37 @@ export function InstanceDetailPage({
         </div>
       </header>
 
+      {detail.flag && (
+        <div
+          className="alert alert-warn"
+          style={{
+            marginBottom: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+            <div style={{ fontWeight: 600 }}>
+              🚩 Flagged for Admin Review by {detail.flag.flaggedBy}
+            </div>
+            <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2, overflowWrap: 'anywhere' }}>
+              {detail.flag.reason}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-success"
+            disabled={busy}
+            onClick={() => runAction(() => api.unflagInstance(detail.id), 'Server flag cleared.')}
+          >
+            Unflag Server
+          </button>
+        </div>
+      )}
+
       {updateCheck?.updateAvailable && !showUpdatePanel && (
         <div
           className="alert alert-info"

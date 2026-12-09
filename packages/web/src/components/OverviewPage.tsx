@@ -274,24 +274,47 @@ export function OverviewPage({
             <span>Active Capacity</span>
             <Server size={14} />
           </div>
-          <div className="metric-value tabular">
-            {metrics ? `${metrics.runningServers} / ${metrics.maxConcurrentServers}` : '--'}
-          </div>
-          <div className="progress-track">
-            <div
-              className="progress-fill"
-              style={{
-                width: metrics
-                  ? `${Math.min(100, (metrics.runningServers / Math.max(1, metrics.maxConcurrentServers)) * 100)}%`
-                  : '0%',
-              }}
-            />
-          </div>
-          <div className="metric-meta">
-            {metrics?.discordConnected
-              ? `Discord Bot: ${metrics.discordBotTag}`
-              : 'Discord Bot: Offline (Web-only)'}
-          </div>
+          {(() => {
+            const smartMax = metrics?.smartMaxConcurrentServers ?? metrics?.maxConcurrentServers ?? 0;
+            const hardCap = metrics?.maxConcurrentServers ?? 0;
+            const running = metrics?.runningServers ?? 0;
+            const capPct = metrics ? Math.min(100, (running / Math.max(1, smartMax)) * 100) : 0;
+            const barTone =
+              metrics?.capacityBottleneck === 'ram' || metrics?.capacityBottleneck === 'limit'
+                ? 'danger'
+                : capPct >= 80
+                  ? 'warn'
+                  : 'good';
+            const committedGb = metrics?.committedRamGb ?? 0;
+            const budgetGb = metrics?.usableRamBudgetGb ?? 0;
+            const capHint = !metrics
+              ? null
+              : metrics.capacityBottleneck === 'ram'
+                ? `${committedGb.toFixed(1)} / ${budgetGb.toFixed(1)} GB RAM allocated • At RAM capacity`
+                : metrics.capacityBottleneck === 'limit'
+                  ? `Max limit reached (${hardCap}) • ${committedGb.toFixed(1)} GB RAM allocated`
+                  : smartMax < hardCap
+                    ? `${committedGb.toFixed(1)} / ${budgetGb.toFixed(1)} GB RAM allocated • RAM-limited (cap ${hardCap})`
+                    : `${committedGb.toFixed(1)} / ${budgetGb.toFixed(1)} GB RAM allocated`;
+            return (
+              <>
+                <div className="metric-value tabular">
+                  {metrics ? `${running} / ${smartMax}` : '--'}
+                </div>
+                <div className="progress-track">
+                  <div className={`progress-fill ${barTone}`} style={{ width: `${capPct}%` }} />
+                </div>
+                <div className="metric-meta">
+                  {capHint ? <div>{capHint}</div> : null}
+                  <div>
+                    {metrics?.discordConnected
+                      ? `Discord Bot: ${metrics.discordBotTag}`
+                      : 'Discord Bot: Offline (Web-only)'}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
       </section>
 
@@ -414,6 +437,14 @@ export function OverviewPage({
                       <span className="badge-dot" />
                       {inst.status.toUpperCase()}
                     </span>
+                    {inst.flag && (
+                      <span
+                        className="badge badge-flagged"
+                        title={`Flagged by ${inst.flag.flaggedBy}: ${inst.flag.reason}`}
+                      >
+                        🚩 FLAGGED
+                      </span>
+                    )}
                     {inst.activeLease && (
                       <span className="badge badge-lease tabular" title={`Booted by ${inst.activeLease.requestedBy}`}>
                         <Clock size={11} />

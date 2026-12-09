@@ -1120,6 +1120,7 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
         findOptions: { skipRegistry: true, skipDefaultWindowsScan: true },
       },
     });
+    sfReboot.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
     try {
       const setupRes = await sfReboot.app.inject({
         method: 'POST',

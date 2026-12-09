@@ -14,6 +14,23 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.11.1',
+    title: 'Smart Active Capacity, Discord Server Flagging, CurseForge NeoForge Fix & Guardrails',
+    summary:
+      'Adds RAM-aware Smart Active Capacity, introduces Discord Server Flagging with Admin Channel resolution and Web App Unflag controls, fixes native CurseForge NeoForge/Forge modpack booting (including ATM11), blocks Minecraft port collisions and RAM overcommits, restricts Discord Save & Stop to Admins, and fixes long server name overflow in the Web UI.',
+    added: [
+      'RAM-Aware Smart Active Capacity (#231): the Active Capacity dashboard card now calculates how many servers actually fit in your usable host RAM based on configured server RAM caps (bounded by Max Concurrent Servers) and displays allocated RAM and bottleneck status.',
+      'Discord Server Flagging & Admin Resolution (#232): added a "Flag" button to Discord Server Controls (online or offline) opening a reason modal, locking re-flagging until an Admin unflags it, alerting the Discord Admin Channel with quick actions (Restart, Save & Stop, Restrict, Unflag), and displaying a Flagged badge + 1-click Unflag button in the Web App.',
+    ],
+    changed: [
+      'CurseForge Native NeoForge/Forge Modpack Boot Fix (#229): proactively downloads and runs the official NeoForge/Forge server installer with ServerForge\'s managed Java runtime whenever libraries/.../win_args.txt or unix_args.txt is missing (fixing ATM11 boot crashes) and launches directly via managed Java.',
+      'Strict RAM & Committed RAM Boot Guardrails (#227): booting now checks both live free RAM and total committed RAM across active servers against the server\'s configured RAM limit to prevent OOM disconnects.',
+      'Minecraft Port Conflict Prevention (#226): blocks booting when any port collides with another active server or external host process, validates duplicate ports on config updates, and syncs query.port in server.properties.',
+      'Admin-Only Discord Save & Stop (#228): restricted Discord "Save & Stop" to Discord Admins only so regular players cannot abuse it to stop live servers.',
+      'Web App Long Server Name Wrapping (#230): fixed long unbroken server names overflowing across status badges and card boundaries.',
+    ],
+  },
+  {
     version: '1.11.0',
     title: 'Discord App UX Redesign, Configurable RAM Dropdown & Restricted Servers',
     summary:

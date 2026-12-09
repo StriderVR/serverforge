@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import EventEmitter from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import archiver from 'archiver';
 import type {
@@ -21,6 +22,7 @@ import type {
   PublicHostSource,
   RamRecommendation,
   RuntimeKind,
+  ServerFlagInfo,
   ServerInstance,
   ServerLease,
   StartInstanceInput,
@@ -239,6 +241,24 @@ export class ServerOrchestrator extends EventEmitter {
 
   private generateSecret(length = 16): string {
     return crypto.randomBytes(length).toString('base64url').slice(0, length);
+  }
+
+  private isTcpPortInUse(port: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const probe = net.createServer();
+      probe.unref();
+      probe.once('error', (err: NodeJS.ErrnoException) => {
+        resolve(err.code === 'EADDRINUSE' || err.code === 'EACCES');
+      });
+      probe.once('listening', () => {
+        probe.close(() => resolve(false));
+      });
+      try {
+        probe.listen(port, '0.0.0.0');
+      } catch {
+        resolve(false);
+      }
+    });
   }
 
   /**
@@ -563,15 +583,39 @@ export class ServerOrchestrator extends EventEmitter {
       ? BackupPolicySchema.parse({ ...(existing.backupPolicy ?? {}), ...patch.backupPolicy })
       : existing.backupPolicy;
 
+    const nextPorts = patch.ports ? { ...existing.ports, ...patch.ports } : existing.ports;
     const portsChanged =
       Boolean(patch.ports) &&
       Object.entries(patch.ports ?? {}).some(([k, v]) => existing.ports[k] !== v);
+
+    if (portsChanged) {
+      // Prevent duplicate ports within the same server or colliding with another server (#226)
+      const seenOwnPorts = new Set<number>();
+      for (const [key, port] of Object.entries(nextPorts)) {
+        if (seenOwnPorts.has(port)) {
+          throw new Error(`Port ${port} is assigned more than once on this server (${key}). Choose distinct ports.`);
+        }
+        seenOwnPorts.add(port);
+      }
+      for (const other of this.db.listInstances()) {
+        if (other.id === existing.id) continue;
+        for (const [otherKey, otherPort] of Object.entries(other.ports)) {
+          for (const [key, port] of Object.entries(nextPorts)) {
+            if (port === otherPort) {
+              throw new Error(
+                `Port ${port} (${key}) is already assigned to "${other.name}" (${otherKey}). Choose a different port.`
+              );
+            }
+          }
+        }
+      }
+    }
 
     const updated = this.db.updateInstance(id, {
       name: patch.name?.trim() || existing.name,
       runtime: nextRuntime,
       memoryLimitMb: patch.memoryLimitMb ?? existing.memoryLimitMb,
-      ports: patch.ports ? { ...existing.ports, ...patch.ports } : existing.ports,
+      ports: nextPorts,
       autoStart: patch.autoStart ?? existing.autoStart,
       autoRestartOnCrash: patch.autoRestartOnCrash ?? existing.autoRestartOnCrash,
       discordEnabled: patch.discordEnabled ?? existing.discordEnabled,
@@ -628,6 +672,70 @@ export class ServerOrchestrator extends EventEmitter {
       details: merged.enabled
         ? `Enabled auto-backups (${merged.scheduleMode === 'daily' ? `daily @ ${merged.dailyTime}` : `every ${merged.intervalHours}h`}, keep ${merged.maxCount}${merged.maxTotalGb > 0 ? ` / ${merged.maxTotalGb} GB` : ''})`
         : `Updated backup retention policy (auto-backups disabled, keep ${merged.maxCount})`,
+    });
+
+    const enriched = this.enrichInstance(updated);
+    this.emit('instance:update', enriched);
+    return enriched;
+  }
+
+  /**
+   * Flags a server instance for Admin review (#232).
+   * Once flagged, it cannot be flagged again until an Admin unflags it.
+   */
+  flagInstance(
+    id: string,
+    input: { reason: string; flaggedBy: string; flaggedById: string },
+    source: 'web' | 'discord' = 'discord'
+  ): ServerInstance {
+    const existing = this.db.getInstanceById(id);
+    if (!existing) throw new Error('Server instance not found.');
+    if (existing.flag) {
+      throw new GuardrailError(
+        `"${existing.name}" is already flagged (reported by ${existing.flag.flaggedBy}) and awaiting Admin review.`
+      );
+    }
+    const cleanReason = input.reason.trim().slice(0, 500);
+    if (!cleanReason) {
+      throw new Error('A reason is required to flag a server.');
+    }
+    const flag: ServerFlagInfo = {
+      reason: cleanReason,
+      flaggedBy: input.flaggedBy.trim() || 'Discord User',
+      flaggedById: input.flaggedById.trim() || 'unknown',
+      flaggedAt: new Date().toISOString(),
+    };
+    const updated = this.db.updateInstance(id, { flag });
+    if (!updated) throw new Error('Failed to flag server instance.');
+
+    this.db.addAuditLog({
+      actor: flag.flaggedBy,
+      source,
+      action: 'instance.flag',
+      instanceId: id,
+      details: `Flagged "${updated.name}": ${cleanReason}`,
+    });
+
+    const enriched = this.enrichInstance(updated);
+    this.emit('instance:update', enriched);
+    return enriched;
+  }
+
+  /**
+   * Clears an active flag on a server instance (Admin-only resolution, #232).
+   */
+  unflagInstance(id: string, actor = 'admin', source: 'web' | 'discord' = 'web'): ServerInstance {
+    const existing = this.db.getInstanceById(id);
+    if (!existing) throw new Error('Server instance not found.');
+    const updated = this.db.updateInstance(id, { flag: null });
+    if (!updated) throw new Error('Failed to unflag server instance.');
+
+    this.db.addAuditLog({
+      actor,
+      source,
+      action: 'instance.unflag',
+      instanceId: id,
+      details: `Unflagged "${updated.name}"`,
     });
 
     const enriched = this.enrichInstance(updated);
@@ -1122,13 +1230,60 @@ export class ServerOrchestrator extends EventEmitter {
       );
     }
 
-    // Guardrail 2: Host RAM availability
+    // Guardrail 2: Host RAM availability & committed RAM budget (#227)
     const mem = await this.telemetry.getMemorySnapshot();
+    const configuredRamGb = Number((instance.memoryLimitMb / 1024).toFixed(2));
+    const requiredRamGb = Math.max(template.resources.minRamGb, configuredRamGb);
     const usableRamGb = Number((mem.freeGb - settings.hostRamReserveGb).toFixed(2));
-    if (usableRamGb < template.resources.minRamGb) {
+    if (usableRamGb + 0.01 < requiredRamGb) {
       throw new GuardrailError(
-        `Insufficient free RAM to start ${template.name}. Requires ${template.resources.minRamGb} GB, but only ${Math.max(0, usableRamGb)} GB is available after keeping ${settings.hostRamReserveGb} GB reserved for the OS.`
+        `Insufficient free RAM to start "${instance.name}" (${template.name}). Configured for ${requiredRamGb} GB RAM, but only ${Math.max(0, usableRamGb)} GB is available after keeping ${settings.hostRamReserveGb} GB reserved for the OS. Stop another server or lower this server's RAM limit in Configuration.`
       );
+    }
+
+    const activeOthers = this.db
+      .listInstances()
+      .filter(
+        (other) =>
+          other.id !== instance.id &&
+          (other.status === 'running' || other.status === 'starting' || other.status === 'installing')
+      );
+    const committedRamGb = Number(
+      activeOthers.reduce((sum, other) => sum + Math.max(0.5, other.memoryLimitMb / 1024), 0).toFixed(2)
+    );
+    const usableBudgetGb = Number(Math.max(0, mem.totalGb - settings.hostRamReserveGb).toFixed(2));
+    if (mem.totalGb > 0 && committedRamGb + requiredRamGb > usableBudgetGb + 0.01) {
+      throw new GuardrailError(
+        `Insufficient host RAM budget to start "${instance.name}" (${requiredRamGb} GB). Active servers already allocate ${committedRamGb} GB of your ${usableBudgetGb} GB usable host RAM (${mem.totalGb} GB total minus ${settings.hostRamReserveGb} GB OS reserve). Stop another server or lower RAM limits to avoid OOM disconnects.`
+      );
+    }
+
+    // Guardrail 3: Active port conflict check (#226)
+    for (const other of activeOthers) {
+      for (const [portKey, port] of Object.entries(instance.ports)) {
+        for (const [otherKey, otherPort] of Object.entries(other.ports)) {
+          if (port === otherPort) {
+            throw new GuardrailError(
+              `Port conflict: port ${port} (${portKey}) is already in use by active server "${other.name}" (${otherKey}). Change "${instance.name}"'s port in Configuration or stop "${other.name}" first.`
+            );
+          }
+        }
+      }
+    }
+
+    // Probe TCP primary port on host OS for non-mock runtimes to catch external listeners (#226)
+    if (this.config.runtimeMode !== 'mock') {
+      for (const portSpec of template.ports) {
+        if (portSpec.protocol !== 'tcp' && portSpec.protocol !== 'both') continue;
+        const hostPort = instance.ports[portSpec.key];
+        if (!hostPort) continue;
+        const inUse = await this.isTcpPortInUse(hostPort);
+        if (inUse) {
+          throw new GuardrailError(
+            `Port ${hostPort} (${portSpec.label}) is already in use by another process on this host. Change "${instance.name}"'s port in Configuration or close the application using port ${hostPort}.`
+          );
+        }
+      }
     }
 
     this.cancelPendingCrashRestart(instance.id);

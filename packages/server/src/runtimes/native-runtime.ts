@@ -362,6 +362,71 @@ export function findModloaderArgsFile(serverDir: string, platform: NodeJS.Platfo
 }
 
 /**
+ * Scans startup scripts and pack metadata in `serverDir` for a declared NeoForge or Forge
+ * version (e.g., `set NEOFORGE_VERSION=26.1.2.130` or `libraries/net/neoforged/neoforge/26.1.2.130/win_args.txt`)
+ * so ServerForge can proactively download & run the modloader installer when `win_args.txt`/`unix_args.txt` is missing (#229).
+ */
+export function detectModloaderVersionFromServerDir(
+  serverDir: string
+): { loader: 'neoforge' | 'forge'; version: string } | null {
+  if (!fs.existsSync(serverDir)) return null;
+  const candidateFiles = [
+    'startserver.bat',
+    'startserver.ps1',
+    'startserver.sh',
+    'serverstart.bat',
+    'serverstart.sh',
+    'run.bat',
+    'run.sh',
+    'start.bat',
+    'start.sh',
+    'variables.txt',
+    'server-setup-config.yaml',
+  ];
+
+  const isConcreteVersion = (v: string): boolean =>
+    Boolean(v) &&
+    /^[0-9][0-9A-Za-z._-]{1,48}$/.test(v) &&
+    !v.includes('%') &&
+    !v.includes('$');
+
+  for (const name of candidateFiles) {
+    const full = path.join(serverDir, name);
+    if (!fs.existsSync(full)) continue;
+    try {
+      const stat = fs.statSync(full);
+      if (!stat.isFile() || stat.size > 256 * 1024) continue;
+      const content = fs.readFileSync(full, 'utf8');
+
+      const neoVar = content.match(/\bNEOFORGE_VERSION\s*[:=]\s*["']?([0-9][0-9A-Za-z._-]+)["']?/i);
+      if (neoVar && isConcreteVersion(neoVar[1])) {
+        return { loader: 'neoforge', version: neoVar[1] };
+      }
+      const neoPath = content.match(
+        /libraries[\\/]+net[\\/]+neoforged[\\/]+neoforge[\\/]+([0-9][0-9A-Za-z._-]+)[\\/]+(?:win|unix)_args\.txt/i
+      );
+      if (neoPath && isConcreteVersion(neoPath[1])) {
+        return { loader: 'neoforge', version: neoPath[1] };
+      }
+
+      const forgeVar = content.match(/\bFORGE_VERSION\s*[:=]\s*["']?([0-9][0-9A-Za-z._-]+)["']?/i);
+      if (forgeVar && isConcreteVersion(forgeVar[1])) {
+        return { loader: 'forge', version: forgeVar[1] };
+      }
+      const forgePath = content.match(
+        /libraries[\\/]+net[\\/]+minecraftforge[\\/]+forge[\\/]+([0-9][0-9A-Za-z._-]+)[\\/]+(?:win|unix)_args\.txt/i
+      );
+      if (forgePath && isConcreteVersion(forgePath[1])) {
+        return { loader: 'forge', version: forgePath[1] };
+      }
+    } catch {
+      // ignore unreadable hint file
+    }
+  }
+  return null;
+}
+
+/**
  * Detects an unrun Forge / NeoForge installer JAR (e.g., `forge-1.20.1-47.3.0-installer.jar`).
  */
 export function findForgeOrNeoForgeInstallerJar(serverDir: string): string | null {
@@ -588,6 +653,7 @@ function writeMinecraftBaseConfig(
 
   const overrides: Record<string, string> = {
     'server-port': String(instance.ports.game ?? 25565),
+    'query.port': String(instance.ports.game ?? 25565),
     'enable-rcon': 'true',
     'rcon.port': String(instance.ports.rcon ?? 25575),
     'rcon.password': String(instance.config.RCON_PASSWORD ?? ''),
@@ -1018,6 +1084,58 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     });
   }
 
+  /**
+   * Ensures Forge/NeoForge `libraries/net/.../(win|unix)_args.txt` exists before booting (#229).
+   * - If already present, returns its relative path immediately.
+   * - If an installer JAR is present in `serverDir`, runs `--installServer` with managed Java.
+   * - If a startup script declares `NEOFORGE_VERSION` / `FORGE_VERSION` (e.g., ATM11 `startserver.bat`),
+   *   downloads the official installer JAR from Maven and runs `--installServer` with managed Java.
+   */
+  private async ensureModloaderArgsInstalled(
+    serverDir: string,
+    java: DetectedJava,
+    onLog: (line: string) => void,
+    onStatus?: (status: 'installing' | 'starting') => void
+  ): Promise<string | null> {
+    const existing = findModloaderArgsFile(serverDir, process.platform);
+    if (existing) {
+      return existing;
+    }
+
+    let installerJar = findForgeOrNeoForgeInstallerJar(serverDir);
+    if (!installerJar) {
+      const detected = detectModloaderVersionFromServerDir(serverDir);
+      if (detected) {
+        onStatus?.('installing');
+        const installerFileName = `${detected.loader}-${detected.version}-installer.jar`;
+        const installerPath = path.join(serverDir, installerFileName);
+        const installerUrl =
+          detected.loader === 'neoforge'
+            ? `https://maven.neoforged.net/releases/net/neoforged/neoforge/${encodeURIComponent(detected.version)}/neoforge-${encodeURIComponent(detected.version)}-installer.jar`
+            : `https://maven.minecraftforge.net/net/minecraftforge/forge/${encodeURIComponent(detected.version)}/forge-${encodeURIComponent(detected.version)}-installer.jar`;
+
+        onLog(
+          `[Minecraft] Detected ${detected.loader === 'neoforge' ? 'NeoForge' : 'Forge'} ${detected.version} with missing server libraries — downloading official installer...`
+        );
+        await this.streamDownloadToFile(
+          installerUrl,
+          installerPath,
+          onLog,
+          `${detected.loader === 'neoforge' ? 'NeoForge' : 'Forge'} ${detected.version} Installer`
+        );
+        installerJar = installerFileName;
+      }
+    }
+
+    if (installerJar) {
+      onStatus?.('installing');
+      await this.runModloaderInstaller(installerJar, serverDir, java, onLog);
+      return findModloaderArgsFile(serverDir, process.platform);
+    }
+
+    return null;
+  }
+
   public async prepareCurseForgeServerPack(
     instance: ServerInstance,
     serverDir: string,
@@ -1140,27 +1258,29 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     // Write eula.txt, merge server.properties, and update/sanitize user_jvm_args.txt
     writeMinecraftBaseConfig(serverDir, instance, 'ServerForge CurseForge Modpack', java.major, onLog);
 
-    // Detect launcher; if only a Forge/NeoForge installer JAR was shipped, run it first
-    let launcher = findNativeMinecraftLauncher(
-      serverDir,
-      java.javaBin,
-      instance.memoryLimitMb,
-      process.platform,
-      java.major
-    );
-    if (!launcher) {
-      const installerJar = findForgeOrNeoForgeInstallerJar(serverDir);
-      if (installerJar) {
-        onStatus?.('installing');
-        await this.runModloaderInstaller(installerJar, serverDir, java, onLog);
-        launcher = findNativeMinecraftLauncher(
-          serverDir,
-          java.javaBin,
-          instance.memoryLimitMb,
-          process.platform,
-          java.major
-        );
+    // Proactively provision Forge/NeoForge libraries & args file before launcher selection (#229)
+    const modloaderArgsFile = await this.ensureModloaderArgsInstalled(serverDir, java, onLog, onStatus);
+
+    let launcher: NativeLaunchPlan | null = null;
+    if (modloaderArgsFile && !instance.launchScript) {
+      // Launch directly with ServerForge's managed Java + sanitized user_jvm_args.txt + modloader args file
+      const minMem = Math.min(2048, instance.memoryLimitMb);
+      const args: string[] = [];
+      if (fs.existsSync(path.join(serverDir, 'user_jvm_args.txt'))) {
+        args.push('@user_jvm_args.txt');
+      } else {
+        args.push(`-Xms${minMem}M`, `-Xmx${instance.memoryLimitMb}M`);
       }
+      args.push(`@${modloaderArgsFile}`, 'nogui');
+      launcher = { exe: java.javaBin, args };
+    } else {
+      launcher = findNativeMinecraftLauncher(
+        serverDir,
+        java.javaBin,
+        instance.memoryLimitMb,
+        process.platform,
+        java.major
+      );
     }
 
     if (!launcher) {

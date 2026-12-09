@@ -1,6 +1,6 @@
 import os from 'node:os';
 import si from 'systeminformation';
-import type { HostMetrics } from '@serverforge/shared';
+import type { HostMetrics, ServerInstance } from '@serverforge/shared';
 import type { AppDatabase } from '../db/database.js';
 import type { RuntimeManager } from '../runtimes/runtime-manager.js';
 
@@ -8,6 +8,92 @@ export interface MemorySnapshot {
   totalGb: number;
   usedGb: number;
   freeGb: number;
+}
+
+export interface SmartCapacityResult {
+  committedRamGb: number;
+  usableRamBudgetGb: number;
+  smartMaxConcurrentServers: number;
+  capacityBottleneck: 'ok' | 'ram' | 'limit';
+}
+
+const ACTIVE_INSTANCE_STATUSES = new Set(['running', 'starting', 'installing']);
+
+/**
+ * Computes RAM-aware effective concurrent server capacity (#231).
+ * Packs stopped servers (smallest configured RAM first) into remaining usable host RAM,
+ * bounded by `maxConcurrentServers` as the safety ceiling.
+ */
+export function computeSmartActiveCapacity(params: {
+  instances: Pick<ServerInstance, 'status' | 'memoryLimitMb'>[];
+  runningServers: number;
+  maxConcurrentServers: number;
+  memoryTotalGb: number;
+  memoryFreeGb: number;
+  osReserveGb: number;
+}): SmartCapacityResult {
+  const { instances, maxConcurrentServers, memoryTotalGb, memoryFreeGb, osReserveGb } = params;
+  const activeInstances = instances.filter((i) => ACTIVE_INSTANCE_STATUSES.has(i.status));
+  const runningCount = Math.max(params.runningServers, activeInstances.length);
+
+  const committedRamGb = Number(
+    activeInstances.reduce((sum, inst) => sum + Math.max(0.5, inst.memoryLimitMb / 1024), 0).toFixed(2)
+  );
+  const usableRamBudgetGb = Number(Math.max(0, memoryTotalGb - osReserveGb).toFixed(2));
+  const liveHeadroomGb = Math.max(0, memoryFreeGb - osReserveGb);
+  const budgetHeadroomGb = Math.max(0, usableRamBudgetGb - committedRamGb);
+  let remainingRamGb = Math.min(liveHeadroomGb, budgetHeadroomGb);
+
+  const remainingSlotCap = Math.max(0, maxConcurrentServers - runningCount);
+  let additionalFit = 0;
+
+  if (remainingSlotCap > 0 && remainingRamGb > 0) {
+    const stoppedRamList = instances
+      .filter((i) => !ACTIVE_INSTANCE_STATUSES.has(i.status))
+      .map((i) => Math.max(0.5, i.memoryLimitMb / 1024))
+      .sort((a, b) => a - b);
+
+    for (const reqGb of stoppedRamList) {
+      if (additionalFit >= remainingSlotCap) break;
+      if (remainingRamGb + 0.01 >= reqGb) {
+        remainingRamGb = Math.max(0, remainingRamGb - reqGb);
+        additionalFit += 1;
+      } else {
+        break;
+      }
+    }
+
+    // If user hasn't created enough stopped servers to fill the remaining ceiling, estimate
+    // additional capacity using the fleet's average RAM footprint (or 4 GB default).
+    if (additionalFit < remainingSlotCap && remainingRamGb > 0) {
+      const fleetAvgGb =
+        instances.length > 0
+          ? instances.reduce((s, i) => s + Math.max(0.5, i.memoryLimitMb / 1024), 0) / instances.length
+          : 4;
+      const unitGb = Math.max(2, Math.min(12, fleetAvgGb));
+      const extraSlots = Math.floor((remainingRamGb + 0.01) / unitGb);
+      additionalFit = Math.min(remainingSlotCap, additionalFit + extraSlots);
+    }
+  }
+
+  const smartMaxConcurrentServers = Math.min(
+    Math.max(1, maxConcurrentServers),
+    Math.max(runningCount, runningCount + additionalFit)
+  );
+
+  let capacityBottleneck: 'ok' | 'ram' | 'limit' = 'ok';
+  if (runningCount >= maxConcurrentServers) {
+    capacityBottleneck = 'limit';
+  } else if (additionalFit === 0) {
+    capacityBottleneck = 'ram';
+  }
+
+  return {
+    committedRamGb,
+    usableRamBudgetGb,
+    smartMaxConcurrentServers,
+    capacityBottleneck,
+  };
 }
 
 export class TelemetryService {
@@ -61,6 +147,15 @@ export class TelemetryService {
     const diskFreeGb = primaryDisk ? Number(Math.max(0, (primaryDisk.size - primaryDisk.used) / 1024 ** 3).toFixed(1)) : 0;
 
     const discord = this.getDiscordStatus();
+    const instances = this.db.listInstances();
+    const smart = computeSmartActiveCapacity({
+      instances,
+      runningServers: runningServersCount,
+      maxConcurrentServers: settings.maxConcurrentServers,
+      memoryTotalGb: mem.totalGb,
+      memoryFreeGb: mem.freeGb,
+      osReserveGb: settings.hostRamReserveGb,
+    });
 
     return {
       hostname: os.hostname(),
@@ -78,6 +173,10 @@ export class TelemetryService {
       uptimeSeconds: Math.floor(os.uptime()),
       runningServers: runningServersCount,
       maxConcurrentServers: settings.maxConcurrentServers,
+      committedRamGb: smart.committedRamGb,
+      usableRamBudgetGb: smart.usableRamBudgetGb,
+      smartMaxConcurrentServers: smart.smartMaxConcurrentServers,
+      capacityBottleneck: smart.capacityBottleneck,
       runtimesAvailable: runtimes,
       discordConnected: discord.connected,
       discordBotTag: discord.botTag,
