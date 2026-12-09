@@ -42,6 +42,12 @@ import {
 import { ConsoleLogBuffer } from '../runtimes/runtime-adapter.js';
 import type { RuntimeManager } from '../runtimes/runtime-manager.js';
 import { extractZipSafely } from './backup-scheduler.js';
+import {
+  cleanInstanceGarbage,
+  scanInstanceGarbage,
+  type CleanupRunResult,
+  type CleanupScanResult,
+} from './crash-cleanup-service.js';
 import { parseCurseForgeUrl, type CurseForgeService } from './curseforge-service.js';
 import {
   applyCustomModpackZip,
@@ -743,6 +749,39 @@ export class ServerOrchestrator extends EventEmitter {
     return enriched;
   }
 
+  /**
+   * Scans an instance's directory for safe-to-delete crash dumps, stale locks, partial downloads,
+   * leftover installers, and old crash reports/logs (#237).
+   */
+  scanCrashGarbage(id: string): CleanupScanResult {
+    const existing = this.db.getInstanceById(id);
+    if (!existing) throw new Error('Server instance not found.');
+    return scanInstanceGarbage(this.getInstanceDir(id), { autoBootMode: false });
+  }
+
+  /**
+   * Cleans safe crash & temp garbage for a stopped/errored server instance (#237).
+   */
+  cleanCrashGarbage(id: string, actor = 'admin'): CleanupRunResult {
+    const existing = this.db.getInstanceById(id);
+    if (!existing) throw new Error('Server instance not found.');
+    if (existing.status === 'running' || existing.status === 'starting' || existing.status === 'installing') {
+      throw new Error('Stop the server before cleaning crash and temp files.');
+    }
+    const result = cleanInstanceGarbage(this.getInstanceDir(id), { autoBootMode: false });
+    if (result.removedCount > 0) {
+      const mb = (result.reclaimedBytes / (1024 * 1024)).toFixed(2);
+      this.db.addAuditLog({
+        actor,
+        source: 'web',
+        action: 'instance.cleanup',
+        instanceId: id,
+        details: `Cleaned ${result.removedCount} crash/temp file(s) on "${existing.name}" (${mb} MB reclaimed)`,
+      });
+    }
+    return result;
+  }
+
   getInstanceDir(instanceId: string): string {
     return path.join(this.config.instancesDir, instanceId);
   }
@@ -1303,6 +1342,19 @@ export class ServerOrchestrator extends EventEmitter {
       `[ServerForge] Preparing to start "${instance.name}" (${template.name} • ${instance.runtime})...`
     );
     this.emit('instance:update', this.enrichInstance(startingInst));
+
+    // Auto-clean stale lock files (e.g. world/session.lock) and partial downloads before boot (#237)
+    try {
+      const bootClean = cleanInstanceGarbage(this.getInstanceDir(instance.id), { autoBootMode: true });
+      if (bootClean.removedCount > 0) {
+        this.appendLog(
+          instance.id,
+          `[ServerForge] Auto-cleaned ${bootClean.removedCount} stale lock/temp file(s) before boot (${bootClean.removedFiles.join(', ')}).`
+        );
+      }
+    } catch {
+      // non-fatal
+    }
 
     try {
       const startRes = await adapter.start(

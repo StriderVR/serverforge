@@ -712,6 +712,33 @@ export function InstanceDetailPage({
               >
                 <Timer size={14} /> Temp Boot
               </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                title="Safely removes stale locks, JVM crash dumps, leftover installers, partial downloads, and old crash reports without touching worlds, configs, or mods"
+                onClick={async () => {
+                  try {
+                    const res = await api.runCleanup(detail.id);
+                    if (res.removedCount === 0) {
+                      onToast?.('info', 'No leftover crash or temp files found.');
+                    } else {
+                      const mb = (res.reclaimedBytes / (1024 * 1024)).toFixed(2);
+                      onToast?.(
+                        'success',
+                        `Removed ${res.removedCount} crash/temp file(s) and reclaimed ${mb} MB.`
+                      );
+                    }
+                  } catch (err) {
+                    onToast?.(
+                      'error',
+                      err instanceof Error ? err.message : 'Unable to clean temp files.'
+                    );
+                  }
+                }}
+              >
+                Clean Up Temp Files
+              </button>
             </>
           ) : (
             <>

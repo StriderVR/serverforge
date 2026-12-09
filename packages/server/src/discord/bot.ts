@@ -43,11 +43,15 @@ import type { CurseForgeService } from '../services/curseforge-service.js';
 import { redactSecrets } from '../services/diagnostics-service.js';
 import type { InstanceAuditEvent, ServerOrchestrator } from '../services/orchestrator.js';
 import {
+  buildAdminFullLogsPayload,
+  buildAdminServerSplashCardPayload,
   buildDiscordRamDropdownOptions,
   canUserInstantCreateGame,
   DiscordCommandHandler,
   formatPlayerActivityMessage,
   hasDiscordAdminAccess,
+  parseExtendDurationInput,
+  type AdminLogFilterCategory,
   type CommandOutcome,
   type CreateSubmissionOutcome,
   type DiscordActorContext,
@@ -962,6 +966,14 @@ export class DiscordBotService {
    * Posts a Flagged Server alert card with Admin quick action buttons to the Admin Channel (#232).
    */
   async postFlagAlertCard(inst: ServerInstance): Promise<void> {
+    this.db.appendInstanceActivityLog({
+      instanceId: inst.id,
+      category: 'crash',
+      icon: '🚩',
+      summary: `Flagged: ${inst.flag?.reason ?? 'Reported by Discord user'}`,
+      actor: inst.flag?.flaggedBy ?? null,
+      source: 'discord',
+    });
     const card = this.handler.buildFlagAlertCardPayload(inst);
     await this.sendAdminNotice('approvals', {
       title: card.title,
@@ -970,6 +982,95 @@ export class DiscordBotService {
       fields: card.fields,
       components: this.buildButtonRows(card.buttonRows),
     });
+    await this.syncAdminServerSplashCard(inst.id, 'crashes');
+  }
+
+  /**
+   * Records a structured event for an instance and updates (or creates once) that server's
+   * single live-updating Splash Card inside `#admin-logs` (#239) to eliminate channel spam.
+   */
+  async recordAndSyncAdminLogCard(params: {
+    instanceId: string;
+    logCategory: 'audit' | 'player' | 'crash';
+    noticeCategory: DiscordAdminFeedCategory;
+    icon: string;
+    summary: string;
+    actor?: string | null;
+    source?: string | null;
+  }): Promise<void> {
+    this.db.appendInstanceActivityLog({
+      instanceId: params.instanceId,
+      category: params.logCategory,
+      icon: params.icon,
+      summary: params.summary,
+      actor: params.actor ?? null,
+      source: params.source ?? null,
+    });
+    await this.syncAdminServerSplashCard(params.instanceId, params.noticeCategory);
+  }
+
+  /**
+   * Edits an existing per-server `#admin-logs` Splash Card in-place (or posts it once if not yet created).
+   */
+  async syncAdminServerSplashCard(
+    instanceId: string,
+    noticeCategory: DiscordAdminFeedCategory
+  ): Promise<void> {
+    if (!this.client || !this.connected) return;
+    const settings = this.db.getSettings(this.config.publicHost);
+    const channelId = (settings.discordAdminChannelId || settings.discordNotifyChannelId || '').trim();
+    if (!channelId) return;
+
+    const categoryEnabled =
+      noticeCategory === 'player_activity'
+        ? settings.discordAdminFeedPlayerActivity !== false
+        : noticeCategory === 'server_audit'
+          ? settings.discordAdminFeedServerAudit !== false
+          : noticeCategory === 'crashes'
+            ? settings.discordAdminFeedCrashes !== false
+            : true;
+    if (!categoryEnabled) return;
+
+    const inst = this.orchestrator.getInstance(instanceId);
+    if (!inst) return;
+    const tpl = this.catalog.getTemplate(inst.gameId);
+    const latestLogs = this.db.listInstanceActivityLogs(inst.id, { limit: 1 });
+    const totalCount = this.db.countInstanceActivityLogs(inst.id);
+    const card = buildAdminServerSplashCardPayload(
+      inst,
+      tpl?.name ?? inst.gameId,
+      latestLogs[0] ?? null,
+      totalCount
+    );
+
+    const embed = this.buildEmbed({
+      title: card.title,
+      description: card.description,
+      color: card.color,
+      fields: card.fields,
+    });
+    const components = this.buildButtonRows(card.buttonRows);
+
+    try {
+      const ch = (await this.client.channels.fetch(channelId)) as TextBasedChannel | null;
+      if (!ch || !('send' in ch)) return;
+
+      const saved = this.db.getAdminLogCardMessage(inst.id);
+      if (saved && saved.channelId === channelId && 'messages' in ch) {
+        try {
+          const existingMsg = await ch.messages.fetch(saved.messageId);
+          await existingMsg.edit({ embeds: [embed], components });
+          return;
+        } catch {
+          // Message was deleted in Discord — fall through and post a fresh card
+        }
+      }
+
+      const sent = await ch.send({ embeds: [embed], components });
+      this.db.saveAdminLogCardMessage(inst.id, channelId, sent.id);
+    } catch {
+      // Non-fatal if Admin Channel lacks permission
+    }
   }
 
   private startBackgroundTimers(): void {
@@ -1028,11 +1129,14 @@ export class DiscordBotService {
       this.scheduleStatusPanelUpdate();
     });
 
-    this.orchestrator.on('instance:deleted', () => {
+    this.orchestrator.on('instance:deleted', (deletedId?: string) => {
       this.scheduleStatusPanelUpdate();
+      if (deletedId) {
+        this.db.deleteAdminLogCardMessage(deletedId);
+      }
     });
 
-    // Unified cross-game player activity events (#193 -> #192 Admin Channel + #191 Splash)
+    // Unified cross-game player activity events -> per-server #admin-logs Splash Card (#193, #239)
     this.orchestrator.on('player:activity', async (ev: PlayerActivityEvent) => {
       this.scheduleStatusPanelUpdate();
       const notice = formatPlayerActivityMessage(
@@ -1044,15 +1148,18 @@ export class DiscordBotService {
         ev.countDelta
       );
       if (notice) {
-        await this.sendAdminNotice('player_activity', {
-          title: notice.title,
-          description: notice.description,
-          color: notice.color,
+        await this.recordAndSyncAdminLogCard({
+          instanceId: ev.instanceId,
+          logCategory: 'player',
+          noticeCategory: 'player_activity',
+          icon: ev.joined.length > 0 || ev.countDelta > 0 ? '🎮' : '🚪',
+          summary: notice.description.replace(/\n+/g, ' • '),
+          source: 'game',
         });
       }
     });
 
-    // Server lifecycle & Discord/Web user audit events -> Optional Admin Channel (#192)
+    // Server lifecycle & Discord/Web user audit events -> per-server #admin-logs Splash Card (#192, #239)
     this.orchestrator.on('instance:audit', async (ev: InstanceAuditEvent) => {
       const iconMap: Record<InstanceAuditEvent['action'], string> = {
         create: '🛠️',
@@ -1063,19 +1170,14 @@ export class DiscordBotService {
         whitelist: '📋',
         promote_permanent: '📌',
       };
-      const colorMap: Record<InstanceAuditEvent['action'], number> = {
-        create: 0x3b82f6,
-        start: 0x10b981,
-        stop: 0x475569,
-        backup: 0x10b981,
-        say: 0x6366f1,
-        whitelist: 0x6366f1,
-        promote_permanent: 0x10b981,
-      };
-      await this.sendAdminNotice('server_audit', {
-        title: `${iconMap[ev.action]} Server Activity — ${ev.instance.name}`,
-        description: `${ev.summary}\n**Actor:** ${ev.actor} (\`${ev.source}\`)`,
-        color: colorMap[ev.action],
+      await this.recordAndSyncAdminLogCard({
+        instanceId: ev.instance.id,
+        logCategory: 'audit',
+        noticeCategory: 'server_audit',
+        icon: iconMap[ev.action],
+        summary: ev.summary,
+        actor: ev.actor,
+        source: ev.source,
       });
     });
 
@@ -1084,28 +1186,33 @@ export class DiscordBotService {
       this.scheduleStatusPanelUpdate();
     });
 
-    // Idle auto-shutdown completions log cleanly to the Optional Admin Channel only (#184, #191, #192)
+    // Idle auto-shutdown completions -> per-server #admin-logs Splash Card (#184, #191, #239)
     this.orchestrator.on('lease:expired', async ({ instance, reason }) => {
       this.scheduleStatusPanelUpdate();
-      await this.sendAdminNotice('server_audit', {
-        title: `Auto-Shutdown Complete — ${instance.name}`,
-        description:
+      await this.recordAndSyncAdminLogCard({
+        instanceId: instance.id,
+        logCategory: 'audit',
+        noticeCategory: 'server_audit',
+        icon: '⏹️',
+        summary:
           reason === 'idle'
-            ? `**${instance.name}** stayed empty past its idle grace timer, so ServerForge saved the world and shut it down.`
-            : `Temporary session for **${instance.name}** ended. ServerForge saved the world and shut it down.`,
-        color: 0x475569,
+            ? 'Auto-shutdown complete (empty past idle grace timer).'
+            : 'Temporary session ended; saved world and shut down.',
+        source: 'system',
       });
     });
 
-    // Crash alerts route exclusively to the Optional Admin Channel — NEVER the Player App Channel (#191, #192)
+    // Crash alerts -> per-server #admin-logs Splash Card (#191, #192, #239)
     this.orchestrator.on('instance:crash', async ({ instance, crash }) => {
       this.scheduleStatusPanelUpdate();
-      const payload = buildCrashAlertEmbedData(instance, crash);
-      await this.sendAdminNotice('crashes', {
-        title: payload.title,
-        description: payload.description,
-        color: payload.color,
-        fields: payload.fields,
+      const headline = crash.analysis?.headline || crash.reason || `Exited unexpectedly (code ${crash.exitCode ?? '?'})`;
+      await this.recordAndSyncAdminLogCard({
+        instanceId: instance.id,
+        logCategory: 'crash',
+        noticeCategory: 'crashes',
+        icon: '⚠️',
+        summary: `Server crash: ${headline}`,
+        source: 'watchdog',
       });
     });
   }
@@ -1532,9 +1639,15 @@ export class DiscordBotService {
       return;
     }
 
-    // 2. Step 1 Game Picker -> transitions in-place to Step 2 (RAM Dropdown + Same-Game Detection) (#222, #224)
+    // 2. Step 1 Game Picker -> transitions in-place to Step 2 (RAM Dropdown + Same-Game Detection) (#222, #224, #236)
     if (customId === 'sf:create_game_pick' || customId === 'sf:create_pick_game') {
       this.pruneExpiredCreateDrafts();
+      // Enforce single active Create draft per user so older open ephemeral windows cannot spam-create (#236)
+      for (const [oldId, oldDraft] of this.createDrafts.entries()) {
+        if (oldDraft.userId === actor.userId) {
+          this.createDrafts.delete(oldId);
+        }
+      }
       const template = this.catalog.getTemplate(selected);
       const settings = this.db.getSettings(this.config.publicHost);
       const ramConfig = template ? buildDiscordRamDropdownOptions(template, settings) : null;
@@ -1635,6 +1748,54 @@ export class DiscordBotService {
       }
       if (res.ok && res.instance) {
         await this.postFlagAlertCard(res.instance);
+      }
+      return;
+    }
+
+    // 2c. Extend Idle Grace Modal (m for minutes, h for hours, whole numbers only, #238)
+    if (customId.startsWith('sf:modal_extend:')) {
+      const instanceId = customId.slice('sf:modal_extend:'.length);
+      const rawDuration = interaction.fields.getTextInputValue('duration');
+      const parsed = parseExtendDurationInput(rawDuration);
+      if (!parsed.ok) {
+        const card = this.handler.buildServerCardPayload(actor, instanceId, {
+          notice: parsed.error,
+          noticeTone: 'error',
+        });
+        if (interaction.isFromMessage()) {
+          await interaction.update(this.buildServerCardReply(card));
+        } else {
+          await interaction.reply({ ...this.buildServerCardReply(card), ephemeral: true });
+        }
+        return;
+      }
+
+      const outcome = this.handler.handleExtend(actor, instanceId, parsed.minutes);
+      const updatedInst = this.orchestrator.getInstance(instanceId);
+      const newIdleMins = updatedInst?.activeLease?.idleTimeoutMinutes;
+      const clearNotice = outcome.ok
+        ? `Added **${parsed.formatted}** — Idle grace is now **${newIdleMins ?? parsed.minutes}m** after empty (max 24h cap).`
+        : outcome.description;
+      const card = this.handler.buildServerCardPayload(actor, instanceId, {
+        notice: clearNotice,
+        noticeTone: outcome.ok ? 'success' : 'warn',
+      });
+      if (interaction.isFromMessage()) {
+        await interaction.update(this.buildServerCardReply(card));
+      } else {
+        await interaction.reply({ ...this.buildServerCardReply(card), ephemeral: true });
+      }
+      if (outcome.ok) {
+        this.scheduleStatusPanelUpdate();
+        await this.recordAndSyncAdminLogCard({
+          instanceId,
+          logCategory: 'audit',
+          noticeCategory: 'server_audit',
+          icon: '⏱️',
+          summary: `Extended idle grace by ${parsed.formatted} (now ${newIdleMins ?? parsed.minutes}m)`,
+          actor: actor.username,
+          source: 'discord',
+        });
       }
       return;
     }
@@ -1819,6 +1980,70 @@ export class DiscordBotService {
       });
       await interaction.editReply(this.buildServerCardReply(card));
       this.scheduleStatusPanelUpdate();
+      return;
+    }
+
+    if (action === 'card_extend_modal' && targetId) {
+      const inst = this.orchestrator.getInstance(targetId);
+      if (!inst) {
+        await interaction.reply({ content: 'Server not found.', ephemeral: true });
+        return;
+      }
+      const modalTitle = `Extend Idle Grace — ${inst.name}`.slice(0, 45);
+      const modal = new ModalBuilder()
+        .setCustomId(`sf:modal_extend:${targetId}`)
+        .setTitle(modalTitle)
+        .addComponents(
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder()
+              .setCustomId('duration')
+              .setLabel('Additional time (m for minutes, h for hours)')
+              .setPlaceholder('e.g. 30m, 90m, 2h, 4h (whole numbers only)')
+              .setStyle(TextInputStyle.Short)
+              .setRequired(true)
+              .setMinLength(1)
+              .setMaxLength(10)
+          )
+        );
+      await interaction.showModal(modal);
+      return;
+    }
+
+    if (action === 'admin_logs_view' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordAdminAccess(actor, settings)) {
+        await interaction.reply({
+          content: 'Only Discord Admins or configured Admin Roles can view full server activity logs.',
+          ephemeral: true,
+        });
+        return;
+      }
+      const inst = this.orchestrator.getInstance(targetId);
+      if (!inst) {
+        await interaction.reply({ content: 'Server instance not found.', ephemeral: true });
+        return;
+      }
+      const rawCat = parts[3] ?? 'all';
+      const category: AdminLogFilterCategory =
+        rawCat === 'audit' || rawCat === 'player' || rawCat === 'crash' ? rawCat : 'all';
+      const page = Math.max(0, Number.parseInt(parts[4] ?? '0', 10) || 0);
+      const pageSize = 8;
+      const totalCount = this.db.countInstanceActivityLogs(inst.id, category);
+      const logs = this.db.listInstanceActivityLogs(inst.id, {
+        category,
+        limit: pageSize,
+        offset: page * pageSize,
+      });
+      const payload = buildAdminFullLogsPayload(inst, logs, { category, page, totalCount, pageSize });
+      const msgBody = {
+        embeds: [this.buildEmbed(payload)],
+        components: this.buildButtonRows(payload.buttonRows),
+      };
+      if (interaction.message?.flags?.has?.('Ephemeral')) {
+        await interaction.update(msgBody);
+      } else {
+        await interaction.reply({ ...msgBody, ephemeral: true });
+      }
       return;
     }
 

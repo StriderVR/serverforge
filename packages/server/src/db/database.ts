@@ -247,6 +247,26 @@ export class AppDatabase {
 
       CREATE INDEX IF NOT EXISTS idx_discord_req_status ON discord_create_requests(status, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_discord_req_user ON discord_create_requests(requested_by_id, status);
+
+      CREATE TABLE IF NOT EXISTS discord_admin_log_cards (
+        instance_id TEXT PRIMARY KEY REFERENCES instances(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS instance_activity_logs (
+        id TEXT PRIMARY KEY,
+        instance_id TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+        category TEXT NOT NULL,
+        icon TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        actor TEXT,
+        source TEXT,
+        timestamp TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_inst_activity_inst_ts ON instance_activity_logs(instance_id, timestamp DESC);
     `);
 
     // Safe additive column migrations for existing SQLite databases
@@ -1240,4 +1260,146 @@ export class AppDatabase {
       .run(createdInstanceId, now, id);
     return this.getDiscordCreateRequestById(id);
   }
+
+  // --- Per-Server Activity Logs & Discord Admin Log Splash Cards (#239) ---
+
+  appendInstanceActivityLog(input: {
+    instanceId: string;
+    category: 'audit' | 'player' | 'crash';
+    icon: string;
+    summary: string;
+    actor?: string | null;
+    source?: string | null;
+    timestamp?: string;
+  }): InstanceActivityLogRecord {
+    const record: InstanceActivityLogRecord = {
+      id: crypto.randomUUID(),
+      instanceId: input.instanceId,
+      category: input.category,
+      icon: input.icon,
+      summary: input.summary.slice(0, 500),
+      actor: input.actor ?? null,
+      source: input.source ?? null,
+      timestamp: input.timestamp ?? new Date().toISOString(),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO instance_activity_logs (id, instance_id, category, icon, summary, actor, source, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        record.id,
+        record.instanceId,
+        record.category,
+        record.icon,
+        record.summary,
+        record.actor,
+        record.source,
+        record.timestamp
+      );
+
+    // Keep ring buffer capped at 200 entries per server
+    this.db
+      .prepare(
+        `DELETE FROM instance_activity_logs
+         WHERE instance_id = ?
+           AND id NOT IN (
+             SELECT id FROM instance_activity_logs
+             WHERE instance_id = ?
+             ORDER BY timestamp DESC
+             LIMIT 200
+           )`
+      )
+      .run(record.instanceId, record.instanceId);
+
+    return record;
+  }
+
+  listInstanceActivityLogs(
+    instanceId: string,
+    options: { category?: 'all' | 'audit' | 'player' | 'crash'; limit?: number; offset?: number } = {}
+  ): InstanceActivityLogRecord[] {
+    const limit = Math.max(1, Math.min(200, options.limit ?? 50));
+    const offset = Math.max(0, options.offset ?? 0);
+    const cat = options.category && options.category !== 'all' ? options.category : null;
+    const rows = cat
+      ? (this.db
+          .prepare(
+            `SELECT * FROM instance_activity_logs
+             WHERE instance_id = ? AND category = ?
+             ORDER BY timestamp DESC
+             LIMIT ? OFFSET ?`
+          )
+          .all(instanceId, cat, limit, offset) as Record<string, unknown>[])
+      : (this.db
+          .prepare(
+            `SELECT * FROM instance_activity_logs
+             WHERE instance_id = ?
+             ORDER BY timestamp DESC
+             LIMIT ? OFFSET ?`
+          )
+          .all(instanceId, limit, offset) as Record<string, unknown>[]);
+    return rows.map((r) => ({
+      id: String(r.id),
+      instanceId: String(r.instance_id),
+      category: String(r.category) as 'audit' | 'player' | 'crash',
+      icon: String(r.icon),
+      summary: String(r.summary),
+      actor: r.actor ? String(r.actor) : null,
+      source: r.source ? String(r.source) : null,
+      timestamp: String(r.timestamp),
+    }));
+  }
+
+  countInstanceActivityLogs(
+    instanceId: string,
+    category?: 'all' | 'audit' | 'player' | 'crash'
+  ): number {
+    const cat = category && category !== 'all' ? category : null;
+    const row = cat
+      ? (this.db
+          .prepare('SELECT COUNT(*) as cnt FROM instance_activity_logs WHERE instance_id = ? AND category = ?')
+          .get(instanceId, cat) as { cnt?: number } | undefined)
+      : (this.db
+          .prepare('SELECT COUNT(*) as cnt FROM instance_activity_logs WHERE instance_id = ?')
+          .get(instanceId) as { cnt?: number } | undefined);
+    return Number(row?.cnt ?? 0);
+  }
+
+  getAdminLogCardMessage(instanceId: string): { channelId: string; messageId: string } | null {
+    const row = this.db
+      .prepare('SELECT channel_id, message_id FROM discord_admin_log_cards WHERE instance_id = ?')
+      .get(instanceId) as { channel_id?: string; message_id?: string } | undefined;
+    if (!row?.channel_id || !row?.message_id) return null;
+    return { channelId: String(row.channel_id), messageId: String(row.message_id) };
+  }
+
+  saveAdminLogCardMessage(instanceId: string, channelId: string, messageId: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO discord_admin_log_cards (instance_id, channel_id, message_id, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(instance_id) DO UPDATE SET
+           channel_id = excluded.channel_id,
+           message_id = excluded.message_id,
+           updated_at = excluded.updated_at`
+      )
+      .run(instanceId, channelId, messageId, now);
+  }
+
+  deleteAdminLogCardMessage(instanceId: string): void {
+    this.db.prepare('DELETE FROM discord_admin_log_cards WHERE instance_id = ?').run(instanceId);
+  }
+}
+
+export interface InstanceActivityLogRecord {
+  id: string;
+  instanceId: string;
+  category: 'audit' | 'player' | 'crash';
+  icon: string;
+  summary: string;
+  actor: string | null;
+  source: string | null;
+  timestamp: string;
 }

@@ -10,7 +10,7 @@ import type {
 } from '@serverforge/shared';
 import type { CatalogService } from '../catalog/catalog-service.js';
 import type { AppConfig } from '../config.js';
-import type { AppDatabase } from '../db/database.js';
+import type { AppDatabase, InstanceActivityLogRecord } from '../db/database.js';
 import type { CurseForgeService } from '../services/curseforge-service.js';
 import { isLocalOrPrivateHost } from '../services/network-service.js';
 import { GuardrailError, type ServerOrchestrator } from '../services/orchestrator.js';
@@ -289,6 +289,40 @@ export function canStopFromDiscord(
   return hasDiscordAdminAccess(actor, settings);
 }
 
+/**
+ * Parses a Discord Extend Idle Grace text input accepting whole numbers with `m` (minutes)
+ * or `h` (hours), e.g. `30m`, `90m`, `2h`, `4h` (bare whole numbers default to minutes) (#238).
+ */
+export function parseExtendDurationInput(
+  raw: string
+): { ok: true; minutes: number; formatted: string } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(\d+)\s*([mh])?$/i);
+  if (!match) {
+    return {
+      ok: false,
+      error: 'Enter a whole number with `m` for minutes or `h` for hours (for example: `30m`, `90m`, `2h`, or `4h`).',
+    };
+  }
+  const qty = Number.parseInt(match[1], 10);
+  const unit = (match[2] ?? 'm').toLowerCase() as 'm' | 'h';
+  if (!Number.isInteger(qty) || qty <= 0) {
+    return {
+      ok: false,
+      error: 'Extension amount must be a positive whole number (for example: `30m` or `2h`).',
+    };
+  }
+  const rawMinutes = unit === 'h' ? qty * 60 : qty;
+  const clampedMinutes = Math.min(1440, rawMinutes);
+  const formatted =
+    unit === 'h'
+      ? clampedMinutes < rawMinutes
+        ? `+${clampedMinutes}m (capped at 24h)`
+        : `+${qty}h (+${clampedMinutes}m)`
+      : `+${clampedMinutes}m`;
+  return { ok: true, minutes: clampedMinutes, formatted };
+}
+
 export interface DiscordRamDropdownOption {
   gb: number;
   label: string;
@@ -467,6 +501,9 @@ const MODPACK_DRAFT_TTL_MS = 10 * 60_000;
 
 export class DiscordCommandHandler {
   private readonly modpackDrafts = new Map<string, ModpackCreateDraft>();
+  private readonly bootingCreatedInstanceByUser = new Map<string, string>();
+  private readonly createInFlightByUser = new Set<string>();
+  private readonly requestTimestampsByUser = new Map<string, number[]>();
 
   constructor(
     private readonly config: AppConfig,
@@ -1765,8 +1802,8 @@ export class DiscordCommandHandler {
     } else if (effectiveStatus === 'running') {
       if (inst.activeLease && canBoot) {
         playerRow.push({
-          customId: `sf:card_extend:${inst.id}`,
-          label: '+30m Idle Grace',
+          customId: `sf:card_extend_modal:${inst.id}`,
+          label: '⏱️ Extend Idle Grace',
           style: 'primary',
         });
       }
@@ -2115,7 +2152,64 @@ export class DiscordCommandHandler {
       resolvedConfigPatch?: Record<string, string | number | boolean>;
     }
   ): Promise<CreateSubmissionOutcome> {
+    if (this.createInFlightByUser.has(actor.userId)) {
+      return {
+        kind: 'error',
+        outcome: {
+          ok: false,
+          title: 'Creation Already in Progress',
+          description:
+            'A server creation is already being processed for your account. Please wait a moment before submitting again.',
+          color: COLOR_AMBER,
+          ephemeral: true,
+        },
+      };
+    }
+
+    this.createInFlightByUser.add(actor.userId);
+    try {
+      return await this.handleCreateSubmissionInner(actor, input);
+    } finally {
+      this.createInFlightByUser.delete(actor.userId);
+    }
+  }
+
+  private async handleCreateSubmissionInner(
+    actor: DiscordActorContext,
+    input: {
+      gameId: string;
+      name: string;
+      modpack?: string;
+      ramGb?: number;
+      maxPlayers?: number;
+      version?: string;
+      password?: string;
+      skipModpackResolution?: boolean;
+      resolvedConfigPatch?: Record<string, string | number | boolean>;
+    }
+  ): Promise<CreateSubmissionOutcome> {
     const settings = this.db.getSettings(this.config.publicHost);
+    const isAdminEarly = hasDiscordAdminAccess(actor, settings);
+    if (!isAdminEarly) {
+      const bootingId = this.bootingCreatedInstanceByUser.get(actor.userId);
+      if (bootingId) {
+        const bootingInst = this.orchestrator.getInstance(bootingId);
+        if (bootingInst && (bootingInst.status === 'installing' || bootingInst.status === 'starting')) {
+          return {
+            kind: 'error',
+            outcome: {
+              ok: false,
+              title: 'Wait for Current Server to Finish Booting',
+              description: `Your newly created server **${bootingInst.name}** is still ${bootingInst.status} for the first time. Please wait until it finishes booting before creating another server.`,
+              color: COLOR_AMBER,
+              ephemeral: true,
+            },
+          };
+        }
+        this.bootingCreatedInstanceByUser.delete(actor.userId);
+      }
+    }
+
     const template = this.catalog.getTemplate(input.gameId.trim());
     if (!template) {
       return {
@@ -2317,6 +2411,11 @@ export class DiscordCommandHandler {
           'discord'
         );
 
+        // Track newly created instance while it performs its initial boot (#235)
+        if (!isAdmin) {
+          this.bootingCreatedInstanceByUser.set(actor.userId, created.id);
+        }
+
         // Auto-boot newly deployed server so first-time setup/downloads run immediately (#223)
         let booted = created;
         let bootError: string | null = null;
@@ -2330,6 +2429,11 @@ export class DiscordCommandHandler {
           });
         } catch (err) {
           bootError = err instanceof Error ? err.message : String(err);
+        } finally {
+          const latest = this.orchestrator.getInstance(created.id);
+          if (!latest || (latest.status !== 'installing' && latest.status !== 'starting')) {
+            this.bootingCreatedInstanceByUser.delete(actor.userId);
+          }
         }
 
         const roleNote =
@@ -2370,7 +2474,7 @@ export class DiscordCommandHandler {
       }
     }
 
-    // Path B: Approval Queue (#87, #223)
+    // Path B: Approval Queue (#87, #223, #235)
     const pendingCount = this.db.countPendingDiscordCreateRequestsByUser(actor.userId);
     if (pendingCount >= MAX_PENDING_REQUESTS_PER_USER) {
       return {
@@ -2383,6 +2487,30 @@ export class DiscordCommandHandler {
           ephemeral: true,
         },
       };
+    }
+
+    const reqCooldownMins = Math.max(0, settings.discordRequestCooldownMinutes ?? 5);
+    if (!isAdmin && reqCooldownMins > 0) {
+      const nowMs = Date.now();
+      const windowMs = reqCooldownMins * 60_000;
+      const recent = (this.requestTimestampsByUser.get(actor.userId) ?? []).filter((ts) => nowMs - ts < windowMs);
+      if (recent.length >= MAX_PENDING_REQUESTS_PER_USER) {
+        const oldestMs = recent[0];
+        const remainingMins = Math.max(1, Math.ceil((windowMs - (nowMs - oldestMs)) / 60_000));
+        this.requestTimestampsByUser.set(actor.userId, recent);
+        return {
+          kind: 'error',
+          outcome: {
+            ok: false,
+            title: 'Request Timeout Active',
+            description: `You have reached the limit of **${MAX_PENDING_REQUESTS_PER_USER}** server creation requests. Please wait **${remainingMins} more minute(s)** before submitting another request.`,
+            color: COLOR_AMBER,
+            ephemeral: true,
+          },
+        };
+      }
+      recent.push(nowMs);
+      this.requestTimestampsByUser.set(actor.userId, recent);
     }
 
     const request = this.db.createDiscordCreateRequest({
@@ -2774,5 +2902,160 @@ export function formatPlayerActivityMessage(
     title: `Player Activity — ${instanceName}${countSuffix}`,
     description: lines.join('\n'),
     color: joined.length > 0 || countDelta > 0 ? COLOR_GREEN : COLOR_SLATE,
+  };
+}
+
+export type AdminLogFilterCategory = 'all' | 'audit' | 'player' | 'crash';
+
+function formatDiscordUnixTs(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return `<t:${Math.floor(ms / 1000)}:R>`;
+}
+
+/**
+ * Builds a single live-updating Splash Card for one server inside `#admin-logs` (#239).
+ * Shows live status, latest log entry, total event count, and a `📋 View Full Logs` button.
+ */
+export function buildAdminServerSplashCardPayload(
+  inst: ServerInstance,
+  templateName: string,
+  latestLog: InstanceActivityLogRecord | null,
+  totalLogCount: number
+): {
+  title: string;
+  description: string;
+  color: number;
+  fields: Array<{ name: string; value: string; inline?: boolean }>;
+  buttonRows: StatusPanelButtonSpec[][];
+} {
+  const statusBadge =
+    inst.status === 'running'
+      ? '🟢 ONLINE'
+      : inst.status === 'starting' || inst.status === 'installing'
+        ? `🟡 ${inst.status.toUpperCase()}`
+        : inst.status === 'error'
+          ? '🔴 ERROR'
+          : '⚫ OFFLINE';
+
+  const color =
+    inst.status === 'running'
+      ? COLOR_GREEN
+      : inst.status === 'starting' || inst.status === 'installing'
+        ? COLOR_AMBER
+        : inst.status === 'error'
+          ? COLOR_RED
+          : COLOR_SLATE;
+
+  const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+    { name: 'Status', value: statusBadge, inline: true },
+    { name: 'Game', value: templateName, inline: true },
+  ];
+
+  if (inst.status === 'running' && inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined) {
+    fields.push({
+      name: 'Players',
+      value: `${inst.stats.playerCount}/${inst.stats.maxPlayers ?? '?'}`,
+      inline: true,
+    });
+  } else {
+    fields.push({ name: 'Logged Events', value: String(totalLogCount), inline: true });
+  }
+
+  const latestText = latestLog
+    ? `${latestLog.icon} ${truncateDiscordText(latestLog.summary, 350)}${latestLog.actor ? ` — **${latestLog.actor}**` : ''} (${formatDiscordUnixTs(latestLog.timestamp)})`
+    : 'No activity logged yet.';
+
+  fields.push({ name: 'Latest Log', value: latestText, inline: false });
+
+  return {
+    title: truncateDiscordText(`${inst.name} — Server Log Feed`, DISCORD_EMBED_TITLE_MAX),
+    description: `Live activity summary for **${inst.name}** (${totalLogCount} total logged event${totalLogCount === 1 ? '' : 's'}). Click **View Full Logs** for the complete searchable history.`,
+    color,
+    fields,
+    buttonRows: [
+      [
+        {
+          customId: `sf:admin_logs_view:${inst.id}:all:0`,
+          label: '📋 View Full Logs',
+          style: 'secondary',
+        },
+      ],
+    ],
+  };
+}
+
+/**
+ * Builds a clean ephemeral paginated Full Logs viewer for a server inside `#admin-logs` (#239).
+ */
+export function buildAdminFullLogsPayload(
+  inst: ServerInstance,
+  logs: InstanceActivityLogRecord[],
+  options: { category: AdminLogFilterCategory; page: number; totalCount: number; pageSize?: number }
+): {
+  title: string;
+  description: string;
+  color: number;
+  fields: Array<{ name: string; value: string; inline?: boolean }>;
+  buttonRows: StatusPanelButtonSpec[][];
+} {
+  const pageSize = options.pageSize ?? 8;
+  const page = Math.max(0, options.page);
+  const start = page * pageSize;
+  const end = Math.min(options.totalCount, start + logs.length);
+  const hasPrev = page > 0;
+  const hasNext = end < options.totalCount;
+
+  const lines =
+    logs.length === 0
+      ? ['_No logged events in this category yet._']
+      : logs.map((entry) => {
+          const ts = formatDiscordUnixTs(entry.timestamp);
+          const actorSuffix = entry.actor ? ` • **${entry.actor}**` : '';
+          return `${ts} ${entry.icon} ${truncateDiscordText(entry.summary, 220)}${actorSuffix}`;
+        });
+
+  const catLabelMap: Record<AdminLogFilterCategory, string> = {
+    all: 'All Categories',
+    audit: 'Server Activity',
+    player: 'Player Activity',
+    crash: 'Crashes & Flags',
+  };
+
+  const filterRow: StatusPanelButtonSpec[] = (['all', 'audit', 'player', 'crash'] as AdminLogFilterCategory[]).map(
+    (cat) => ({
+      customId: `sf:admin_logs_view:${inst.id}:${cat}:0`,
+      label: catLabelMap[cat],
+      style: options.category === cat ? 'primary' : 'secondary',
+      disabled: options.category === cat,
+    })
+  );
+
+  const navRow: StatusPanelButtonSpec[] = [
+    {
+      customId: `sf:admin_logs_view:${inst.id}:${options.category}:${Math.max(0, page - 1)}`,
+      label: '◀ Newer',
+      style: 'secondary',
+      disabled: !hasPrev,
+    },
+    {
+      customId: `sf:admin_logs_view:${inst.id}:${options.category}:${page + 1}`,
+      label: 'Older ▶',
+      style: 'secondary',
+      disabled: !hasNext,
+    },
+  ];
+
+  const footerNote =
+    options.totalCount === 0
+      ? `Filter: **${catLabelMap[options.category]}** • 0 entries`
+      : `Filter: **${catLabelMap[options.category]}** • Showing **${start + 1}–${end}** of **${options.totalCount}**`;
+
+  return {
+    title: truncateDiscordText(`📋 ${inst.name} — Full Activity Logs`, DISCORD_EMBED_TITLE_MAX),
+    description: truncateDiscordText(`${footerNote}\n\n${lines.join('\n')}`, DISCORD_EMBED_DESC_MAX),
+    color: 0x3b82f6,
+    fields: [],
+    buttonRows: [filterRow, navRow],
   };
 }

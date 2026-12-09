@@ -363,6 +363,7 @@ export const SystemSettingsSchema = z.object({
   windowsToastOnUpdateReady: z.boolean().default(true),
   windowsToastOnRebootWarning: z.boolean().default(true),
   maxModpackUploadMb: z.number().int().min(100).max(16384).default(2048),
+  discordRequestCooldownMinutes: z.number().int().min(0).max(1440).default(5),
 });
 export type SystemSettings = z.infer<typeof SystemSettingsSchema>;
 

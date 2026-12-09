@@ -510,6 +510,17 @@ export const api = {
     request<InstanceWithJoin>(`/api/instances/${id}/restart`, { method: 'POST', body: '{}' }),
   unflagInstance: (id: string) =>
     request<InstanceWithJoin>(`/api/instances/${id}/unflag`, { method: 'POST', body: '{}' }),
+  scanCleanup: (id: string) =>
+    request<{
+      fileCount: number;
+      totalBytes: number;
+      files: Array<{ relativePath: string; sizeBytes: number; category: string }>;
+    }>(`/api/instances/${id}/cleanup`),
+  runCleanup: (id: string) =>
+    request<{ removedCount: number; reclaimedBytes: number; removedFiles: string[] }>(
+      `/api/instances/${id}/cleanup`,
+      { method: 'POST', body: '{}' }
+    ),
   sendCommand: (id: string, command: string) =>
     request<{ ok: boolean; response: string | null }>(`/api/instances/${id}/command`, {
       method: 'POST',

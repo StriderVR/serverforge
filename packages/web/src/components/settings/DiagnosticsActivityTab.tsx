@@ -96,10 +96,22 @@ export function DiagnosticsActivityTab({
             Reporting bugs works out-of-the-box with zero tokens via 1-click pre-filled GitHub Issue links. Optionally paste a fine-grained GitHub Personal Access Token (<code>Issues: Read and write</code> on <code>{settings.githubRepo}</code>) to enable 1-click direct submission right from the modal.
           </p>
           <div className="field">
-            <label htmlFor="set-gh-issue-token">
-              Optional GitHub Personal Access Token (for direct in-app submission)
+            <label
+              htmlFor="set-gh-issue-token"
+              style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}
+            >
+              <span>Optional GitHub Personal Access Token (for direct in-app submission)</span>
+              <a
+                href="https://github.com/settings/personal-access-tokens/new"
+                target="_blank"
+                rel="noreferrer"
+                style={{ fontSize: 12, fontWeight: 500, color: 'var(--accent)', textDecoration: 'underline' }}
+                title={`Create a fine-grained PAT with Issues: Read and write on ${settings.githubRepo}`}
+              >
+                Create token on GitHub ↗
+              </a>
               {settings.hasGithubIssueToken && (
-                <span style={{ color: 'var(--text-muted)', fontWeight: 400, marginLeft: 8 }}>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
                   Encrypted &amp; saved ({settings.githubIssueTokenPreview || '••••••••'})
                 </span>
               )}
