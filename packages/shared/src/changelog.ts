@@ -14,6 +14,18 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.11.3',
+    title: 'Auto-Sync & 1-Click Post for Per-Server Discord Admin Log Splash Cards',
+    summary:
+      'Automatically posts and refreshes per-server Admin Log Splash Cards in your Discord Admin Channel on bot startup for all existing servers, and adds a 1-click "Post / Refresh Log Cards" button in Settings -> Discord Bot.',
+    added: [
+      '1-Click "Post / Refresh Log Cards" Button: added right beside the Admin Channel selector in Settings -> Discord Bot so you can immediately post or refresh every deployed server\'s live Admin Log Splash Card (and see clear permission errors if the channel is missing bot access).',
+    ],
+    changed: [
+      'Auto-Sync Admin Log Splash Cards on Bot Startup: whenever the Discord bot connects with an Admin Channel configured, ServerForge now automatically posts/updates the per-server Splash Cards for all existing servers without waiting for a new server event.',
+    ],
+  },
+  {
     version: '1.11.2',
     title: 'Per-Server Admin Log Splash Cards, Extend Idle Grace Modal, Crash Cleanup & Anti-Spam Guardrails',
     summary:

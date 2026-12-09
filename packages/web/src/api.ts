@@ -387,6 +387,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...(channelId ? { channelId } : {}), repost }),
     }),
+  syncDiscordAdminLogCards: (channelId?: string, repost = false) =>
+    request<{ ok: boolean; channelId: string; syncedCount: number; totalInstances: number; errors: string[] }>(
+      '/api/discord/admin-log-cards',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...(channelId ? { channelId } : {}), repost }),
+      }
+    ),
   listDiscordRequests: (status?: 'pending' | 'approved' | 'denied') =>
     request<{ requests: DiscordCreateRequest[] }>(
       `/api/discord/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`
