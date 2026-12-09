@@ -225,6 +225,7 @@ describe('ServerForge v1.11.2 — Anti-Spam, Crash Cleanup, Extend Modal & Admin
         summary: 'Started by Admin',
         actor: 'Admin',
         source: 'discord',
+        timestamp: '2099-01-01T00:01:00.000Z',
       });
       sf.db.appendInstanceActivityLog({
         instanceId: inst.id,
@@ -232,6 +233,7 @@ describe('ServerForge v1.11.2 — Anti-Spam, Crash Cleanup, Extend Modal & Admin
         icon: '🎮',
         summary: 'Alex joined (1/8 online)',
         source: 'game',
+        timestamp: '2099-01-01T00:02:00.000Z',
       });
       sf.db.appendInstanceActivityLog({
         instanceId: inst.id,
@@ -239,6 +241,7 @@ describe('ServerForge v1.11.2 — Anti-Spam, Crash Cleanup, Extend Modal & Admin
         icon: '⚠️',
         summary: 'Server crash: Exit code 1',
         source: 'watchdog',
+        timestamp: '2099-01-01T00:03:00.000Z',
       });
 
       // 1 automatic create audit log + 3 manually appended logs = 4 total

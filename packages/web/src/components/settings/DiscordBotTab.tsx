@@ -290,6 +290,8 @@ export function DiscordBotTab({
     }
   };
 
+  const [syncingAdminCards, setSyncingAdminCards] = useState(false);
+
   const handleSendTest = async () => {
     setSendingTest(true);
     try {
@@ -299,6 +301,27 @@ export function DiscordBotTab({
       onToast('error', err instanceof Error ? err.message : 'Failed to send test admin notice');
     } finally {
       setSendingTest(false);
+    }
+  };
+
+  const handleSyncAdminLogCards = async (repost = false) => {
+    setSyncingAdminCards(true);
+    try {
+      const res = await api.syncDiscordAdminLogCards(effectiveAdminChannelId || undefined, repost);
+      onSyncSavedSetting({
+        discordAdminChannelId: res.channelId,
+        discordNotifyChannelId: res.channelId,
+      });
+      onToast(
+        'success',
+        res.totalInstances === 0
+          ? 'No servers deployed yet — Admin Log Splash Cards will appear automatically once you deploy a server.'
+          : `Synced ${res.syncedCount}/${res.totalInstances} per-server Admin Log Splash Card(s)!`
+      );
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Failed to post Admin Log Splash Cards');
+    } finally {
+      setSyncingAdminCards(false);
     }
   };
 
@@ -828,6 +851,15 @@ export function DiscordBotTab({
                       placeholder="Optional private Admin Channel ID"
                     />
                   )}
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={!isConnected || syncingAdminCards || !effectiveAdminChannelId}
+                    onClick={() => void handleSyncAdminLogCards(false)}
+                    title="Posts or refreshes 1 live-updating Splash Card per deployed server in your Admin Channel"
+                  >
+                    <Send size={12} /> {syncingAdminCards ? 'Syncing...' : 'Post / Refresh Log Cards'}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm"

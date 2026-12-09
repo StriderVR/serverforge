@@ -1068,9 +1068,102 @@ export class DiscordBotService {
 
       const sent = await ch.send({ embeds: [embed], components });
       this.db.saveAdminLogCardMessage(inst.id, channelId, sent.id);
-    } catch {
-      // Non-fatal if Admin Channel lacks permission
+    } catch (err) {
+      console.warn(
+        `[DiscordBot] Failed to sync Admin Log Splash Card for "${inst.name}" in channel ${channelId}:`,
+        err instanceof Error ? err.message : String(err)
+      );
     }
+  }
+
+  /**
+   * Posts or refreshes the live per-server Splash Cards for ALL deployed servers inside `#admin-logs`.
+   * Called automatically on bot startup, when saving the Admin Channel, and via the Web UI button.
+   */
+  async syncAllAdminServerSplashCards(
+    options: { channelId?: string; repost?: boolean } = {}
+  ): Promise<{ ok: true; channelId: string; syncedCount: number; totalInstances: number; errors: string[] }> {
+    if (!this.client || !this.connected) {
+      throw new Error('Discord bot is not connected.');
+    }
+    const settings = this.db.getSettings(this.config.publicHost);
+    const channelId = (
+      options.channelId ||
+      settings.discordAdminChannelId ||
+      settings.discordNotifyChannelId ||
+      ''
+    ).trim();
+    if (!channelId) {
+      throw new Error('No Admin Channel is configured. Select an Admin Channel first.');
+    }
+
+    if (options.channelId && options.channelId !== settings.discordAdminChannelId) {
+      this.db.saveSettings(
+        { discordAdminChannelId: channelId, discordNotifyChannelId: channelId },
+        this.config.publicHost
+      );
+    }
+
+    const ch = (await this.client.channels.fetch(channelId).catch(() => null)) as TextBasedChannel | null;
+    if (!ch || !('send' in ch)) {
+      throw new Error(
+        `Cannot access Admin Channel (${channelId}). Verify the bot has View Channel, Send Messages, Embed Links, and Read Message History permissions in that channel.`
+      );
+    }
+
+    const instances = this.orchestrator.listInstances();
+    let syncedCount = 0;
+    const errors: string[] = [];
+
+    for (const inst of instances) {
+      try {
+        if (options.repost) {
+          this.db.deleteAdminLogCardMessage(inst.id);
+        }
+        const tpl = this.catalog.getTemplate(inst.gameId);
+        const latestLogs = this.db.listInstanceActivityLogs(inst.id, { limit: 1 });
+        const totalCount = this.db.countInstanceActivityLogs(inst.id);
+        const card = buildAdminServerSplashCardPayload(
+          inst,
+          tpl?.name ?? inst.gameId,
+          latestLogs[0] ?? null,
+          totalCount
+        );
+        const embed = this.buildEmbed({
+          title: card.title,
+          description: card.description,
+          color: card.color,
+          fields: card.fields,
+        });
+        const components = this.buildButtonRows(card.buttonRows);
+
+        const saved = this.db.getAdminLogCardMessage(inst.id);
+        let edited = false;
+        if (saved && saved.channelId === channelId && 'messages' in ch) {
+          try {
+            const existingMsg = await ch.messages.fetch(saved.messageId);
+            await existingMsg.edit({ embeds: [embed], components });
+            edited = true;
+          } catch {
+            // Deleted in Discord — fall through and post a new card
+          }
+        }
+        if (!edited) {
+          const sent = await ch.send({ embeds: [embed], components });
+          this.db.saveAdminLogCardMessage(inst.id, channelId, sent.id);
+        }
+        syncedCount += 1;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`${inst.name}: ${msg}`);
+      }
+    }
+
+    if (instances.length > 0 && syncedCount === 0 && errors.length > 0) {
+      throw new Error(`Failed to post Admin Log Splash Cards: ${errors[0]}`);
+    }
+
+    return { ok: true, channelId, syncedCount, totalInstances: instances.length, errors };
   }
 
   private startBackgroundTimers(): void {
@@ -1250,6 +1343,7 @@ export class DiscordBotService {
         this.updateBotPresence();
         await this.registerSlashCommands(this.applicationId, token);
         this.scheduleStatusPanelUpdate();
+        void this.syncAllAdminServerSplashCards().catch(() => {});
         resolve();
       });
 

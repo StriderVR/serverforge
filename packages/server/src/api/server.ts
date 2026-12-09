@@ -1123,6 +1123,28 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
   });
 
+  app.post('/api/discord/admin-log-cards', { preHandler: requireAuth }, async (req, reply) => {
+    const body = req.body as { channelId?: string; repost?: boolean } | undefined;
+    try {
+      const res = await discord.syncAllAdminServerSplashCards({
+        channelId: body?.channelId,
+        repost: Boolean(body?.repost),
+      });
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'discord.admin_log_cards',
+        instanceId: null,
+        details: `Synced ${res.syncedCount} per-server Admin Log Splash Card(s) in channel ${res.channelId}`,
+      });
+      return res;
+    } catch (err) {
+      return reply.status(400).send({
+        error: err instanceof Error ? err.message : 'Failed to sync Admin Log Splash Cards',
+      });
+    }
+  });
+
   // --- Discord Server Creation Approval Queue (#87) ---
 
   app.get('/api/discord/requests', { preHandler: requireAuth }, async (req) => {
