@@ -54,10 +54,27 @@ import {
 } from './discord-handlers.js';
 
 /**
- * Least-privilege Discord bot permissions:
- * ViewChannel (1024) + SendMessages (2048) + EmbedLinks (16384) + ReadMessageHistory (65536) = 84992
+ * Standard Discord bot permissions for ServerForge:
+ * ViewChannel + SendMessages + ManageMessages + EmbedLinks + AttachFiles
+ * + ReadMessageHistory + UseExternalEmojis + UseApplicationCommands + SendMessagesInThreads
  */
-export const DISCORD_BOT_PERMISSIONS_BITMASK = '84992';
+export const DISCORD_BOT_PERMISSIONS_BITMASK = String(
+  PermissionFlagsBits.ViewChannel |
+    PermissionFlagsBits.SendMessages |
+    PermissionFlagsBits.ManageMessages |
+    PermissionFlagsBits.EmbedLinks |
+    PermissionFlagsBits.AttachFiles |
+    PermissionFlagsBits.ReadMessageHistory |
+    PermissionFlagsBits.UseExternalEmojis |
+    PermissionFlagsBits.UseApplicationCommands |
+    PermissionFlagsBits.SendMessagesInThreads
+);
+
+/**
+ * Full Administrator permission (8) so the bot can automatically view & post in
+ * private Admin Log channels without manual per-channel role overrides.
+ */
+export const DISCORD_BOT_ADMIN_PERMISSIONS_BITMASK = String(PermissionFlagsBits.Administrator);
 
 export interface CrashAlertEmbedPayload {
   title: string;
@@ -91,10 +108,13 @@ export function normalizeDiscordToken(raw: string): string {
 }
 
 /**
- * Generates a least-privilege Discord OAuth2 Bot Invite URL with slash commands enabled.
+ * Generates a Discord OAuth2 Bot Invite URL with slash commands enabled.
  */
-export function buildBotInviteUrl(applicationId: string): string {
-  return `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(applicationId)}&permissions=${DISCORD_BOT_PERMISSIONS_BITMASK}&scope=bot%20applications.commands`;
+export function buildBotInviteUrl(
+  applicationId: string,
+  permissions: string = DISCORD_BOT_PERMISSIONS_BITMASK
+): string {
+  return `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(applicationId)}&permissions=${permissions}&scope=bot%20applications.commands`;
 }
 
 /**
@@ -495,11 +515,16 @@ export class DiscordBotService {
             if (!ch) continue;
             if (ch.type !== ChannelType.GuildText && ch.type !== ChannelType.GuildAnnouncement) continue;
             const perms = me ? ch.permissionsFor(me) : null;
-            const canSend = perms
-              ? perms.has(PermissionFlagsBits.ViewChannel) &&
-                perms.has(PermissionFlagsBits.SendMessages) &&
-                perms.has(PermissionFlagsBits.EmbedLinks)
-              : true;
+            const missingPermissions: string[] = [];
+            if (perms) {
+              if (!perms.has(PermissionFlagsBits.ViewChannel)) missingPermissions.push('View Channel');
+              if (!perms.has(PermissionFlagsBits.SendMessages)) missingPermissions.push('Send Messages');
+              if (!perms.has(PermissionFlagsBits.EmbedLinks)) missingPermissions.push('Embed Links');
+              if (!perms.has(PermissionFlagsBits.ReadMessageHistory)) {
+                missingPermissions.push('Read Message History');
+              }
+            }
+            const canSend = perms ? missingPermissions.length === 0 : true;
             const everyonePerms = everyoneRole ? ch.permissionsFor(everyoneRole) : null;
             const everyoneCanSend = everyonePerms
               ? everyonePerms.has(PermissionFlagsBits.SendMessages)
@@ -510,6 +535,7 @@ export class DiscordBotService {
               categoryName: ch.parent?.name ?? null,
               canSend,
               everyoneCanSend,
+              ...(missingPermissions.length > 0 ? { missingPermissions } : {}),
             });
           }
           channels = list.sort((a, b) => {
@@ -549,6 +575,9 @@ export class DiscordBotService {
       botId: this.botId,
       applicationId: effectiveAppId,
       inviteUrl: effectiveAppId ? buildBotInviteUrl(effectiveAppId) : null,
+      adminInviteUrl: effectiveAppId
+        ? buildBotInviteUrl(effectiveAppId, DISCORD_BOT_ADMIN_PERMISSIONS_BITMASK)
+        : null,
       lastError: this.lastError,
       selectedGuildId,
       guilds,

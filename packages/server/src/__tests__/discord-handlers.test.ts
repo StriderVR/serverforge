@@ -2,13 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ButtonStyle, type ButtonInteraction, type ChatInputCommandInteraction } from 'discord.js';
+import { ButtonStyle, PermissionFlagsBits, type ButtonInteraction, type ChatInputCommandInteraction } from 'discord.js';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
 import {
   buildBotInviteUrl,
   buildGuideActionRow,
   buildServerActionRow,
   buildServerSlashCommands,
+  DISCORD_BOT_ADMIN_PERMISSIONS_BITMASK,
   DISCORD_BOT_PERMISSIONS_BITMASK,
   normalizeDiscordToken,
   verifyDiscordBotToken,
@@ -217,6 +218,18 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
     expect(normalizeDiscordToken(`  "Bot ${sampleToken}"  `)).toBe(sampleToken);
     expect(buildBotInviteUrl('123456789012345678')).toBe(
       `https://discord.com/oauth2/authorize?client_id=123456789012345678&permissions=${DISCORD_BOT_PERMISSIONS_BITMASK}&scope=bot%20applications.commands`
+    );
+    const stdBits = BigInt(DISCORD_BOT_PERMISSIONS_BITMASK);
+    expect(stdBits & PermissionFlagsBits.ViewChannel).toBe(PermissionFlagsBits.ViewChannel);
+    expect(stdBits & PermissionFlagsBits.SendMessages).toBe(PermissionFlagsBits.SendMessages);
+    expect(stdBits & PermissionFlagsBits.ManageMessages).toBe(PermissionFlagsBits.ManageMessages);
+    expect(stdBits & PermissionFlagsBits.EmbedLinks).toBe(PermissionFlagsBits.EmbedLinks);
+    expect(stdBits & PermissionFlagsBits.AttachFiles).toBe(PermissionFlagsBits.AttachFiles);
+    expect(stdBits & PermissionFlagsBits.ReadMessageHistory).toBe(PermissionFlagsBits.ReadMessageHistory);
+    expect(stdBits & PermissionFlagsBits.UseApplicationCommands).toBe(PermissionFlagsBits.UseApplicationCommands);
+    expect(stdBits & PermissionFlagsBits.SendMessagesInThreads).toBe(PermissionFlagsBits.SendMessagesInThreads);
+    expect(buildBotInviteUrl('123456789012345678', DISCORD_BOT_ADMIN_PERMISSIONS_BITMASK)).toContain(
+      'permissions=8'
     );
 
     const mockFetch = (async (url: string | URL, init?: RequestInit) => {
