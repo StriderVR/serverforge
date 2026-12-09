@@ -1223,6 +1223,29 @@ export function DiscordBotTab({
                 </div>
 
                 <div className="field" style={{ marginBottom: 0 }}>
+                  <label htmlFor="set-discord-request-cooldown">Approval Request Timeout (Minutes, after 3 requests)</label>
+                  <input
+                    id="set-discord-request-cooldown"
+                    type="number"
+                    min={0}
+                    max={1440}
+                    className="input mono"
+                    value={settings.discordRequestCooldownMinutes ?? 5}
+                    onChange={(e) =>
+                      onChange({
+                        discordRequestCooldownMinutes: Math.max(
+                          0,
+                          Math.min(1440, Math.round(Number(e.target.value) || 0))
+                        ),
+                      })
+                    }
+                  />
+                  <span className="field-hint">
+                    After a non-admin submits 3 server creation requests, they must wait this many minutes before requesting another (default 5 min, 0 = disabled, Admins bypass).
+                  </span>
+                </div>
+
+                <div className="field" style={{ marginBottom: 0 }}>
                   <label htmlFor="set-user-create-min-disk">Minimum Free Disk Space Guardrail (GB)</label>
                   <input
                     id="set-user-create-min-disk"

@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.11.2',
+    title: 'Per-Server Admin Log Splash Cards, Extend Idle Grace Modal, Crash Cleanup & Anti-Spam Guardrails',
+    summary:
+      'Replaces #admin-logs event stream spam with clean per-server live Splash Cards and a private View Full Logs viewer, upgrades Discord idle-grace extension to a whole-number m/h modal with clear confirmation, adds automatic & 1-click crash/temp file cleanup in the Web UI, enforces boot-gated creation cooldowns & 3-request timeouts, and adds a direct GitHub PAT creation link in Settings.',
+    added: [
+      'Per-Server #admin-logs Splash Cards & Private Full Logs Viewer (#239): each server now maintains a single live-updating Splash Card in #admin-logs showing its latest log entry and a "View Full Logs" button with category filters and pagination (while Approval & Flagged cards still post directly).',
+      'Auto + 1-Click Crash & Temp File Cleanup (#237): automatically cleans stale session.lock and partial downloads before boot, and adds a 1-click "Clean Up Temp Files" button on stopped/errored servers in the Web UI while preserving worlds, configs, and mods.',
+      'Direct GitHub PAT Helper Link (#240): added a "Create token on GitHub" link right beside the Optional GitHub Personal Access Token field in Settings -> Diagnostics & Activity.',
+    ],
+    changed: [
+      'Extend Idle Grace Modal (m / h) (#238): replaced the fixed +30m button with an "Extend Idle Grace" modal accepting whole numbers with m (minutes) or h (hours), clamped to the 24h cap, with an unmistakable confirmation banner showing the added time and new total.',
+      'Boot-Gated Creation Cooldown & Anti-Spam Guardrails (#235, #236): non-admins wait while their newly created server completes its first boot before creating another, can submit up to 3 approval requests before a configurable timeout (default 5 min, Admins bypass), and older open private Create windows are automatically invalidated to prevent spam creation.',
+    ],
+  },
+  {
     version: '1.11.1',
     title: 'Smart Active Capacity, Discord Server Flagging, CurseForge NeoForge Fix & Guardrails',
     summary:

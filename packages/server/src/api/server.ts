@@ -1784,6 +1784,24 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
   });
 
+  app.get('/api/instances/:id/cleanup', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    try {
+      return orchestrator.scanCrashGarbage(id);
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to scan temp files' });
+    }
+  });
+
+  app.post('/api/instances/:id/cleanup', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    try {
+      return orchestrator.cleanCrashGarbage(id, req.authUser?.username || 'admin');
+    } catch (err) {
+      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to clean temp files' });
+    }
+  });
+
   app.post('/api/instances/:id/command', { preHandler: requireAuth }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = req.body as { command?: string } | undefined;
