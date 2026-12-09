@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.10.9',
+    title: 'Complete Default Discord Bot Permissions & Private Admin Channel Access',
+    summary:
+      'Upgrades the Discord bot invite link with all required permissions out of the box, adds a 1-click Private Admin Channel (Administrator) re-invite option, and flags exact missing channel permissions directly in Discord Bot settings.',
+    changed: [
+      'Upgraded Default Discord Bot Invite Permissions: the 1-click invite URL now requests View Channel, Send Messages, Manage Messages, Embed Links, Attach Files, Read Message History, Use External Emojis, Use Application Commands, and Send Messages in Threads.',
+      '1-Click Private Admin Channel Access & Re-Invite Controls: added an always-accessible "Update Bot Permissions" helper (including an optional "Grant Private Channel Access (Admin)" invite link) so private Admin Log channels where @everyone is denied work without hunting through Discord channel overrides.',
+      'Actionable Per-Channel Permission Diagnostics: channels missing View Channel, Send Messages, Embed Links, or Read Message History now display the exact missing permission names right in Settings -> Discord Bot.',
+    ],
+  },
+  {
     version: '1.10.8',
     title: 'Custom / Private Minecraft Modpacks, Multi-GB ZIP Uploads & Bulk Mod Manager',
     summary:

@@ -502,6 +502,7 @@ export interface DiscordChannelSummary {
   categoryName: string | null;
   canSend: boolean;
   everyoneCanSend?: boolean;
+  missingPermissions?: string[];
 }
 
 export interface DiscordRoleSummary {
@@ -571,6 +572,7 @@ export interface DiscordDiscoveryStatus {
   botId: string | null;
   applicationId: string | null;
   inviteUrl: string | null;
+  adminInviteUrl?: string | null;
   lastError: string | null;
   selectedGuildId: string;
   guilds: DiscordGuildSummary[];

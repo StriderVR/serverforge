@@ -478,7 +478,7 @@ export function DiscordBotTab({
                 </div>
                 <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                   {discordStatus?.inviteUrl
-                    ? 'Click below to invite your bot with least-privilege permissions, then click Refresh to auto-load your channels & roles.'
+                    ? 'Click below to invite your bot with all required permissions (Send Messages, Embed Links, Manage Messages, Read History, Threads). For private Admin Log channels, use "Invite with Private Channel Access".'
                     : 'Connect your bot in Step 2 first — your personalized 1-click Invite URL will appear right here.'}
                 </p>
                 {discordStatus?.inviteUrl && (
@@ -490,8 +490,20 @@ export function DiscordBotTab({
                       className="btn btn-primary btn-sm"
                       style={{ textDecoration: 'none' }}
                     >
-                      <ExternalLink size={12} /> Invite Bot to Discord
+                      <ExternalLink size={12} /> Invite Bot (Standard)
                     </a>
+                    {discordStatus.adminInviteUrl && (
+                      <a
+                        href={discordStatus.adminInviteUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm"
+                        style={{ textDecoration: 'none' }}
+                        title="Grants Administrator so the bot can automatically view & post in private Admin Log channels without manual channel overrides."
+                      >
+                        <ExternalLink size={12} /> Private Channel Access
+                      </a>
+                    )}
                     <button type="button" className="btn btn-sm" onClick={() => void handleCopyInvite()}>
                       {copiedInvite ? <Check size={12} /> : <Copy size={12} />}
                       {copiedInvite ? 'Copied' : 'Copy Link'}
@@ -660,7 +672,9 @@ export function DiscordBotTab({
                         <option key={ch.id} value={ch.id} disabled={!ch.canSend}>
                           #{ch.name}
                           {ch.categoryName ? ` (${ch.categoryName})` : ''}
-                          {!ch.canSend ? ' [no Send permission]' : ''}
+                          {!ch.canSend
+                            ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]`
+                            : ''}
                         </option>
                       ))}
                     </select>
@@ -781,7 +795,9 @@ export function DiscordBotTab({
                         <option key={ch.id} value={ch.id} disabled={!ch.canSend}>
                           #{ch.name}
                           {ch.categoryName ? ` (${ch.categoryName})` : ''}
-                          {!ch.canSend ? ' [no Send permission]' : ''}
+                          {!ch.canSend
+                            ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]`
+                            : ''}
                         </option>
                       ))}
                     </select>
@@ -820,6 +836,50 @@ export function DiscordBotTab({
                   Private ops channel for player join/leave logs, start/stop audit, crash reports, security notices, and
                   server creation approval cards. Leave unset to keep Discord silent for ops feeds.
                 </span>
+                {channels.some((c) => !c.canSend) && (discordStatus?.inviteUrl || discordStatus?.adminInviteUrl) && (
+                  <div
+                    className="alert alert-info"
+                    style={{
+                      marginTop: 8,
+                      padding: '10px 12px',
+                      fontSize: 12,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <span>
+                      <strong>Missing channel permissions?</strong> Discord blocks bots from private Admin channels
+                      until you either add the bot&apos;s role to that channel (
+                      <em>Edit Channel → Permissions → Add Bot Role</em> with View Channel, Send Messages, Embed Links,
+                      Read Message History) or re-authorize the bot below, then click <strong>Refresh</strong>.
+                    </span>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {discordStatus.adminInviteUrl && (
+                        <a
+                          href={discordStatus.adminInviteUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-primary btn-sm"
+                          style={{ textDecoration: 'none' }}
+                        >
+                          <ExternalLink size={12} /> Grant Private Channel Access (Admin)
+                        </a>
+                      )}
+                      {discordStatus.inviteUrl && (
+                        <a
+                          href={discordStatus.inviteUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm"
+                          style={{ textDecoration: 'none' }}
+                        >
+                          <ExternalLink size={12} /> Re-invite (Standard Permissions)
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Admin Channel Event Feed Category Toggles */}
