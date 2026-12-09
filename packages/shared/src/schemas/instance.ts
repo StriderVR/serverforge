@@ -281,8 +281,13 @@ export const SystemSettingsSchema = z.object({
   discordAdminFeedCrashes: z.boolean().default(true),
   discordAdminFeedSecurityMaintenance: z.boolean().default(true),
   discordAllowUserFirstCreate: z.boolean().default(true),
+  discordRequireApprovalForDuplicates: z.boolean().default(true),
   discordUserCreateAllowedGames: z.array(z.string()).default([]),
   discordUserCreateMinFreeDiskGb: z.number().min(0).max(2000).default(10),
+  discordUserMinRamGb: z.number().int().min(1).max(64).default(2),
+  discordUserMaxRamGb: z.number().int().min(2).max(128).default(32),
+  discordApprovalOnlineServerThreshold: z.number().int().min(1).max(20).default(2),
+  discordRestrictedInstanceIds: z.array(z.string()).default([]),
   githubRepo: z.string().default('StriderVR/serverforge'),
   autoUpdateOnBoot: z.boolean().default(false),
   dailyRebootEnabled: z.boolean().default(false),
@@ -538,6 +543,8 @@ export const DiscordCreateRequestReasonSchema = z.enum([
   'restricted_game',
   'self_service_disabled',
   'non_allowed_role',
+  'custom_defaults',
+  'online_server_limit',
 ]);
 export type DiscordCreateRequestReason = z.infer<typeof DiscordCreateRequestReasonSchema>;
 

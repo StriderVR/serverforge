@@ -192,18 +192,27 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
     await sf.orchestrator.startInstance(instances[0].id);
 
     const payload = sf.discord.handler.buildStatusPanelPayload();
-    expect(payload.title).toContain('1/4 Running');
+    expect(payload.title).toContain('1/4 Online');
     expect(payload.fields).toHaveLength(7);
     expect(payload.fields[0].value).toContain('ONLINE');
     expect(payload.fields[0].value).toContain('play.example.com');
-    expect(payload.selectMenu?.customId).toBe('sf:select_server');
-    expect(payload.selectMenu?.options).toHaveLength(7);
-    expect(payload.selectMenu?.options[0].value).toBe(instances[0].id);
+    expect(payload.selectMenu).toBeNull();
     expect(payload.buttonRows.length).toBeLessThanOrEqual(5);
     expect(payload.buttonRows[payload.buttonRows.length - 1].map((b) => b.customId)).toEqual([
+      'sf:launch_open',
       'sf:create_open',
       'sf:panel_refresh',
     ]);
+    const launchPicker = sf.discord.handler.buildLaunchPickerPayload({
+      userId: 'u-1',
+      username: 'Tester',
+      roleIds: [],
+      isGuildAdmin: true,
+      channelId: 'ch-1',
+    });
+    expect(launchPicker.selectMenu?.customId).toBe('sf:select_server');
+    expect(launchPicker.selectMenu?.options).toHaveLength(7);
+    expect(launchPicker.selectMenu?.options[0].value).toBe(instances[0].id);
 
     // Player activity formatter
     expect(formatPlayerActivityMessage('ATM11', [], [], 0, 8)).toBeNull();
@@ -747,30 +756,50 @@ maintenance:
         );
       }
 
-      // Case 1: 0 running + 10 stopped -> 1 select menu (10 options, hiding discordEnabled: false) + 1 utility row
+      const testAdmin = {
+        userId: 'u-admin',
+        username: 'Admin',
+        roleIds: [],
+        isGuildAdmin: true,
+        channelId: 'ch-1',
+      };
+
+      // Case 1: 0 running + 10 stopped -> two-button Splash Screen + private Launch Picker (10 options, hiding discordEnabled: false)
       const allStopped = sf.discord.handler.buildStatusPanelPayload();
       expect(allStopped.buttonRows).toHaveLength(1);
+      expect(allStopped.selectMenu).toBeNull();
       expect(allStopped.fields.some((f) => f.name.includes(hidden.name))).toBe(false);
-      expect(allStopped.selectMenu?.customId).toBe('sf:select_server');
-      expect(allStopped.selectMenu?.options).toHaveLength(10);
-      expect(allStopped.selectMenu?.options.some((o) => o.value === hidden.id)).toBe(false);
-      for (const opt of allStopped.selectMenu?.options ?? []) {
+      expect(allStopped.buttonRows[0].map((b) => b.customId)).toEqual([
+        'sf:launch_open',
+        'sf:create_open',
+        'sf:panel_refresh',
+      ]);
+
+      const stoppedPicker = sf.discord.handler.buildLaunchPickerPayload(testAdmin);
+      expect(stoppedPicker.selectMenu?.customId).toBe('sf:select_server');
+      expect(stoppedPicker.selectMenu?.options).toHaveLength(10);
+      expect(stoppedPicker.selectMenu?.options.some((o) => o.value === hidden.id)).toBe(false);
+      for (const opt of stoppedPicker.selectMenu?.options ?? []) {
         expect(opt.label.length).toBeLessThanOrEqual(100);
         expect((opt.description ?? '').length).toBeLessThanOrEqual(100);
       }
-      expect(allStopped.buttonRows[0].map((b) => b.customId)).toEqual(['sf:create_open', 'sf:panel_refresh']);
 
-      // Case 2: 4 running + 6 stopped -> running servers appear first in both fields & select dropdown
+      // Case 2: 4 running + 6 stopped -> running servers appear first in both fields & private Launch Picker
       const runningIds = new Set<string>();
       for (let i = 0; i < 4; i++) {
         await sf.orchestrator.startInstance(created[i].id);
         runningIds.add(created[i].id);
       }
       const fourRunning = sf.discord.handler.buildStatusPanelPayload();
-      expect(fourRunning.selectMenu?.options).toHaveLength(10);
-      const topFourIds = new Set(fourRunning.selectMenu?.options.slice(0, 4).map((o) => o.value));
+      expect(fourRunning.buttonRows[0].map((b) => b.customId)).toEqual([
+        'sf:launch_open',
+        'sf:create_open',
+        'sf:panel_refresh',
+      ]);
+      const runningPicker = sf.discord.handler.buildLaunchPickerPayload(testAdmin);
+      expect(runningPicker.selectMenu?.options).toHaveLength(10);
+      const topFourIds = new Set(runningPicker.selectMenu?.options.slice(0, 4).map((o) => o.value));
       expect(topFourIds).toEqual(runningIds);
-      expect(fourRunning.buttonRows[0].map((b) => b.customId)).toEqual(['sf:create_open', 'sf:panel_refresh']);
     });
 
     it('registers /server guide slash command with autocomplete, builds How to Connect rows, and handles ephemeral sf:guide button clicks', async () => {

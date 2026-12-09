@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.11.0',
+    title: 'Discord App UX Redesign, Configurable RAM Dropdown & Restricted Servers',
+    summary:
+      'Redesigns the Discord Splash Screen around two unmistakable buttons (Launch Server & Create New Server), fixes regular-member boot access, adds a configurable RAM dropdown (2–32 GB) with strict validation, auto-boots instantly deployed servers, and introduces a Restricted Servers admin lock list.',
+    added: [
+      'Two-Button Discord Splash Screen & Searchable 2-Step Create Wizard (#224): replaces the public dropdown with "Launch Server" and "Create New Server" buttons that open private ephemeral pickers, adds a Search Game modal + pagination for large game catalogs, and detects existing same-game servers in Step 2 with a 1-click "Open Existing Server" shortcut.',
+      'Configurable Discord RAM Dropdown (2–32 GB) (#222): replaces free-text RAM input with a clean dropdown pre-selecting each game\'s Recommended RAM as default, configurable Min/Max RAM limits in Settings -> Discord Bot, and strict validation (eliminating silent 100 GB -> 64 GB clamping).',
+      'Restricted Servers List & Self-Service Policy Toggles (#221, #223): check any deployed server in Settings -> Discord Bot to lock it to Discord Admins only, and toggle self-service instant deploy, duplicate-game approval, and the online server approval threshold directly from the Web UI.',
+    ],
+    changed: [
+      'Fixed Regular-Member Server Boot Access (#221): leaving Allowed Roles empty now lets anyone with Player App Channel access start non-restricted existing servers (while selecting Allowed Roles restricts access to those roles + Admins).',
+      'Auto-Boot on Instant Deploy (#223): instantly deployed servers from Discord now automatically start first-time install & boot right away with live status updates.',
+    ],
+  },
+  {
     version: '1.10.9',
     title: 'Complete Default Discord Bot Permissions & Private Admin Channel Access',
     summary:
