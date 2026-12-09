@@ -305,15 +305,23 @@ describe('ServerForge v1.11.1 — Stability, Smart Capacity, Flagging & CurseFor
 
     // Fake Java script that simulates `--installServer` creating libraries/net/neoforged/neoforge/26.1.2.130/(win|unix)_args.txt
     const argsFileName = process.platform === 'win32' ? 'win_args.txt' : 'unix_args.txt';
-    fs.writeFileSync(
-      fakeJavaBin,
-      `#!/bin/sh
+    if (process.platform === 'win32') {
+      fs.writeFileSync(
+        fakeJavaBin,
+        `@echo off\r\nmkdir "libraries\\net\\neoforged\\neoforge\\26.1.2.130" 2>nul\r\necho -cp fake.jar > "libraries\\net\\neoforged\\neoforge\\26.1.2.130\\${argsFileName}"\r\nexit /b 0\r\n`,
+        'utf8'
+      );
+    } else {
+      fs.writeFileSync(
+        fakeJavaBin,
+        `#!/bin/sh
 mkdir -p "libraries/net/neoforged/neoforge/26.1.2.130"
 echo "-cp fake.jar" > "libraries/net/neoforged/neoforge/26.1.2.130/${argsFileName}"
 exit 0
 `,
-      { mode: 0o755 }
-    );
+        { mode: 0o755 }
+      );
+    }
 
     let downloadedUrl = '';
     const mockFetch = (async (url: string | URL) => {

@@ -1056,10 +1056,12 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
   ): Promise<void> {
     onLog(`[Minecraft] Running modloader server installer (${installerJar}) with Java ${java.major}...`);
     await new Promise<void>((resolve, reject) => {
+      const isWinBatch = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(java.javaBin);
       const proc = spawn(java.javaBin, ['-jar', installerJar, '--installServer'], {
         cwd: serverDir,
         env: buildJavaEnv(process.env, java),
         windowsHide: true,
+        shell: isWinBatch,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       proc.stdout?.on('data', (d: Buffer) => {
