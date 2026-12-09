@@ -119,6 +119,7 @@ export function DiscordBotTab({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [catalogGames, setCatalogGames] = useState<GameTemplate[]>([]);
+  const [deployedInstances, setDeployedInstances] = useState<Array<{ id: string; name: string; gameId: string }>>([]);
   const [createRequests, setCreateRequests] = useState<DiscordCreateRequest[]>([]);
   const [loadingRequests, setLoadingRequests] = useState(false);
   const [resolvingReqId, setResolvingReqId] = useState<string | null>(null);
@@ -150,6 +151,10 @@ export function DiscordBotTab({
     void api
       .getCatalog()
       .then((list) => setCatalogGames(list))
+      .catch(() => {});
+    void api
+      .getInstances()
+      .then((list) => setDeployedInstances(list.map((i) => ({ id: i.id, name: i.name, gameId: i.gameId }))))
       .catch(() => {});
     void loadCreateRequests();
   }, [loadCreateRequests]);
@@ -1120,7 +1125,7 @@ export function DiscordBotTab({
               </details>
             )}
 
-            {/* Self-Service First-of-Type Server Creation Guardrails (#46) */}
+            {/* Self-Service Server Creation Guardrails & Restricted Servers (#46, #221, #222, #223) */}
             <div
               style={{
                 marginTop: 18,
@@ -1131,36 +1136,191 @@ export function DiscordBotTab({
                 gap: 12,
               }}
             >
-              <div style={{ fontSize: 13, fontWeight: 600 }}>Self-Service Server Creation Guardrails</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Self-Service Creation Limits &amp; Approval Policy</div>
 
               <ToggleSwitch
                 id="toggle-user-first-create"
                 checked={settings.discordAllowUserFirstCreate}
-                label="Allow Allowed-Role First-of-Type Instant Deploy"
-                description="Allowed Roles can deploy a new server immediately via + New Server or /server create when 0 instances of that game exist. Duplicates or restricted titles automatically route to the Admin Approval Queue."
+                label="Allow Self-Service Instant Deploy & Auto-Boot"
+                description="Users with Player App Channel access (or Allowed Roles if set) can instantly deploy & auto-boot new servers using game defaults. Turn off to route all non-admin creations to Admin Approval."
                 onChange={(checked) => onChange({ discordAllowUserFirstCreate: checked })}
               />
 
-              <div className="field full" style={{ marginBottom: 0 }}>
-                <label htmlFor="set-user-create-min-disk">Minimum Free Disk Space Guardrail (GB)</label>
-                <input
-                  id="set-user-create-min-disk"
-                  type="number"
-                  min={0}
-                  max={5000}
-                  className="input mono"
-                  style={{ maxWidth: 160 }}
-                  value={settings.discordUserCreateMinFreeDiskGb}
-                  onChange={(e) =>
-                    onChange({
-                      discordUserCreateMinFreeDiskGb: Math.max(0, Math.min(5000, Number(e.target.value) || 0)),
-                    })
-                  }
-                />
-                <span className="field-hint">
-                  Blocks non-admin instant deploys if free disk drops below this threshold (0 = disabled).
-                </span>
+              <ToggleSwitch
+                id="toggle-duplicate-approval"
+                checked={settings.discordRequireApprovalForDuplicates !== false}
+                label="Require Admin Approval for Duplicate Games"
+                description="When enabled, requesting another server of a game that already exists always routes to Admin Approval (even with default settings) and shows a 1-click Open Existing Server shortcut."
+                onChange={(checked) => onChange({ discordRequireApprovalForDuplicates: checked })}
+              />
+
+              <div className="form-grid" style={{ marginBottom: 0 }}>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label htmlFor="set-discord-min-ram">Discord User Min RAM (GB)</label>
+                  <input
+                    id="set-discord-min-ram"
+                    type="number"
+                    min={1}
+                    max={64}
+                    className="input mono"
+                    value={settings.discordUserMinRamGb ?? 2}
+                    onChange={(e) => {
+                      const nextMin = Math.max(1, Math.min(64, Math.round(Number(e.target.value) || 2)));
+                      const curMax = settings.discordUserMaxRamGb ?? 32;
+                      onChange({
+                        discordUserMinRamGb: nextMin,
+                        ...(nextMin > curMax ? { discordUserMaxRamGb: nextMin } : {}),
+                      });
+                    }}
+                  />
+                  <span className="field-hint">Lowest RAM choice in Discord&apos;s RAM dropdown (default 2 GB).</span>
+                </div>
+
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label htmlFor="set-discord-max-ram">Discord User Max RAM (GB)</label>
+                  <input
+                    id="set-discord-max-ram"
+                    type="number"
+                    min={2}
+                    max={128}
+                    className="input mono"
+                    value={settings.discordUserMaxRamGb ?? 32}
+                    onChange={(e) => {
+                      const nextMax = Math.max(2, Math.min(128, Math.round(Number(e.target.value) || 32)));
+                      const curMin = settings.discordUserMinRamGb ?? 2;
+                      onChange({
+                        discordUserMaxRamGb: nextMax,
+                        ...(nextMax < curMin ? { discordUserMinRamGb: nextMax } : {}),
+                      });
+                    }}
+                  />
+                  <span className="field-hint">
+                    Highest RAM choice for non-admins (default 32 GB; selections above a game&apos;s Recommended RAM require Admin Approval).
+                  </span>
+                </div>
+
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label htmlFor="set-discord-online-threshold">Require Approval When Online Servers ≥</label>
+                  <input
+                    id="set-discord-online-threshold"
+                    type="number"
+                    min={1}
+                    max={20}
+                    className="input mono"
+                    value={settings.discordApprovalOnlineServerThreshold ?? 2}
+                    onChange={(e) =>
+                      onChange({
+                        discordApprovalOnlineServerThreshold: Math.max(
+                          1,
+                          Math.min(20, Math.round(Number(e.target.value) || 2))
+                        ),
+                      })
+                    }
+                  />
+                  <span className="field-hint">
+                    Routes new non-admin server creations to Admin Approval once this many servers are already running.
+                  </span>
+                </div>
+
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label htmlFor="set-user-create-min-disk">Minimum Free Disk Space Guardrail (GB)</label>
+                  <input
+                    id="set-user-create-min-disk"
+                    type="number"
+                    min={0}
+                    max={5000}
+                    className="input mono"
+                    value={settings.discordUserCreateMinFreeDiskGb}
+                    onChange={(e) =>
+                      onChange({
+                        discordUserCreateMinFreeDiskGb: Math.max(0, Math.min(5000, Number(e.target.value) || 0)),
+                      })
+                    }
+                  />
+                  <span className="field-hint">
+                    Blocks non-admin instant deploys if free disk drops below this threshold (0 = disabled).
+                  </span>
+                </div>
               </div>
+
+              {/* Restricted Servers List (Admin-Only in Discord) (#221) */}
+              {deployedInstances.length > 0 && (() => {
+                const restrictedList = settings.discordRestrictedInstanceIds ?? [];
+                const toggleRestricted = (instId: string) => {
+                  const next = restrictedList.includes(instId)
+                    ? restrictedList.filter((id) => id !== instId)
+                    : [...restrictedList, instId];
+                  onChange({ discordRestrictedInstanceIds: next });
+                };
+                return (
+                  <div
+                    style={{
+                      paddingTop: 12,
+                      borderTop: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        marginBottom: 6,
+                      }}
+                    >
+                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                        Restricted Servers{' '}
+                        <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
+                          (Admin-Only in Discord — {restrictedList.length} restricted)
+                        </span>
+                      </span>
+                      {restrictedList.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '2px 8px', fontSize: 11.5 }}
+                          onClick={() => onChange({ discordRestrictedInstanceIds: [] })}
+                        >
+                          Clear Restricted List
+                        </button>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
+                      Select any server below to hide it from the public Splash Screen and block non-Admin Discord
+                      members from launching or controlling it.
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {deployedInstances.map((inst) => {
+                        const restricted = restrictedList.includes(inst.id);
+                        return (
+                          <button
+                            key={`restrict-${inst.id}`}
+                            type="button"
+                            onClick={() => toggleRestricted(inst.id)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              padding: '4px 9px',
+                              borderRadius: 999,
+                              fontSize: 12,
+                              cursor: 'pointer',
+                              border: restricted
+                                ? '1px solid rgba(239, 68, 68, 0.7)'
+                                : '1px solid var(--border-subtle)',
+                              background: restricted ? 'rgba(239, 68, 68, 0.16)' : 'var(--bg-elevated)',
+                              color: restricted ? '#fca5a5' : 'var(--text-secondary)',
+                            }}
+                          >
+                            {inst.name}
+                            {restricted && <Check size={11} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {catalogGames.length > 0 && (
                 <div>

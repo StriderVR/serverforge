@@ -100,15 +100,13 @@ describe('v1.9.0 Discord App Experience, Admin Channel, Self-Service Creation, A
       });
 
       const page0 = sf.discord.handler.buildStatusPanelPayload(0, 'Scheduled PC reboot in 15m.');
-      expect(page0.title).toContain('1/5 Running');
+      expect(page0.title).toContain('1/5 Online');
       expect(page0.description).toContain('Scheduled PC reboot in 15m.');
       expect(page0.description).toContain('auto-stopping in');
       // Online server sorts first regardless of alphabetical order
       expect(page0.fields[0].name).toContain('Realm 28');
       expect(page0.fields[0].value).toContain('ONLINE');
-      expect(page0.selectMenu?.customId).toBe('sf:select_server');
-      expect(page0.selectMenu?.options).toHaveLength(25);
-      expect(page0.selectMenu?.options[0].value).toBe(created[27].id);
+      expect(page0.selectMenu).toBeNull();
       expect(page0.totalPages).toBe(2);
       expect(page0.buttonRows).toHaveLength(2);
       expect(page0.buttonRows[0].map((b) => b.customId)).toEqual([
@@ -117,9 +115,17 @@ describe('v1.9.0 Discord App Experience, Admin Channel, Self-Service Creation, A
         'sf:panel_page:1',
       ]);
       expect(page0.buttonRows[1].map((b) => b.customId)).toEqual([
+        'sf:launch_open',
         'sf:create_open',
         'sf:panel_refresh',
       ]);
+
+      // Private Launch Picker paginates 25 per page with online server first
+      const adminActor = { userId: 'u-admin', username: 'Admin', roleIds: [], isGuildAdmin: true, channelId: 'ch-1' };
+      const picker0 = sf.discord.handler.buildLaunchPickerPayload(adminActor, 0);
+      expect(picker0.selectMenu?.customId).toBe('sf:select_server');
+      expect(picker0.selectMenu?.options).toHaveLength(25);
+      expect(picker0.selectMenu?.options[0].value).toBe(created[27].id);
 
       // No per-server action buttons cluttering the public splash screen
       const allBtnIds = page0.buttonRows.flat().map((b) => b.customId);
@@ -130,7 +136,8 @@ describe('v1.9.0 Discord App Experience, Admin Channel, Self-Service Creation, A
       const page1 = sf.discord.handler.buildStatusPanelPayload(1);
       expect(page1.page).toBe(1);
       expect(page1.fields).toHaveLength(3);
-      expect(page1.selectMenu?.options).toHaveLength(3);
+      const picker1 = sf.discord.handler.buildLaunchPickerPayload(adminActor, 1);
+      expect(picker1.selectMenu?.options).toHaveLength(3);
     });
 
     it('opens a single private ephemeral Server Card and edits it in-place through Start, Guide -> Back, Extend, and Stop', async () => {

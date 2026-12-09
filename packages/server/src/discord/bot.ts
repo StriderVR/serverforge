@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   ActionRowBuilder,
   ActivityType,
@@ -42,6 +43,8 @@ import type { CurseForgeService } from '../services/curseforge-service.js';
 import { redactSecrets } from '../services/diagnostics-service.js';
 import type { InstanceAuditEvent, ServerOrchestrator } from '../services/orchestrator.js';
 import {
+  buildDiscordRamDropdownOptions,
+  canUserInstantCreateGame,
   DiscordCommandHandler,
   formatPlayerActivityMessage,
   hasDiscordAdminAccess,
@@ -50,6 +53,7 @@ import {
   type DiscordActorContext,
   type ServerCardPayload,
   type StatusPanelButtonSpec,
+  type StatusPanelPayload,
   type StatusPanelSelectSpec,
 } from './discord-handlers.js';
 
@@ -306,7 +310,7 @@ export function buildServerSlashCommands() {
               .setMaxLength(200)
           )
           .addNumberOption((opt) =>
-            opt.setName('ram_gb').setDescription('Optional memory cap in GB (e.g. 4, 8, 12)').setMinValue(1).setMaxValue(64)
+            opt.setName('ram_gb').setDescription('Optional memory cap in GB (subject to configured min/max limits)').setMinValue(1).setMaxValue(128)
           )
           .addIntegerOption((opt) =>
             opt.setName('max_players').setDescription('Optional max players override').setMinValue(1).setMaxValue(200)
@@ -403,6 +407,10 @@ export function buildServerActionRow(instanceId: string, includeGuide = true): A
 }
 
 export class DiscordBotService {
+  private createDrafts = new Map<
+    string,
+    { id: string; userId: string; gameId: string; ramGb: number; expiresAtMs: number }
+  >();
   private client: Client | null = null;
   private connected = false;
   private connecting = false;
@@ -1193,11 +1201,190 @@ export class DiscordBotService {
     }
   }
 
-  private buildCreateModal(gameId: string): ModalBuilder {
+  private pruneExpiredCreateDrafts(): void {
+    const now = Date.now();
+    for (const [id, draft] of this.createDrafts.entries()) {
+      if (draft.expiresAtMs <= now) this.createDrafts.delete(id);
+    }
+  }
+
+  private buildPickerReply(payload: StatusPanelPayload): {
+    embeds: EmbedBuilder[];
+    components: Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>>;
+  } {
+    const components: Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>> = [];
+    if (payload.selectMenu && payload.selectMenu.options.length > 0) {
+      components.push(this.buildSelectRow(payload.selectMenu));
+    }
+    components.push(...this.buildButtonRows(payload.buttonRows));
+    return {
+      embeds: [this.buildEmbed(payload)],
+      components,
+    };
+  }
+
+  private buildGameSearchModal(): ModalBuilder {
+    return new ModalBuilder()
+      .setCustomId('sf:modal_game_search')
+      .setTitle('Search Game Catalog')
+      .addComponents(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder()
+            .setCustomId('query')
+            .setLabel('Game Name or Keyword')
+            .setPlaceholder('e.g. Minecraft, Zomboid, Factorio, Rust, Palworld…')
+            .setStyle(TextInputStyle.Short)
+            .setRequired(false)
+            .setMaxLength(60)
+        )
+      );
+  }
+
+  private buildCreateStep2Payload(
+    actor: DiscordActorContext,
+    draftId: string
+  ): {
+    embeds: EmbedBuilder[];
+    components: Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>>;
+  } {
+    this.pruneExpiredCreateDrafts();
+    const draft = this.createDrafts.get(draftId);
+    if (!draft) {
+      return {
+        embeds: [
+          this.buildEmbed({
+            title: 'Session Expired',
+            description: 'This server creation session expired. Click **➕ Create New Server** to start again.',
+            color: 0xf59e0b,
+          }),
+        ],
+        components: this.buildButtonRows([
+          [{ customId: 'sf:create_back_step1', label: '← Pick a Game', style: 'secondary' }],
+        ]),
+      };
+    }
+
+    const template = this.catalog.getTemplate(draft.gameId);
+    if (!template) {
+      return {
+        embeds: [
+          this.buildEmbed({
+            title: 'Unknown Game Template',
+            description: `Could not locate template \`${draft.gameId}\`.`,
+            color: 0xef4444,
+          }),
+        ],
+        components: [],
+      };
+    }
+
+    const settings = this.db.getSettings(this.config.publicHost);
+    const existingInstances = this.orchestrator.listInstances();
+    const existingSameGame = existingInstances.filter(
+      (i) => i.gameId === template.id && i.discordEnabled
+    );
+    const ramConfig = buildDiscordRamDropdownOptions(template, settings);
+    const selectedRamGb = ramConfig.options.some((o) => o.gb === draft.ramGb)
+      ? draft.ramGb
+      : ramConfig.defaultGb;
+    draft.ramGb = selectedRamGb;
+
+    const runningCount = this.orchestrator.getRunningCount();
+    const changedDefaults = selectedRamGb > template.resources.recommendedRamGb;
+    const perm = canUserInstantCreateGame(actor, template.id, settings, existingInstances, {
+      runningServerCount: runningCount,
+      changedDefaults,
+    });
+    const needsApproval = perm.mode === 'approval_required';
+
+    const descLines: string[] = [];
+    if (existingSameGame.length > 0) {
+      const listStr = existingSameGame
+        .slice(0, 3)
+        .map((s) => `**${s.name}** (${s.status.toUpperCase()})`)
+        .join(', ');
+      descLines.push(
+        `⚠️ **Existing ${template.shortName} server(s) found:** ${listStr}. Click **▶ Open Existing** below to play instead of creating another.`
+      );
+    }
+
+    if (needsApproval) {
+      const reasonLabels: Record<string, string> = {
+        duplicate_game: `A ${template.shortName} server already exists`,
+        custom_defaults: `Custom RAM (${selectedRamGb} GB > ${template.resources.recommendedRamGb} GB default)`,
+        online_server_limit: `${runningCount}/${settings.discordApprovalOnlineServerThreshold ?? 2} servers already online`,
+        restricted_game: `${template.shortName} requires Admin approval`,
+        self_service_disabled: 'Self-service creation is set to Admin approval',
+        non_allowed_role: 'Your role requires Admin approval',
+      };
+      descLines.push(
+        `⏳ **Admin Approval Required:** ${reasonLabels[perm.reason] ?? perm.reason}.`
+      );
+    } else {
+      descLines.push(
+        `⚡ **Instant Deploy & Auto-Boot:** Ready to install and boot immediately with **${selectedRamGb} GB RAM**.`
+      );
+    }
+
+    const embed = new EmbedBuilder()
+      .setTitle(`Configure ${template.name} — Step 2 of 2`)
+      .setDescription(descLines.join('\n\n'))
+      .setColor(needsApproval ? 0xf59e0b : 0x10b981)
+      .addFields(
+        { name: 'Selected RAM', value: `**${selectedRamGb} GB** (Allowed: ${ramConfig.minGb}–${ramConfig.maxGb} GB)`, inline: true },
+        { name: 'Game Default', value: `${template.resources.recommendedRamGb} GB`, inline: true }
+      )
+      .setFooter({ text: 'Pick RAM below, then click Name & Deploy to finish.' })
+      .setTimestamp();
+
+    const ramMenu = new StringSelectMenuBuilder()
+      .setCustomId(`sf:create_ram_pick:${draft.id}`)
+      .setPlaceholder(`RAM Allocation: ${selectedRamGb} GB`)
+      .addOptions(
+        ramConfig.options.map((opt) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(opt.label)
+            .setValue(String(opt.gb))
+            .setDescription(opt.description)
+            .setDefault(opt.gb === selectedRamGb)
+        )
+      );
+
+    const actionButtons: StatusPanelButtonSpec[] = [];
+    if (existingSameGame[0]) {
+      actionButtons.push({
+        customId: `sf:card_open:${existingSameGame[0].id}`,
+        label: `▶ Open Existing "${existingSameGame[0].name}"`.slice(0, 80),
+        style: 'success',
+      });
+    }
+    actionButtons.push({
+      customId: `sf:create_name_modal:${draft.id}`,
+      label: needsApproval
+        ? `⏳ Name & Request (${selectedRamGb} GB)`
+        : `⚡ Name & Deploy (${selectedRamGb} GB)`,
+      style: 'primary',
+    });
+    actionButtons.push({
+      customId: 'sf:create_back_step1',
+      label: '← Pick Different Game',
+      style: 'secondary',
+    });
+
+    return {
+      embeds: [embed],
+      components: [
+        new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(ramMenu),
+        ...this.buildButtonRows([actionButtons]),
+      ],
+    };
+  }
+
+  private buildCreateModal(gameId: string, draftId?: string): ModalBuilder {
     const template = this.catalog.getTemplate(gameId);
     const titleName = template?.shortName ?? gameId;
     const modal = new ModalBuilder()
-      .setCustomId(`sf:modal_create:${gameId}`)
+      .setCustomId(draftId ? `sf:modal_create_draft:${draftId}` : `sf:modal_create:${gameId}`)
       .setTitle(`New ${titleName} Server`.slice(0, 45));
 
     const nameInput = new TextInputBuilder()
@@ -1242,18 +1429,6 @@ export class DiscordBotService {
     rows.push(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
-          .setCustomId('ram_gb')
-          .setLabel(`RAM Limit in GB (optional, min ${template?.resources.minRamGb ?? 2} GB)`)
-          .setPlaceholder(String(template?.resources.recommendedRamGb ?? 4))
-          .setStyle(TextInputStyle.Short)
-          .setRequired(false)
-          .setMaxLength(8)
-      )
-    );
-
-    rows.push(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
           .setCustomId('password')
           .setLabel('Join Password (optional)')
           .setPlaceholder('Leave blank for no server password')
@@ -1273,14 +1448,17 @@ export class DiscordBotService {
   }> {
     if (result.kind === 'created') {
       this.scheduleStatusPanelUpdate();
+      const row: StatusPanelButtonSpec[] = [];
+      if (result.instance.status === 'stopped' || result.instance.status === 'error') {
+        row.push({ customId: `sf:card_start:${result.instance.id}`, label: 'Start Now', style: 'success' });
+      }
+      row.push(
+        { customId: `sf:card_guide:${result.instance.id}`, label: 'How to Connect', style: 'secondary' },
+        { customId: `sf:card_refresh:${result.instance.id}`, label: 'Refresh Status', style: 'secondary' }
+      );
       return {
         embeds: [this.buildEmbed(result.outcome)],
-        components: this.buildButtonRows([
-          [
-            { customId: `sf:card_start:${result.instance.id}`, label: 'Start Now', style: 'success' },
-            { customId: `sf:card_guide:${result.instance.id}`, label: 'How to Connect', style: 'secondary' },
-          ],
-        ]),
+        components: this.buildButtonRows([row]),
       };
     }
 
@@ -1324,9 +1502,13 @@ export class DiscordBotService {
     const selected = interaction.values[0];
     if (!selected) return;
 
-    // 1. Splash Screen server selector -> opens ONE private ephemeral Server Card (#191)
+    // 1. Existing server selector -> opens ONE private ephemeral Server Card (#191, #224)
     if (customId === 'sf:select_server') {
-      await interaction.deferReply({ ephemeral: true });
+      if (interaction.message?.flags?.has?.('Ephemeral')) {
+        await interaction.deferUpdate();
+      } else {
+        await interaction.deferReply({ ephemeral: true });
+      }
       const inst = this.orchestrator.getInstance(selected);
       if (inst && inst.status === 'running') {
         await this.orchestrator.refreshInstanceStats(inst.id).catch(() => null);
@@ -1336,13 +1518,37 @@ export class DiscordBotService {
       return;
     }
 
-    // 2. Game Picker dropdown from + New Server -> opens tailored Discord Modal (#46)
-    if (customId === 'sf:create_pick_game') {
-      await interaction.showModal(this.buildCreateModal(selected));
+    // 2. Step 1 Game Picker -> transitions in-place to Step 2 (RAM Dropdown + Same-Game Detection) (#222, #224)
+    if (customId === 'sf:create_game_pick' || customId === 'sf:create_pick_game') {
+      this.pruneExpiredCreateDrafts();
+      const template = this.catalog.getTemplate(selected);
+      const settings = this.db.getSettings(this.config.publicHost);
+      const ramConfig = template ? buildDiscordRamDropdownOptions(template, settings) : null;
+      const draftId = crypto.randomBytes(6).toString('hex');
+      this.createDrafts.set(draftId, {
+        id: draftId,
+        userId: actor.userId,
+        gameId: selected,
+        ramGb: ramConfig?.defaultGb ?? 4,
+        expiresAtMs: Date.now() + 10 * 60_000,
+      });
+      await interaction.update(this.buildCreateStep2Payload(actor, draftId));
       return;
     }
 
-    // 3. Modpack disambiguation dropdown -> updates ephemeral message in-place (#89)
+    // 3. Step 2 RAM Dropdown -> updates selected RAM in-place (#222)
+    if (customId.startsWith('sf:create_ram_pick:')) {
+      const draftId = customId.slice('sf:create_ram_pick:'.length);
+      const draft = this.createDrafts.get(draftId);
+      const parsedGb = Number.parseInt(selected, 10);
+      if (draft && Number.isFinite(parsedGb) && parsedGb > 0) {
+        draft.ramGb = parsedGb;
+      }
+      await interaction.update(this.buildCreateStep2Payload(actor, draftId));
+      return;
+    }
+
+    // 4. Modpack disambiguation dropdown -> updates ephemeral message in-place (#89)
     if (customId.startsWith('sf:modpack_pick:')) {
       const draftId = customId.slice('sf:modpack_pick:'.length);
       await interaction.deferUpdate();
@@ -1355,6 +1561,18 @@ export class DiscordBotService {
   async handleModalSubmitInteraction(interaction: ModalSubmitInteraction): Promise<void> {
     const actor = this.extractActor(interaction);
     const customId = interaction.customId;
+
+    // 0. Search Game Modal in Step 1 (#224)
+    if (customId === 'sf:modal_game_search') {
+      const query = interaction.fields.getTextInputValue('query').trim();
+      const picker = this.handler.buildCreateGamePickerPayload(actor, { searchQuery: query, page: 0 });
+      if (interaction.isFromMessage()) {
+        await interaction.update(this.buildPickerReply(picker));
+      } else {
+        await interaction.reply({ ...this.buildPickerReply(picker), ephemeral: true });
+      }
+      return;
+    }
 
     // 1. Admin Broadcast Modal (#192)
     if (customId.startsWith('sf:modal_say:')) {
@@ -1387,10 +1605,34 @@ export class DiscordBotService {
       return;
     }
 
-    // 3. New Server Modal (#46, #87, #89)
-    if (customId.startsWith('sf:modal_create:')) {
-      const gameId = customId.slice('sf:modal_create:'.length);
+    // 3. New Server Modal from 2-Step Wizard (RAM comes from dropdown draft) (#46, #87, #89, #222)
+    if (customId.startsWith('sf:modal_create_draft:') || customId.startsWith('sf:modal_create:')) {
       await interaction.deferReply({ ephemeral: true });
+      let gameId: string;
+      let ramGb: number | undefined;
+
+      if (customId.startsWith('sf:modal_create_draft:')) {
+        const draftId = customId.slice('sf:modal_create_draft:'.length);
+        const draft = this.createDrafts.get(draftId);
+        if (!draft) {
+          await interaction.editReply({
+            embeds: [
+              this.buildEmbed({
+                title: 'Session Expired',
+                description: 'Your server creation session expired. Click **➕ Create New Server** to try again.',
+                color: 0xf59e0b,
+              }),
+            ],
+          });
+          return;
+        }
+        gameId = draft.gameId;
+        ramGb = draft.ramGb;
+        this.createDrafts.delete(draftId);
+      } else {
+        gameId = customId.slice('sf:modal_create:'.length);
+      }
+
       const getOptionalField = (fieldId: string): string | undefined => {
         try {
           const val = interaction.fields.getTextInputValue(fieldId).trim();
@@ -1403,8 +1645,6 @@ export class DiscordBotService {
       const modpack = getOptionalField('modpack');
       const version = getOptionalField('version');
       const password = getOptionalField('password');
-      const rawRam = getOptionalField('ram_gb');
-      const ramGb = rawRam ? Number.parseFloat(rawRam) : undefined;
 
       const result = await this.handler.handleCreateSubmission(actor, {
         gameId,
@@ -1412,7 +1652,7 @@ export class DiscordBotService {
         modpack,
         version,
         password,
-        ramGb: Number.isFinite(ramGb) ? ramGb : undefined,
+        ramGb,
       });
       const replyPayload = await this.buildCreateOutcomePayload(result);
       await interaction.editReply(replyPayload);
@@ -1439,13 +1679,63 @@ export class DiscordBotService {
       return;
     }
 
+    if (action === 'launch_open') {
+      const picker = this.handler.buildLaunchPickerPayload(actor, 0);
+      await interaction.reply({ ...this.buildPickerReply(picker), ephemeral: true });
+      return;
+    }
+
+    if (action === 'launch_page' && targetId !== undefined) {
+      const nextPage = Number.parseInt(targetId, 10) || 0;
+      const picker = this.handler.buildLaunchPickerPayload(actor, nextPage);
+      await interaction.update(this.buildPickerReply(picker));
+      return;
+    }
+
     if (action === 'create_open') {
-      const picker = this.handler.buildGamePickerPayload(actor);
-      await interaction.reply({
-        embeds: [this.buildEmbed(picker)],
-        components: [this.buildSelectRow(picker.selectMenu)],
-        ephemeral: true,
-      });
+      const picker = this.handler.buildCreateGamePickerPayload(actor);
+      await interaction.reply({ ...this.buildPickerReply(picker), ephemeral: true });
+      return;
+    }
+
+    if (action === 'create_back_step1' || action === 'create_game_clear_search') {
+      const picker = this.handler.buildCreateGamePickerPayload(actor, { searchQuery: '', page: 0 });
+      await interaction.update(this.buildPickerReply(picker));
+      return;
+    }
+
+    if (action === 'create_game_search_modal') {
+      await interaction.showModal(this.buildGameSearchModal());
+      return;
+    }
+
+    if (action === 'create_game_page' && targetId !== undefined) {
+      const nextPage = Number.parseInt(targetId, 10) || 0;
+      const q = parts[3] ? decodeURIComponent(parts.slice(3).join(':')) : '';
+      const picker = this.handler.buildCreateGamePickerPayload(actor, { searchQuery: q, page: nextPage });
+      await interaction.update(this.buildPickerReply(picker));
+      return;
+    }
+
+    if (action === 'create_name_modal' && targetId) {
+      this.pruneExpiredCreateDrafts();
+      const draft = this.createDrafts.get(targetId);
+      if (!draft) {
+        await interaction.update(this.buildCreateStep2Payload(actor, targetId));
+        return;
+      }
+      await interaction.showModal(this.buildCreateModal(draft.gameId, draft.id));
+      return;
+    }
+
+    if (action === 'card_open' && targetId) {
+      await interaction.deferUpdate();
+      const inst = this.orchestrator.getInstance(targetId);
+      if (inst && inst.status === 'running') {
+        await this.orchestrator.refreshInstanceStats(inst.id).catch(() => null);
+      }
+      const card = this.handler.buildServerCardPayload(actor, targetId);
+      await interaction.editReply(this.buildServerCardReply(card));
       return;
     }
 

@@ -263,8 +263,22 @@ export function hasDiscordAdminAccess(actor: DiscordActorContext, settings: Syst
 
 export function hasDiscordBootAccess(actor: DiscordActorContext, settings: SystemSettings): boolean {
   if (hasDiscordAdminAccess(actor, settings)) return true;
-  if (settings.discordAllowedRoleIds.length === 0) return false;
+  // When no specific Allowed Roles are configured, anyone with access to the Player App Channel can boot servers (#221)
+  if (settings.discordAllowedRoleIds.length === 0) return true;
   return settings.discordAllowedRoleIds.some((r) => actor.roleIds.includes(r));
+}
+
+/**
+ * Returns true if the Discord user is allowed to view/control the given server instance.
+ * Servers listed in `settings.discordRestrictedInstanceIds` are locked to Discord Admins only (#221).
+ */
+export function canAccessDiscordInstance(
+  actor: DiscordActorContext,
+  instanceId: string,
+  settings: SystemSettings
+): boolean {
+  if (hasDiscordAdminAccess(actor, settings)) return true;
+  return !(settings.discordRestrictedInstanceIds ?? []).includes(instanceId);
 }
 
 export function canStopFromDiscord(
@@ -274,6 +288,67 @@ export function canStopFromDiscord(
 ): boolean {
   if (hasDiscordAdminAccess(actor, settings)) return true;
   return Boolean(instance.activeLease?.requestedById && instance.activeLease.requestedById === actor.userId);
+}
+
+export interface DiscordRamDropdownOption {
+  gb: number;
+  label: string;
+  description: string;
+  isDefault: boolean;
+  requiresApproval: boolean;
+}
+
+/**
+ * Builds clean RAM dropdown options bounded by [discordUserMinRamGb, discordUserMaxRamGb]
+ * (and optional host safe RAM cap), pre-selecting the game's Recommended RAM as default (#222).
+ */
+export function buildDiscordRamDropdownOptions(
+  template: GameTemplate,
+  settings: SystemSettings,
+  hostSafeMaxGb?: number | null
+): {
+  options: DiscordRamDropdownOption[];
+  defaultGb: number;
+  minGb: number;
+  maxGb: number;
+} {
+  const cfgMin = Math.max(1, Math.round(settings.discordUserMinRamGb ?? 2));
+  const cfgMax = Math.max(cfgMin, Math.round(settings.discordUserMaxRamGb ?? 32));
+  const boundedMax =
+    hostSafeMaxGb && Number.isFinite(hostSafeMaxGb) && hostSafeMaxGb >= 1
+      ? Math.max(cfgMin, Math.min(cfgMax, Math.floor(hostSafeMaxGb)))
+      : cfgMax;
+  const minGb = Math.min(boundedMax, Math.max(cfgMin, template.resources.minRamGb));
+  const maxGb = Math.max(minGb, boundedMax);
+  const recommendedGb = Math.min(maxGb, Math.max(minGb, template.resources.recommendedRamGb));
+
+  const standardSteps = [2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128];
+  const stepSet = new Set<number>(standardSteps.filter((gb) => gb >= minGb && gb <= maxGb));
+  stepSet.add(minGb);
+  stepSet.add(maxGb);
+  stepSet.add(recommendedGb);
+
+  const sorted = Array.from(stepSet)
+    .sort((a, b) => a - b)
+    .slice(0, 25);
+
+  const options: DiscordRamDropdownOption[] = sorted.map((gb) => {
+    const isDefault = gb === recommendedGb;
+    const requiresApproval = gb > template.resources.recommendedRamGb;
+    return {
+      gb,
+      label: isDefault ? `${gb} GB (Recommended)` : `${gb} GB`,
+      description: isDefault
+        ? 'Default recommended RAM — instant deploy'
+        : requiresApproval
+          ? 'Above game default — requires Admin approval'
+          : 'Below game default — instant deploy',
+      isDefault,
+      requiresApproval,
+    };
+  });
+
+  return { options, defaultGb: recommendedGb, minGb, maxGb };
 }
 
 export function formatRemainingMinutes(isoDate: string): string {
@@ -328,17 +403,17 @@ export type CreatePermissionDecision =
   | { mode: 'approval_required'; reason: DiscordCreateRequestReason };
 
 /**
- * Evaluates whether a Discord user can instant-create a server of `gameId` or needs Admin Approval (#46, #87):
- * - Admins & Admin Roles: always instant (including duplicates).
- * - Allowed-Role users: instant when 0 instances of `gameId` exist AND host guardrails allow it;
- *   otherwise routed to the Admin Approval Queue (#87).
- * - Non-Allowed-Role users: routed to the Admin Approval Queue (#87).
+ * Evaluates whether a Discord user can instant-create a server of `gameId` or needs Admin Approval (#46, #87, #223):
+ * - Admins & Admin Roles: always instant.
+ * - Regular users: instant when self-service is enabled, game is permitted, no duplicate (if duplicate approval is ON),
+ *   running servers are below the online threshold, and defaults weren't overridden; otherwise routed to Admin Approval.
  */
 export function canUserInstantCreateGame(
   actor: DiscordActorContext,
   gameId: string,
   settings: SystemSettings,
-  existingInstances: ServerInstance[]
+  existingInstances: ServerInstance[],
+  options: { runningServerCount?: number; changedDefaults?: boolean } = {}
 ): CreatePermissionDecision {
   if (hasDiscordAdminAccess(actor, settings)) {
     return { mode: 'instant_admin' };
@@ -355,8 +430,23 @@ export function canUserInstantCreateGame(
   ) {
     return { mode: 'approval_required', reason: 'restricted_game' };
   }
-  if (existingInstances.some((inst) => inst.gameId === gameId)) {
+  if (
+    settings.discordRequireApprovalForDuplicates !== false &&
+    existingInstances.some((inst) => inst.gameId === gameId)
+  ) {
     return { mode: 'approval_required', reason: 'duplicate_game' };
+  }
+  const activeOnline =
+    options.runningServerCount ??
+    existingInstances.filter(
+      (i) => i.status === 'running' || i.status === 'starting' || i.status === 'installing'
+    ).length;
+  const threshold = settings.discordApprovalOnlineServerThreshold ?? 2;
+  if (threshold > 0 && activeOnline >= threshold) {
+    return { mode: 'approval_required', reason: 'online_server_limit' };
+  }
+  if (options.changedDefaults) {
+    return { mode: 'approval_required', reason: 'custom_defaults' };
   }
   return { mode: 'instant_user_first' };
 }
@@ -511,6 +601,16 @@ export class DiscordCommandHandler {
         ok: false,
         title: 'Discord Boot Disabled',
         description: `\`${existing.name}\` is restricted to Web Dashboard management only.`,
+        color: COLOR_RED,
+        ephemeral: true,
+      };
+    }
+
+    if (!canAccessDiscordInstance(actor, existing.id, settings)) {
+      return {
+        ok: false,
+        title: 'Restricted Server',
+        description: `\`${existing.name}\` is restricted to Discord Admins only.`,
         color: COLOR_RED,
         ephemeral: true,
       };
@@ -1205,13 +1305,16 @@ export class DiscordCommandHandler {
   }
 
   /**
-   * Builds the persistent, auto-updating App Splash Screen embed + Select-a-Server dropdown + utility row (#191).
-   * Supports pagination when >25 servers exist and surfaces live maintenance & idle-stop banners inside the splash
-   * rather than posting separate channel messages.
+   * Builds the persistent, auto-updating two-button App Splash Screen (#191, #224).
+   * Displays live server status without a public dropdown — "Launch Server" and "Create New Server"
+   * each open private ephemeral UIs. Restricted servers are omitted from the public summary.
    */
   buildStatusPanelPayload(page = 0, maintenanceBanner?: string | null): StatusPanelPayload {
     const settings = this.db.getSettings(this.config.publicHost);
-    const instances = this.orchestrator.listInstances().filter((i) => i.discordEnabled);
+    const restrictedIds = new Set(settings.discordRestrictedInstanceIds ?? []);
+    const instances = this.orchestrator
+      .listInstances()
+      .filter((i) => i.discordEnabled && !restrictedIds.has(i.id));
     const running = this.orchestrator.getRunningCount();
 
     const bannerLines: string[] = [];
@@ -1222,7 +1325,7 @@ export class DiscordCommandHandler {
     if (instances.length === 0) {
       const desc = [
         ...bannerLines,
-        'No Discord-enabled game servers have been deployed yet. Click **+ New Server** below or use `/server create` to deploy one.',
+        'No public Discord-enabled game servers have been deployed yet. Click **➕ Create New Server** below or use `/server create` to deploy one.',
       ].join('\n\n');
       return {
         title: 'ServerForge — Game Server Hub',
@@ -1232,7 +1335,7 @@ export class DiscordCommandHandler {
         selectMenu: null,
         buttonRows: [
           [
-            { customId: 'sf:create_open', label: '+ New Server', style: 'primary' },
+            { customId: 'sf:create_open', label: '➕ Create New Server', style: 'primary' },
             { customId: 'sf:panel_refresh', label: 'Refresh', style: 'secondary' },
           ],
         ],
@@ -1295,42 +1398,13 @@ export class DiscordCommandHandler {
       } else if (inst.status === 'error' && inst.lastError) {
         details.push(truncateDiscordText(inst.lastError, 90));
       } else {
-        details.push(`${tpl?.shortName ?? inst.gameId} • ${tpl?.resources.minRamGb ?? '?'} GB RAM`);
+        details.push(`${tpl?.shortName ?? inst.gameId} • ${Math.round(inst.memoryLimitMb / 1024)} GB RAM`);
       }
 
       return {
         name: truncateDiscordText(`${inst.name} (\`${inst.slug}\`)`, DISCORD_FIELD_NAME_MAX),
         value: truncateDiscordText(details.join(' • '), DISCORD_FIELD_VALUE_MAX),
         inline: false,
-      };
-    });
-
-    const selectOptions: StatusPanelSelectOption[] = pageItems.map((inst) => {
-      const tpl = this.catalog.getTemplate(inst.gameId);
-      const emoji =
-        inst.status === 'running'
-          ? '🟢'
-          : inst.status === 'starting' || inst.status === 'installing'
-            ? '🟡'
-            : inst.status === 'error'
-              ? '🔴'
-              : '⚫';
-      const descParts: string[] = [tpl?.shortName ?? inst.gameId];
-      if (inst.status === 'running') {
-        if (inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined) {
-          descParts.push(`${inst.stats.playerCount}/${inst.stats.maxPlayers ?? '?'} players`);
-        } else {
-          descParts.push('Online');
-        }
-        const leaseLabel = formatLeaseStatusLabel(inst, tpl);
-        if (leaseLabel) descParts.push(leaseLabel);
-      } else {
-        descParts.push(inst.status === 'error' ? 'Error — select to inspect' : 'Offline — select to start');
-      }
-      return {
-        label: truncateDiscordText(`${emoji} ${inst.name}`, 100),
-        value: inst.id,
-        description: truncateDiscordText(descParts.join(' • '), 100),
       };
     });
 
@@ -1359,25 +1433,212 @@ export class DiscordCommandHandler {
     }
 
     buttonRows.push([
-      { customId: 'sf:create_open', label: '+ New Server', style: 'primary' },
+      { customId: 'sf:launch_open', label: '▶ Launch Server', style: 'success' },
+      { customId: 'sf:create_open', label: '➕ Create New Server', style: 'primary' },
       { customId: 'sf:panel_refresh', label: 'Refresh', style: 'secondary' },
     ]);
 
     const descParts = [
       ...bannerLines,
-      'Pick a server below to start, stop, or view connect steps privately — no channel messages are posted. This splash screen updates automatically.',
+      'Click **▶ Launch Server** to start or connect to an existing server, or **➕ Create New Server** to deploy a new one. All controls open privately for you.',
     ];
 
     return {
-      title: `ServerForge — Live Server Hub (${running}/${settings.maxConcurrentServers} Running)`,
+      title: `ServerForge — Game Server Hub (${running}/${settings.maxConcurrentServers} Online)`,
       description: truncateDiscordText(descParts.join('\n\n'), DISCORD_EMBED_DESC_MAX),
       color: running > 0 ? COLOR_GREEN : COLOR_SLATE,
       fields,
+      selectMenu: null,
+      buttonRows,
+      page: safePage,
+      totalPages,
+    };
+  }
+
+  /**
+   * Builds the private ephemeral server picker opened when a user clicks "▶ Launch Server" (#224).
+   * Filters out Restricted Servers for non-Admin users (#221).
+   */
+  buildLaunchPickerPayload(actor: DiscordActorContext, page = 0): StatusPanelPayload {
+    const settings = this.db.getSettings(this.config.publicHost);
+    const instances = this.orchestrator
+      .listInstances()
+      .filter((i) => i.discordEnabled && canAccessDiscordInstance(actor, i.id, settings));
+
+    if (instances.length === 0) {
+      return {
+        title: 'Launch an Existing Server',
+        description: 'No servers are currently available to launch. Click **➕ Create New Server** to deploy one.',
+        color: COLOR_SLATE,
+        fields: [],
+        selectMenu: null,
+        buttonRows: [[{ customId: 'sf:create_open', label: '➕ Create New Server', style: 'primary' }]],
+        page: 0,
+        totalPages: 1,
+      };
+    }
+
+    const rank = (s: ServerInstance['status']) =>
+      s === 'running' ? 0 : s === 'starting' || s === 'installing' ? 1 : s === 'error' ? 2 : 3;
+    const prioritized = [...instances].sort((a, b) => {
+      const diff = rank(a.status) - rank(b.status);
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    });
+
+    const pageSize = 25;
+    const totalPages = Math.max(1, Math.ceil(prioritized.length / pageSize));
+    const safePage = Math.max(0, Math.min(page, totalPages - 1));
+    const pageItems = prioritized.slice(safePage * pageSize, (safePage + 1) * pageSize);
+
+    const selectOptions: StatusPanelSelectOption[] = pageItems.map((inst) => {
+      const tpl = this.catalog.getTemplate(inst.gameId);
+      const emoji =
+        inst.status === 'running'
+          ? '🟢'
+          : inst.status === 'starting' || inst.status === 'installing'
+            ? '🟡'
+            : inst.status === 'error'
+              ? '🔴'
+              : '⚫';
+      const descParts: string[] = [tpl?.shortName ?? inst.gameId];
+      if (inst.status === 'running') {
+        if (inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined) {
+          descParts.push(`${inst.stats.playerCount}/${inst.stats.maxPlayers ?? '?'} players`);
+        } else {
+          descParts.push('Online');
+        }
+      } else {
+        descParts.push(inst.status === 'error' ? 'Error — select to inspect' : 'Offline — select to start');
+      }
+      return {
+        label: truncateDiscordText(`${emoji} ${inst.name}`, 100),
+        value: inst.id,
+        description: truncateDiscordText(descParts.join(' • '), 100),
+      };
+    });
+
+    const buttonRows: StatusPanelButtonSpec[][] = [];
+    if (totalPages > 1) {
+      buttonRows.push([
+        {
+          customId: `sf:launch_page:${Math.max(0, safePage - 1)}`,
+          label: '◀ Prev',
+          style: 'secondary',
+          disabled: safePage <= 0,
+        },
+        {
+          customId: `sf:launch_page_info:${safePage}`,
+          label: `Page ${safePage + 1}/${totalPages}`,
+          style: 'secondary',
+          disabled: true,
+        },
+        {
+          customId: `sf:launch_page:${Math.min(totalPages - 1, safePage + 1)}`,
+          label: 'Next ▶',
+          style: 'secondary',
+          disabled: safePage >= totalPages - 1,
+        },
+      ]);
+    }
+
+    return {
+      title: 'Launch an Existing Server',
+      description: 'Choose a deployed server below to start it, stop it, or view connection instructions.',
+      color: COLOR_GREEN,
+      fields: [],
       selectMenu: {
         customId: 'sf:select_server',
-        placeholder: 'Select a server to start, stop, or connect…',
+        placeholder: 'Choose an existing server…',
         options: selectOptions,
       },
+      buttonRows,
+      page: safePage,
+      totalPages,
+    };
+  }
+
+  /**
+   * Builds Step 1 of the private Create New Server Wizard with Search Game modal + pagination (#224).
+   */
+  buildCreateGamePickerPayload(
+    actor: DiscordActorContext,
+    options: { searchQuery?: string; page?: number } = {}
+  ): StatusPanelPayload {
+    const settings = this.db.getSettings(this.config.publicHost);
+    const isAdmin = hasDiscordAdminAccess(actor, settings);
+    const existingInstances = this.orchestrator.listInstances();
+    const allTemplates = this.catalog.listTemplates().filter((tpl) => {
+      if (isAdmin) return true;
+      if (settings.discordUserCreateAllowedGames.length === 0) return true;
+      return settings.discordUserCreateAllowedGames.includes(tpl.id);
+    });
+
+    const q = (options.searchQuery ?? '').trim().toLowerCase();
+    const filtered = q
+      ? allTemplates.filter(
+          (t) =>
+            t.name.toLowerCase().includes(q) ||
+            t.shortName.toLowerCase().includes(q) ||
+            t.id.toLowerCase().includes(q)
+        )
+      : allTemplates;
+
+    const pageSize = 25;
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const safePage = Math.max(0, Math.min(options.page ?? 0, totalPages - 1));
+    const pageItems = filtered.slice(safePage * pageSize, (safePage + 1) * pageSize);
+
+    const selectOptions: StatusPanelSelectOption[] = pageItems.map((tpl) => {
+      const count = existingInstances.filter((i) => i.gameId === tpl.id).length;
+      const existingTag = count > 0 ? ` • ⚠️ ${count} already exists` : '';
+      return {
+        label: truncateDiscordText(tpl.name, 100),
+        value: tpl.id,
+        description: truncateDiscordText(`Default ${tpl.resources.recommendedRamGb} GB RAM${existingTag}`, 100),
+      };
+    });
+
+    const buttonRows: StatusPanelButtonSpec[][] = [];
+    const navRow: StatusPanelButtonSpec[] = [
+      { customId: 'sf:create_game_search_modal', label: '🔍 Search Game', style: 'secondary' },
+    ];
+    if (q) {
+      navRow.push({ customId: 'sf:create_game_clear_search', label: 'Clear Search', style: 'secondary' });
+    }
+    if (totalPages > 1) {
+      navRow.push(
+        {
+          customId: `sf:create_game_page:${Math.max(0, safePage - 1)}:${encodeURIComponent(q)}`,
+          label: '◀ Prev',
+          style: 'secondary',
+          disabled: safePage <= 0,
+        },
+        {
+          customId: `sf:create_game_page:${Math.min(totalPages - 1, safePage + 1)}:${encodeURIComponent(q)}`,
+          label: 'Next ▶',
+          style: 'secondary',
+          disabled: safePage >= totalPages - 1,
+        }
+      );
+    }
+    buttonRows.push(navRow);
+
+    const threshold = settings.discordApprovalOnlineServerThreshold ?? 2;
+    const filterNote = q ? `Showing **${filtered.length}** match(es) for \`${options.searchQuery?.trim()}\`.` : `Showing **${filtered.length}** available game(s).`;
+
+    return {
+      title: 'Create a New Server — Step 1 of 2',
+      description: `${filterNote}\nPick a game below (or click **🔍 Search Game**). Using defaults deploys & boots immediately unless a server of that game already exists or **${threshold}+** servers are online.`,
+      color: 0x0ea5e9,
+      fields: [],
+      selectMenu:
+        selectOptions.length > 0
+          ? {
+              customId: 'sf:create_game_pick',
+              placeholder: `Choose a game (${selectOptions.length} shown)…`,
+              options: selectOptions,
+            }
+          : null,
       buttonRows,
       page: safePage,
       totalPages,
@@ -1395,11 +1656,14 @@ export class DiscordCommandHandler {
   ): ServerCardPayload {
     const settings = this.db.getSettings(this.config.publicHost);
     const inst = this.orchestrator.getInstance(instanceId);
-    if (!inst || !inst.discordEnabled) {
+    if (!inst || !inst.discordEnabled || !canAccessDiscordInstance(actor, inst.id, settings)) {
       return {
         ok: false,
         title: 'Server Unavailable',
-        description: 'This server could not be found or is disabled for Discord.',
+        description:
+          inst && !canAccessDiscordInstance(actor, inst.id, settings)
+            ? `**${inst.name}** is restricted to Discord Admins only.`
+            : 'This server could not be found or is disabled for Discord.',
         color: COLOR_RED,
         fields: [],
         buttonRows: [],
@@ -1693,10 +1957,46 @@ export class DiscordCommandHandler {
       config.SERVER_PASSWORD = input.password.trim();
     }
 
-    const memoryLimitMb =
-      input.ramGb !== undefined && Number.isFinite(input.ramGb) && input.ramGb > 0
-        ? Math.round(Math.max(1, Math.min(64, input.ramGb)) * 1024)
-        : undefined;
+    const isAdmin = hasDiscordAdminAccess(actor, settings);
+    const ramBounds = buildDiscordRamDropdownOptions(template, settings);
+    let requestedRamGb: number | undefined;
+    if (input.ramGb !== undefined) {
+      if (!Number.isFinite(input.ramGb) || input.ramGb <= 0) {
+        return {
+          kind: 'error',
+          outcome: {
+            ok: false,
+            title: 'Invalid RAM Selection',
+            description: `Please select a valid RAM value between **${ramBounds.minGb} GB** and **${ramBounds.maxGb} GB**.`,
+            color: COLOR_AMBER,
+            ephemeral: true,
+          },
+        };
+      }
+      const roundedGb = Math.round(input.ramGb);
+      const minAllowedGb = isAdmin ? 1 : ramBounds.minGb;
+      const maxAllowedGb = isAdmin ? 128 : ramBounds.maxGb;
+      if (roundedGb < minAllowedGb || roundedGb > maxAllowedGb) {
+        return {
+          kind: 'error',
+          outcome: {
+            ok: false,
+            title: 'RAM Outside Allowed Range',
+            description: `Requested **${roundedGb} GB** RAM is outside the allowed range (**${minAllowedGb}–${maxAllowedGb} GB**). Pick a value within range or ask an admin to adjust Discord RAM limits in Settings.`,
+            color: COLOR_AMBER,
+            ephemeral: true,
+          },
+        };
+      }
+      requestedRamGb = roundedGb;
+    }
+
+    const memoryLimitMb = requestedRamGb !== undefined ? requestedRamGb * 1024 : undefined;
+    const changedDefaults = Boolean(
+      (requestedRamGb !== undefined && requestedRamGb > template.resources.recommendedRamGb) ||
+        input.version?.trim() ||
+        input.maxPlayers !== undefined
+    );
 
     // Smart CurseForge Modpack Resolver (#89)
     if (template.id === 'minecraft-curseforge' && input.modpack?.trim() && !input.skipModpackResolution) {
@@ -1776,9 +2076,13 @@ export class DiscordCommandHandler {
     }
 
     const existingInstances = this.orchestrator.listInstances();
-    const perm = canUserInstantCreateGame(actor, template.id, settings, existingInstances);
+    const runningServerCount = this.orchestrator.getRunningCount();
+    const perm = canUserInstantCreateGame(actor, template.id, settings, existingInstances, {
+      runningServerCount,
+      changedDefaults,
+    });
 
-    // Path A: Instant deploy (Admin OR Allowed-Role first-of-type) (#46)
+    // Path A: Instant deploy + auto-boot (Admin OR self-service defaults) (#46, #223)
     if (perm.mode === 'instant_admin' || perm.mode === 'instant_user_first') {
       if (perm.mode === 'instant_user_first' && settings.discordUserCreateMinFreeDiskGb > 0) {
         const freeDiskGb = await this.orchestrator.getHostFreeDiskGb();
@@ -1811,24 +2115,42 @@ export class DiscordCommandHandler {
           'discord'
         );
 
+        // Auto-boot newly deployed server so first-time setup/downloads run immediately (#223)
+        let booted = created;
+        let bootError: string | null = null;
+        try {
+          booted = await this.orchestrator.startInstance(created.id, {
+            temporary: perm.mode !== 'instant_admin',
+            idleTimeoutMinutes: settings.defaultIdleTimeoutMinutes,
+            requestedBy: actor.username,
+            requestedById: actor.userId,
+            source: 'discord',
+          });
+        } catch (err) {
+          bootError = err instanceof Error ? err.message : String(err);
+        }
+
         const roleNote =
           perm.mode === 'instant_user_first'
-            ? 'First server of this game type — deployed automatically!'
+            ? 'Deployed automatically with default settings!'
             : 'Deployed instantly by Admin.';
+        const statusDesc = bootError
+          ? `**${booted.name}** (\`${booted.slug}\`) was created, but auto-boot was skipped: ${bootError}`
+          : `**${booted.name}** (\`${booted.slug}\`) is now **${booted.status.toUpperCase()}**! Join: \`${this.orchestrator.getJoinAddress(booted)}\``;
 
         return {
           kind: 'created',
-          instance: created,
+          instance: booted,
           outcome: {
             ok: true,
-            title: `Server Created — ${created.name}`,
-            description: `${roleNote}\n**${created.name}** (\`${created.slug}\`) is ready in \`stopped\` state. Click **Start Now** to boot it.`,
+            title: bootError ? `Server Created — ${booted.name}` : `Server Deployed & Booting — ${booted.name}`,
+            description: `${roleNote}\n${statusDesc}`,
             color: COLOR_GREEN,
             ephemeral: true,
             fields: [
               { name: 'Game', value: template.name, inline: true },
-              { name: 'Memory Cap', value: `${created.memoryLimitMb} MB`, inline: true },
-              { name: 'Primary Port', value: `\`${Object.values(created.ports)[0] ?? 'auto'}\``, inline: true },
+              { name: 'Memory Cap', value: `${Math.round(booted.memoryLimitMb / 1024)} GB`, inline: true },
+              { name: 'Status', value: bootError ? '⚫ OFFLINE' : '🟢 ONLINE', inline: true },
             ],
           },
         };
@@ -1846,7 +2168,7 @@ export class DiscordCommandHandler {
       }
     }
 
-    // Path B: Approval Queue (#87) — duplicate game type, restricted game, disabled self-service, or non-allowed role
+    // Path B: Approval Queue (#87, #223)
     const pendingCount = this.db.countPendingDiscordCreateRequestsByUser(actor.userId);
     if (pendingCount >= MAX_PENDING_REQUESTS_PER_USER) {
       return {
@@ -1879,7 +2201,20 @@ export class DiscordCommandHandler {
       restricted_game: `**${template.name}** requires Admin approval before deploying.`,
       self_service_disabled: 'Self-service server creation is currently set to Admin approval.',
       non_allowed_role: 'Your Discord role requires Admin approval to deploy new servers.',
+      custom_defaults: `Custom settings (such as **${requestedRamGb ?? template.resources.recommendedRamGb} GB** RAM above the ${template.resources.recommendedRamGb} GB default) require Admin approval.`,
+      online_server_limit: `**${runningServerCount}** server(s) are already online (approval threshold: ${settings.discordApprovalOnlineServerThreshold ?? 2}), so new servers require Admin approval.`,
     };
+
+    const reqFields = [
+      { name: 'Game', value: template.name, inline: true },
+      {
+        name: 'Requested RAM',
+        value: `${Math.round((request.memoryLimitMb ?? template.resources.recommendedRamGb * 1024) / 1024)} GB`,
+        inline: true,
+      },
+      { name: 'Status', value: '⏳ Pending Admin Approval', inline: true },
+      { name: 'Request ID', value: `\`${request.id.slice(0, 8)}\``, inline: true },
+    ];
 
     return {
       kind: 'queued_approval',
@@ -1890,11 +2225,7 @@ export class DiscordCommandHandler {
         description: `${reasonTextMap[perm.reason]}\n\nYour request for **${cleanName}** (${template.name}) has been sent to the Admin review queue.`,
         color: COLOR_AMBER,
         ephemeral: true,
-        fields: [
-          { name: 'Game', value: template.name, inline: true },
-          { name: 'Status', value: '⏳ Pending Admin Approval', inline: true },
-          { name: 'Request ID', value: `\`${request.id.slice(0, 8)}\``, inline: true },
-        ],
+        fields: reqFields,
       },
     };
   }
@@ -2069,6 +2400,8 @@ export class DiscordCommandHandler {
       restricted_game: 'Game requires admin approval',
       self_service_disabled: 'Self-service creation disabled',
       non_allowed_role: 'Requester lacks Allowed Role',
+      custom_defaults: 'Custom settings / RAM above game default',
+      online_server_limit: 'Online server threshold reached',
     };
 
     const fields: Array<{ name: string; value: string; inline?: boolean }> = [
