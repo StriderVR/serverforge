@@ -98,7 +98,7 @@ if ($RegisterStartupTask) {
     $NodeExe = (Get-Command node).Source
     $EntryPoint = Join-Path $RepoRoot "packages\server\dist\index.js"
     $CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $Action = New-ScheduledTaskAction -Execute $NodeExe -Argument "`"$EntryPoint`"" -WorkingDirectory $RepoRoot
+    $Action = New-ScheduledTaskAction -Execute $NodeExe -Argument "`"$EntryPoint`" --no-browser" -WorkingDirectory $RepoRoot
     $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $CurrentUser
     $Principal = New-ScheduledTaskPrincipal -UserId $CurrentUser -LogonType Interactive -RunLevel Highest
     $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)

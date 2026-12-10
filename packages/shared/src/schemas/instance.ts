@@ -357,6 +357,7 @@ export const SystemSettingsSchema = z.object({
   updateChannel: z.enum(['stable', 'experimental']).default('stable'),
   githubIssueToken: z.string().default(''),
   sleepGuardEnabled: z.boolean().default(true),
+  openBrowserOnLaunch: z.boolean().default(true),
   windowsToastEnabled: z.boolean().default(false),
   windowsToastOnCrash: z.boolean().default(true),
   windowsToastOnLowDisk: z.boolean().default(true),

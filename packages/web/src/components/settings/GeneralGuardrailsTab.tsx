@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Clock, Moon, Send, Shield } from 'lucide-react';
+import { Bell, Clock, ExternalLink, Moon, Send, Shield } from 'lucide-react';
 import type { SleepGuardStatus, SystemSettings } from '@serverforge/shared';
 import { api } from '../../api';
 import type { PushToastFn } from '../ToastStack';
@@ -294,6 +294,27 @@ export function GeneralGuardrailsTab({ settings, onChange, onToast }: GeneralGua
           </div>
         </section>
       </div>
+
+      <section className="panel">
+        <div className="panel-header">
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ExternalLink size={16} /> Windows Launch Behavior
+          </h2>
+        </div>
+        <div className="panel-body">
+          <p className="settings-card-desc">
+            Disabling automatic browser launch saves browser RAM on dedicated server PCs while keeping the dashboard
+            accessible remotely and via the Windows system tray icon.
+          </p>
+          <ToggleSwitch
+            id="set-open-browser-on-launch"
+            checked={settings.openBrowserOnLaunch}
+            onChange={(checked) => onChange({ openBrowserOnLaunch: checked })}
+            label="Auto-open dashboard in browser on launch"
+            description="Opens the web dashboard automatically when ServerForge.exe starts. Turn off for quiet system-tray startup (you can also pass --no-browser or set SERVERFORGE_NO_BROWSER=1)."
+          />
+        </div>
+      </section>
     </div>
   );
 }

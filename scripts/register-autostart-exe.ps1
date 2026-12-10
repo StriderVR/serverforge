@@ -10,7 +10,8 @@
 [CmdletBinding()]
 param(
     [string]$ExePath = (Join-Path (Get-Location) "ServerForge.exe"),
-    [switch]$OpenFirewallPort
+    [switch]$OpenFirewallPort,
+    [switch]$OpenBrowserOnLaunch
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,13 +24,18 @@ $ResolvedExe = (Resolve-Path $ExePath).Path
 $WorkDir = Split-Path -Parent $ResolvedExe
 $CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
-$Action = New-ScheduledTaskAction -Execute $ResolvedExe -WorkingDirectory $WorkDir
+if ($OpenBrowserOnLaunch) {
+    $Action = New-ScheduledTaskAction -Execute $ResolvedExe -WorkingDirectory $WorkDir
+} else {
+    $Action = New-ScheduledTaskAction -Execute $ResolvedExe -Argument "--no-browser" -WorkingDirectory $WorkDir
+}
 $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $CurrentUser
 $Principal = New-ScheduledTaskPrincipal -UserId $CurrentUser -LogonType Interactive -RunLevel Highest
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 
 Register-ScheduledTask -TaskName "ServerForge" -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force | Out-Null
-Write-Host "[OK] Registered 'ServerForge' Windows Logon Task for $CurrentUser -> $ResolvedExe" -ForegroundColor Green
+$ExeSummary = if ($OpenBrowserOnLaunch) { $ResolvedExe } else { "$ResolvedExe --no-browser" }
+Write-Host "[OK] Registered 'ServerForge' Windows Logon Task for $CurrentUser -> $ExeSummary" -ForegroundColor Green
 
 # Remove any duplicate Startup-folder shortcut so ServerForge doesn't launch twice
 $ShortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'ServerForge.lnk'

@@ -14,6 +14,8 @@ import {
   buildWindowsTrayScript,
   formatTrayTooltip,
   parseTrayCliFlags,
+  shouldAutoOpenBrowserOnLaunch,
+  shouldStartWindowsTray,
 } from '../services/windows-tray-service.js';
 
 function makeTempDir(): string {
@@ -103,9 +105,114 @@ describe('Milestone #12 — Windows Native Polish & Always-On Host (#93, #95, #9
   });
 
   it('parses System Tray CLI flags, bounds Win32 63-char tooltip, and builds hidden NotifyIcon script (#93)', () => {
-    expect(parseTrayCliFlags([])).toEqual({ noTray: false, showConsole: false });
-    expect(parseTrayCliFlags(['--console'])).toEqual({ noTray: false, showConsole: true });
-    expect(parseTrayCliFlags(['--no-tray'])).toEqual({ noTray: true, showConsole: false });
+    expect(parseTrayCliFlags([], {})).toEqual({ noTray: false, showConsole: false, noBrowser: false });
+    expect(parseTrayCliFlags(['--console'], {})).toEqual({
+      noTray: false,
+      showConsole: true,
+      noBrowser: false,
+    });
+    expect(parseTrayCliFlags(['--no-tray'], {})).toEqual({
+      noTray: true,
+      showConsole: false,
+      noBrowser: false,
+    });
+    expect(parseTrayCliFlags(['--no-browser'], {})).toEqual({
+      noTray: false,
+      showConsole: false,
+      noBrowser: true,
+    });
+    expect(parseTrayCliFlags([], { SERVERFORGE_NO_BROWSER: '1' })).toEqual({
+      noTray: false,
+      showConsole: false,
+      noBrowser: true,
+    });
+    expect(parseTrayCliFlags([], { NO_OPEN_BROWSER: '1' })).toEqual({
+      noTray: false,
+      showConsole: false,
+      noBrowser: true,
+    });
+
+    expect(
+      shouldAutoOpenBrowserOnLaunch({
+        platform: 'win32',
+        isSea: true,
+        trayFlags: { noBrowser: false },
+        openBrowserOnLaunchSetting: true,
+      })
+    ).toBe(true);
+    expect(
+      shouldAutoOpenBrowserOnLaunch({
+        platform: 'win32',
+        isSea: true,
+        trayFlags: { noBrowser: false },
+        openBrowserOnLaunchSetting: false,
+      })
+    ).toBe(false);
+    expect(
+      shouldAutoOpenBrowserOnLaunch({
+        platform: 'win32',
+        isSea: true,
+        trayFlags: { noBrowser: true },
+        openBrowserOnLaunchSetting: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldAutoOpenBrowserOnLaunch({
+        platform: 'win32',
+        isSea: false,
+        trayFlags: { noBrowser: false },
+        openBrowserOnLaunchSetting: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldAutoOpenBrowserOnLaunch({
+        platform: 'linux',
+        isSea: true,
+        trayFlags: { noBrowser: false },
+        openBrowserOnLaunchSetting: true,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldStartWindowsTray({
+        platform: 'win32',
+        trayFlags: { noTray: false },
+        env: { SERVERFORGE_NO_BROWSER: '1' },
+        runtimeMode: 'native',
+      })
+    ).toBe(true);
+    expect(
+      shouldStartWindowsTray({
+        platform: 'win32',
+        trayFlags: { noTray: true },
+        env: {},
+        runtimeMode: 'native',
+      })
+    ).toBe(false);
+    expect(
+      shouldStartWindowsTray({
+        platform: 'win32',
+        trayFlags: { noTray: false },
+        env: { NO_OPEN_BROWSER: '1' },
+        runtimeMode: 'native',
+      })
+    ).toBe(false);
+    expect(
+      shouldStartWindowsTray({
+        platform: 'win32',
+        trayFlags: { noTray: false },
+        env: {},
+        runtimeMode: 'mock',
+      })
+    ).toBe(false);
+    expect(
+      shouldStartWindowsTray({
+        platform: 'linux',
+        trayFlags: { noTray: false },
+        env: {},
+        runtimeMode: 'native',
+      })
+    ).toBe(false);
 
     const tip0 = formatTrayTooltip(0, 'http://localhost:3000');
     expect(tip0).toContain('0 servers running');
@@ -234,5 +341,41 @@ describe('Milestone #12 — Windows Native Polish & Always-On Host (#93, #95, #9
     expect(toastRes.statusCode).toBe(200);
     expect(toastRes.json()).toMatchObject({ ok: true, supported: true });
     expect(toastCalls).toHaveLength(1);
+  });
+
+  it('persists openBrowserOnLaunch via GET and PUT /api/settings', async () => {
+    const dataDir = makeTempDir();
+    tempDirs.push(dataDir);
+
+    const sf = await createServerForgeApp({
+      dataDir,
+      runtimeMode: 'mock',
+      platformOverride: 'win32',
+    });
+    apps.push(sf);
+
+    const setupRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'password1234' },
+    });
+    const headers = { cookie: setupRes.headers['set-cookie'] as string };
+
+    const initialRes = await sf.app.inject({ method: 'GET', url: '/api/settings', headers });
+    expect(initialRes.statusCode).toBe(200);
+    expect(initialRes.json().openBrowserOnLaunch).toBe(true);
+
+    const updateRes = await sf.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers,
+      payload: { openBrowserOnLaunch: false },
+    });
+    expect(updateRes.statusCode).toBe(200);
+    expect(updateRes.json().openBrowserOnLaunch).toBe(false);
+
+    const afterRes = await sf.app.inject({ method: 'GET', url: '/api/settings', headers });
+    expect(afterRes.statusCode).toBe(200);
+    expect(afterRes.json().openBrowserOnLaunch).toBe(false);
   });
 });

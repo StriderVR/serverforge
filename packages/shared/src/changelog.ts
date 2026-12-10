@@ -14,6 +14,19 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.11.4',
+    title: 'No-Browser Launch Mode & Quiet Windows Startup',
+    summary:
+      'Adds a Settings toggle, --no-browser CLI flag, and SERVERFORGE_NO_BROWSER=1 environment variable so ServerForge.exe can start quietly in the Windows system tray without launching Edge or Chrome, and defaults Windows autostart tasks to no-browser mode to save RAM on dedicated server PCs.',
+    added: [
+      'Windows Launch Behavior Toggle (Settings -> General & Guardrails): toggle "Auto-open dashboard in browser on launch" off so ServerForge.exe starts quietly in the Windows system tray without launching Edge/Chrome on startup.',
+      '--no-browser CLI Flag & SERVERFORGE_NO_BROWSER=1 Env Var: launch ServerForge.exe --no-browser (or set SERVERFORGE_NO_BROWSER=1 in .env) to skip auto-opening a browser while keeping the Windows system tray icon active.',
+    ],
+    changed: [
+      'Quiet Windows Autostart Task: scripts/register-autostart-exe.ps1 now passes --no-browser by default (opt back in with -OpenBrowserOnLaunch) so unattended reboots do not leave a browser open on the server PC, and clicking Open Dashboard in the system tray always opens the browser on demand.',
+    ],
+  },
+  {
     version: '1.11.3',
     title: 'Auto-Sync & 1-Click Post for Per-Server Discord Admin Log Splash Cards',
     summary:

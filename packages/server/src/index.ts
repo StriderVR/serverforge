@@ -2,10 +2,15 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { createServerForgeApp } from './api/server.js';
 import { isSeaExecutable, WORKSPACE_ROOT } from './config.js';
-import { parseTrayCliFlags, WindowsTrayService } from './services/windows-tray-service.js';
+import {
+  parseTrayCliFlags,
+  shouldAutoOpenBrowserOnLaunch,
+  shouldStartWindowsTray,
+  WindowsTrayService,
+} from './services/windows-tray-service.js';
 
 function openBrowserOnWindows(url: string): void {
-  if (process.platform !== 'win32' || process.env.NO_OPEN_BROWSER === '1') return;
+  if (process.platform !== 'win32') return;
   try {
     const child = spawn('cmd', ['/c', 'start', '', url], {
       detached: true,
@@ -75,11 +80,12 @@ async function main() {
 
   // Pure Windows 11 System Tray & Hide-to-Tray mode (#93)
   // Disabled automatically in CI / mock mode or when --no-tray is passed.
-  const shouldStartTray =
-    process.platform === 'win32' &&
-    !trayFlags.noTray &&
-    process.env.NO_OPEN_BROWSER !== '1' &&
-    sf.config.runtimeMode !== 'mock';
+  const shouldStartTray = shouldStartWindowsTray({
+    platform: process.platform,
+    trayFlags,
+    env: process.env,
+    runtimeMode: sf.config.runtimeMode,
+  });
 
   if (shouldStartTray) {
     tray = new WindowsTrayService({
@@ -128,7 +134,15 @@ async function main() {
     }
   }
 
-  if (isSeaExecutable()) {
+  const launchSettings = sf.db.getSettings(sf.config.publicHost);
+  if (
+    shouldAutoOpenBrowserOnLaunch({
+      platform: process.platform,
+      isSea: isSeaExecutable(),
+      trayFlags,
+      openBrowserOnLaunchSetting: launchSettings.openBrowserOnLaunch,
+    })
+  ) {
     openBrowserOnWindows(localUrl);
   }
 
