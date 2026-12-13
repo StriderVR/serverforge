@@ -15,6 +15,7 @@ import type {
   BugReportInput,
   BugReportPreviewResult,
   BugReportSubmitResult,
+  ConnectionModeKind,
   ConsolidatedPortMapEntry,
   CreateInstanceInput,
   CurseForgeModpackFile,
@@ -25,6 +26,8 @@ import type {
   DiagnosticLevel,
   DiscordCreateRequest,
   DiscoveredProcess,
+  DockerReadinessStatus,
+  DockerSetupActionResult,
   FactorioCreateMapInput,
   FactorioModEntry,
   FactorioModInstallInput,
@@ -117,6 +120,9 @@ export interface InstanceWithJoin extends ServerInstance {
   localJoinAddress?: string | null;
   publicHost?: string;
   publicHostSource?: PublicHostSource;
+  connectionMode?: ConnectionModeKind;
+  liveJoinCode?: string | null;
+  joinCodeLabel?: string | null;
 }
 
 export interface InstanceDetail extends InstanceWithJoin {
@@ -1216,6 +1222,19 @@ export const api = {
   getSleepGuardStatus: () => request<SleepGuardStatus>('/api/host/sleep-guard'),
   sendTestToast: () =>
     request<WindowsToastTestResult>('/api/settings/toast/test', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  // Docker Engine / Docker Desktop Auto-Setup
+  getDockerStatus: () => request<DockerReadinessStatus>('/api/system/docker/status'),
+  startDockerRuntime: () =>
+    request<DockerSetupActionResult>('/api/system/docker/start', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  installDockerRuntime: () =>
+    request<DockerSetupActionResult>('/api/system/docker/install', {
       method: 'POST',
       body: JSON.stringify({}),
     }),

@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
-import type {
-  CurseForgeModpackSummary,
-  DiscordCreateRequest,
-  DiscordCreateRequestReason,
-  GameTemplate,
-  PublicHostSource,
-  ServerInstance,
-  SystemSettings,
+import {
+  buildConnectStepsForDisplay,
+  type ConnectionModeKind,
+  type CurseForgeModpackSummary,
+  type DiscordCreateRequest,
+  type DiscordCreateRequestReason,
+  type GameTemplate,
+  type PublicHostSource,
+  type ServerInstance,
+  type SystemSettings,
 } from '@serverforge/shared';
 import type { CatalogService } from '../catalog/catalog-service.js';
 import type { AppConfig } from '../config.js';
@@ -49,7 +51,7 @@ const DISCORD_FIELD_NAME_MAX = 256;
 const DISCORD_FIELD_VALUE_MAX = 1024;
 const DISCORD_EMBED_TOTAL_MAX = 6000;
 
-const SECRET_KEY_RE = /(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY)/i;
+const SECRET_KEY_RE = /(?:SERVER_PASS\b|PASSWORD|PASSWD|SECRET|TOKEN|API_KEY)/i;
 
 export interface GuideInterpolationContext {
   address: string;
@@ -57,6 +59,7 @@ export interface GuideInterpolationContext {
   primaryPort: string;
   publicPorts: Record<string, number>;
   safeConfig: Record<string, string>;
+  joinCode?: string | null;
 }
 
 export function hasConfiguredPublicHost(publicHost: string, publicHostSource: PublicHostSource): boolean {
@@ -75,7 +78,14 @@ export function truncateDiscordText(text: string, maxLen: number): string {
 }
 
 function getSecretConfigKeys(template: GameTemplate | null): Set<string> {
-  const keys = new Set<string>(['RCON_PASSWORD', 'ADMIN_PASSWORD', 'SERVER_PASSWORD', 'FACTORIO_TOKEN', 'CF_API_KEY']);
+  const keys = new Set<string>([
+    'RCON_PASSWORD',
+    'ADMIN_PASSWORD',
+    'SERVER_PASSWORD',
+    'SERVER_PASS',
+    'FACTORIO_TOKEN',
+    'CF_API_KEY',
+  ]);
   if (template) {
     for (const field of template.configFields) {
       if (field.type === 'secret' || SECRET_KEY_RE.test(field.key)) {
@@ -106,6 +116,7 @@ export function interpolateGuideText(text: string, ctx: GuideInterpolationContex
     if (upper === 'ADDRESS') return ctx.address;
     if (upper === 'HOST') return ctx.host;
     if (upper === 'PORT' || upper === 'PORT_PRIMARY') return ctx.primaryPort;
+    if (upper === 'JOIN_CODE' || upper === 'JOINCODE') return ctx.joinCode?.trim() || '<check-console-for-code>';
     if (upper.startsWith('PORT_')) {
       const portKey = upper.slice(5).toLowerCase();
       if (portKey in ctx.publicPorts) return String(ctx.publicPorts[portKey]);
@@ -116,12 +127,13 @@ export function interpolateGuideText(text: string, ctx: GuideInterpolationContex
     return '';
   });
 
-  // Replace single-brace placeholders SECOND ({address}, {host}, {port}, {port_<name>}).
+  // Replace single-brace placeholders SECOND ({address}, {host}, {port}, {joinCode}, {port_<name>}).
   return afterDouble.replace(/\{\s*([A-Za-z0-9_]+)\s*\}/g, (match, rawKey: string) => {
     const lower = rawKey.toLowerCase();
     if (lower === 'address') return ctx.address;
     if (lower === 'host') return ctx.host;
     if (lower === 'port') return ctx.primaryPort;
+    if (lower === 'joincode' || lower === 'join_code') return ctx.joinCode?.trim() || '<check-console-for-code>';
     if (lower.startsWith('port_')) {
       const portKey = lower.slice(5);
       if (portKey in ctx.publicPorts) return String(ctx.publicPorts[portKey]);
@@ -190,7 +202,66 @@ function buildGuideModpackInfo(inst: ServerInstance): { name: string; value: str
   return null;
 }
 
-function formatGuidePorts(inst: ServerInstance, template: GameTemplate | null): string {
+function hasInstanceJoinPassword(inst: ServerInstance): boolean {
+  return Boolean(
+    String(inst.config.SERVER_PASSWORD ?? '').trim() ||
+    String(inst.config.SERVER_PASS ?? '').trim()
+  );
+}
+
+function formatJoinSummaryField(joinInfo: {
+  joinAddress: string;
+  connectionMode?: ConnectionModeKind;
+  liveJoinCode?: string | null;
+  joinCodeLabel?: string | null;
+}): { name: string; value: string; inlineValue: string } {
+  if (joinInfo.connectionMode === 'invite_code') {
+    const label = joinInfo.joinCodeLabel ?? 'Invite Code';
+    if (joinInfo.liveJoinCode) {
+      return {
+        name: label,
+        value: `\`${joinInfo.liveJoinCode}\``,
+        inlineValue: `${label}: \`${joinInfo.liveJoinCode}\``,
+      };
+    }
+    return {
+      name: label,
+      value: '_Generating on boot — run `/server guide` once ready_',
+      inlineValue: `${label}: _boot to reveal_`,
+    };
+  }
+
+  if (joinInfo.connectionMode === 'crossplay') {
+    const label = joinInfo.joinCodeLabel ?? 'Crossplay Join Code';
+    if (joinInfo.liveJoinCode) {
+      return {
+        name: label,
+        value: `\`${joinInfo.liveJoinCode}\` (PC Direct: \`${joinInfo.joinAddress}\`)`,
+        inlineValue: `${label}: \`${joinInfo.liveJoinCode}\``,
+      };
+    }
+    return {
+      name: label,
+      value: `_Pending PlayFab registration_ (PC Direct: \`${joinInfo.joinAddress}\`)`,
+      inlineValue: `${label}: _pending_`,
+    };
+  }
+
+  return {
+    name: 'Join Address',
+    value: `\`${joinInfo.joinAddress}\``,
+    inlineValue: `Join: \`${joinInfo.joinAddress}\``,
+  };
+}
+
+function formatGuidePorts(
+  inst: ServerInstance,
+  template: GameTemplate | null,
+  connectionMode: ConnectionModeKind = 'direct'
+): string {
+  if (connectionMode === 'invite_code') {
+    return 'No router port forwarding required (Windrose Invite Code NAT relay active)';
+  }
   if (template) {
     const publicSpecs = template.ports.filter((p) => !p.internalOnly);
     if (publicSpecs.length > 0) {
@@ -218,8 +289,27 @@ function buildGuideSteps(
   template: GameTemplate | null,
   ctx: GuideInterpolationContext,
   hasPublicHost: boolean,
-  hasJoinPassword: boolean
+  hasJoinPassword: boolean,
+  connectionMode: ConnectionModeKind = 'direct',
+  liveJoinCode?: string | null
 ): string {
+  if (connectionMode === 'invite_code' || connectionMode === 'crossplay') {
+    return buildConnectStepsForDisplay({
+      gameName: template?.name ?? inst.gameId,
+      connectSteps: template?.connectSteps,
+      joinHint: template?.joinHint,
+      address: ctx.address,
+      host: ctx.host,
+      port: ctx.primaryPort,
+      hasPublicHost,
+      hasJoinPassword,
+      connectionMode,
+      liveJoinCode,
+    })
+      .map((step, idx) => `${idx + 1}. ${redactInstanceSecrets(step, inst, template)}`)
+      .join('\n');
+  }
+
   const rawSteps = template?.connectSteps?.map((s) => s.trim()).filter(Boolean) ?? [];
   if (rawSteps.length > 0) {
     return rawSteps
@@ -562,7 +652,7 @@ export class DiscordCommandHandler {
 
     const fields = instances.slice(0, 25).map((inst) => {
       const tpl = this.catalog.getTemplate(inst.gameId);
-      const join = this.orchestrator.getJoinAddress(inst);
+      const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(inst));
       const statusBadge =
         inst.status === 'running'
           ? '🟢 ONLINE'
@@ -574,7 +664,7 @@ export class DiscordCommandHandler {
 
       const parts = [statusBadge];
       if (inst.status === 'running') {
-        parts.push(`Join: \`${join}\``);
+        parts.push(joinSummary.inlineValue);
         if (inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined) {
           parts.push(`Players: **${inst.stats.playerCount}/${inst.stats.maxPlayers ?? '?'}**`);
         }
@@ -667,7 +757,7 @@ export class DiscordCommandHandler {
       });
 
       const template = this.catalog.getTemplate(started.gameId);
-      const joinAddr = this.orchestrator.getJoinAddress(started);
+      const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(started));
       const leaseLabel = formatLeaseStatusLabel(started, template) ?? 'Active';
 
       return {
@@ -677,7 +767,7 @@ export class DiscordCommandHandler {
         color: COLOR_GREEN,
         ephemeral: true,
         fields: [
-          { name: 'Join Address', value: `\`${joinAddr}\``, inline: true },
+          { name: joinSummary.name, value: joinSummary.value, inline: true },
           { name: 'Auto-Shutdown', value: leaseLabel, inline: true },
         ],
         instanceIdForButtons: started.id,
@@ -829,10 +919,10 @@ export class DiscordCommandHandler {
 
     const template = this.catalog.getTemplate(inst.gameId);
     const stats = inst.status === 'running' ? await this.orchestrator.refreshInstanceStats(inst.id) : null;
-    const joinAddr = this.orchestrator.getJoinAddress(inst);
+    const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(inst));
     const fields: Array<{ name: string; value: string; inline?: boolean }> = [
       { name: 'Status', value: `\`${inst.status.toUpperCase()}\``, inline: true },
-      { name: 'Join Address', value: `\`${joinAddr}\``, inline: true },
+      { name: joinSummary.name, value: joinSummary.value, inline: true },
     ];
 
     if (stats) {
@@ -909,6 +999,9 @@ export class DiscordCommandHandler {
     }
 
     const joinInfo = this.orchestrator.getJoinAddressInfo(inst);
+    const connectionMode = joinInfo.connectionMode;
+    const liveJoinCode = joinInfo.liveJoinCode;
+    const joinCodeLabel = joinInfo.joinCodeLabel;
     const hasPublicHost = hasConfiguredPublicHost(joinInfo.publicHost, joinInfo.publicHostSource);
     const primarySpec = template?.ports.find((p) => p.primary) ?? template?.ports[0];
     const primaryPortNum = primarySpec
@@ -949,9 +1042,10 @@ export class DiscordCommandHandler {
       primaryPort,
       publicPorts,
       safeConfig,
+      joinCode: liveJoinCode,
     };
 
-    const hasJoinPassword = String(inst.config.SERVER_PASSWORD ?? '').trim().length > 0;
+    const hasJoinPassword = hasInstanceJoinPassword(inst);
 
     const statusValue =
       inst.status === 'running'
@@ -991,8 +1085,23 @@ export class DiscordCommandHandler {
       });
     }
 
-    fields.push({ name: 'Join Address', value: joinAddressValue, inline: false });
-    fields.push({ name: 'Ports', value: formatGuidePorts(inst, template), inline: false });
+    if (connectionMode === 'invite_code') {
+      const label = joinCodeLabel ?? 'Invite Code';
+      const codeValue = liveJoinCode
+        ? `\`\`\`\n${liveJoinCode}\n\`\`\`\n*(Windrose NAT punch-through relay — no router port forwarding required)*`
+        : '⚠️ Invite Code not detected yet — start the server and run `/server guide` again once booted (or check Live Console).';
+      fields.push({ name: label, value: codeValue, inline: false });
+    } else if (connectionMode === 'crossplay') {
+      const label = joinCodeLabel ?? 'Crossplay Join Code';
+      const codeValue = liveJoinCode
+        ? `\`\`\`\n${liveJoinCode}\n\`\`\`\n*(Valheim Crossplay via PlayFab${hasPublicHost ? ` • PC Direct: \`${publicAddress}\`` : ''})*`
+        : `⚠️ Crossplay Join Code is still generating — run \`/server guide\` once PlayFab registers.${hasPublicHost ? `\nPC Direct Address: \`${publicAddress}\`` : ''}`;
+      fields.push({ name: label, value: codeValue, inline: false });
+    } else {
+      fields.push({ name: 'Join Address', value: joinAddressValue, inline: false });
+    }
+
+    fields.push({ name: 'Ports', value: formatGuidePorts(inst, template, connectionMode), inline: false });
 
     const modpackInfo = buildGuideModpackInfo(inst);
     if (modpackInfo) {
@@ -1006,7 +1115,7 @@ export class DiscordCommandHandler {
     const stepsFieldIndex = fields.length;
     fields.push({
       name: 'How to Connect',
-      value: buildGuideSteps(inst, template, ctx, hasPublicHost, hasJoinPassword),
+      value: buildGuideSteps(inst, template, ctx, hasPublicHost, hasJoinPassword, connectionMode, liveJoinCode),
       inline: false,
     });
 
@@ -1412,7 +1521,7 @@ export class DiscordCommandHandler {
 
     const fields = pageItems.map((inst) => {
       const tpl = this.catalog.getTemplate(inst.gameId);
-      const join = this.orchestrator.getJoinAddress(inst);
+      const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(inst));
       const statusLabel =
         inst.status === 'running'
           ? '🟢 ONLINE'
@@ -1424,7 +1533,7 @@ export class DiscordCommandHandler {
 
       const details: string[] = [statusLabel];
       if (inst.status === 'running') {
-        details.push(`Join: \`${join}\``);
+        details.push(joinSummary.inlineValue);
         if (inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined) {
           details.push(`Players: **${inst.stats.playerCount}/${inst.stats.maxPlayers ?? '?'}**`);
         }
@@ -1711,7 +1820,7 @@ export class DiscordCommandHandler {
     const isAdmin = hasDiscordAdminAccess(actor, settings);
     const canBoot = hasDiscordBootAccess(actor, settings);
     const canStop = canStopFromDiscord(actor, inst, settings);
-    const joinAddr = this.orchestrator.getJoinAddress(inst);
+    const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(inst));
     const effectiveStatus = options.isBooting ? 'starting' : inst.status;
 
     const statusBadge =
@@ -1737,7 +1846,7 @@ export class DiscordCommandHandler {
             : `${stats.playerCount}/${stats.maxPlayers ?? '?'}`
           : 'Query unavailable';
       fields.push({ name: 'Players', value: playersStr, inline: true });
-      fields.push({ name: 'Join Address', value: `\`${joinAddr}\``, inline: false });
+      fields.push({ name: joinSummary.name, value: joinSummary.value, inline: false });
 
       const leaseLabel = formatLeaseStatusLabel(inst, template);
       if (leaseLabel) {
@@ -2440,9 +2549,10 @@ export class DiscordCommandHandler {
           perm.mode === 'instant_user_first'
             ? 'Deployed automatically with default settings!'
             : 'Deployed instantly by Admin.';
+        const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(booted));
         const statusDesc = bootError
           ? `**${booted.name}** (\`${booted.slug}\`) was created, but auto-boot was skipped: ${bootError}`
-          : `**${booted.name}** (\`${booted.slug}\`) is now **${booted.status.toUpperCase()}**! Join: \`${this.orchestrator.getJoinAddress(booted)}\``;
+          : `**${booted.name}** (\`${booted.slug}\`) is now **${booted.status.toUpperCase()}**! ${joinSummary.inlineValue}`;
 
         return {
           kind: 'created',

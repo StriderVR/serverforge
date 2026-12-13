@@ -65,6 +65,7 @@ import {
   ensureSteamCmd,
   formatByteSize,
   readSteamCmdProgressSnapshot,
+  readWindroseServerDescription,
   resolveSatisfactoryBranch,
   writePalworldSettingsIni,
   writeProjectZomboidServerIni,
@@ -82,6 +83,7 @@ interface ManagedProcess {
   child: ChildProcess;
   startedAt: number;
   udpBridge?: WslUdpBridge;
+  windroseWatcher?: NodeJS.Timeout;
 }
 
 export interface NativeLaunchPlan {
@@ -637,7 +639,7 @@ export function findNativeMinecraftLauncher(
  * Merges core ServerForge values into `server.properties` while preserving any custom modpack keys,
  * and updates/sanitizes `user_jvm_args.txt` for the active Java major version.
  */
-function writeMinecraftBaseConfig(
+export function writeMinecraftBaseConfig(
   serverDir: string,
   instance: ServerInstance,
   defaultMotd: string,
@@ -660,6 +662,19 @@ function writeMinecraftBaseConfig(
     'max-players': String(instance.config.MAX_PLAYERS ?? 8),
     motd: String(instance.config.MOTD ?? defaultMotd),
   };
+
+  const existingProps = parsePropertiesFile(existingLines.join('\n'));
+  const existingServerIp = String(existingProps['server-ip'] ?? '').trim().toLowerCase();
+  if (
+    existingServerIp === '127.0.0.1' ||
+    existingServerIp === 'localhost' ||
+    existingServerIp === '::1' ||
+    existingServerIp === '0:0:0:0:0:0:0:1'
+  ) {
+    overrides['server-ip'] = '';
+    onLog?.('[Minecraft] Cleared loopback server-ip in server.properties so external players can connect.');
+  }
+
   if (instance.config.DIFFICULTY !== undefined && instance.config.DIFFICULTY !== '') {
     overrides.difficulty = String(instance.config.DIFFICULTY);
   }
@@ -810,6 +825,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
   private readonly processes = new Map<string, ManagedProcess>();
   private readonly dataDir: string;
   private beforeSpawnHook: BeforeNativeSpawnHook | null = null;
+  private windroseFirstBootSyncHook: ((instanceId: string, needsReload: boolean) => Promise<void>) | null = null;
 
   constructor(
     private readonly toolsDir: string,
@@ -825,6 +841,10 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
 
   setBeforeSpawnHook(hook: BeforeNativeSpawnHook | null): void {
     this.beforeSpawnHook = hook;
+  }
+
+  setWindroseFirstBootSyncHook(hook: ((instanceId: string, needsReload: boolean) => Promise<void>) | null): void {
+    this.windroseFirstBootSyncHook = hook;
   }
 
   async isAvailable(): Promise<boolean> {
@@ -1545,6 +1565,27 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     javaOverride?: DetectedJava
   ): Promise<NativeLaunchPlan> {
     const flavor = String(instance.config.SERVER_TYPE ?? 'PAPER').trim().toUpperCase();
+    const modpackSlug = String(instance.config.MODPACK_SLUG ?? '').trim();
+    if (flavor === 'MODRINTH' && (modpackSlug || this.modrinth)) {
+      if (!modpackSlug) {
+        throw new Error(
+          'MODPACK_SLUG is required when Server Flavor is set to MODRINTH. Enter a Modrinth modpack slug or deploy the Minecraft (Modrinth Modpack) variant.'
+        );
+      }
+      return this.prepareModrinthModpack(
+        {
+          ...instance,
+          config: {
+            ...instance.config,
+            MR_PROJECT_ID: modpackSlug,
+          },
+        },
+        serverDir,
+        onLog,
+        onStatus,
+        javaOverride
+      );
+    }
     const mcVersion = String(instance.config.MC_VERSION ?? 'LATEST').trim();
     const loaderVersion = String(instance.config.LOADER_VERSION ?? '').trim() || undefined;
     const explicitJavaTag = String(instance.config.JAVA_IMAGE_TAG ?? '').trim();
@@ -2187,6 +2228,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
 
     let customLaunch: NativeLaunchPlan | null = null;
     const isWin = process.platform === 'win32';
+    let windroseDeferredFirstBoot = false;
 
     if (instance.launchScript) {
       const script = instance.launchScript.trim();
@@ -2225,6 +2267,17 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       } else if (template.id === 'factorio' || nativeSpec.installer === 'download') {
         customLaunch = await this.prepareFactorioServer(instance, serverDir, onLog, onStatus);
       } else if (nativeSpec.installer === 'steamcmd' && nativeSpec.steamAppId) {
+        if (
+          !isWin &&
+          (template.id === 'ark-survival-ascended' || template.id === 'v-rising' || template.id === 'windrose')
+        ) {
+          throw new Error(
+            template.id === 'windrose'
+              ? 'Windrose dedicated server currently ships a Windows-only binary and requires a Windows 11 host.'
+              : `${template.name} dedicated server is Windows-only natively. Switch this instance's Runtime to Docker to run it on ${process.platform}.`
+          );
+        }
+
         onStatus?.('installing');
         const steamBeta =
           template.id === 'satisfactory'
@@ -2251,8 +2304,10 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           if (wrSync.action === 'synced') {
             onLog('[Windrose] Synced R5/ServerDescription.json (ServerDescription_Persistent).');
           } else if (wrSync.action === 'healed') {
+            windroseDeferredFirstBoot = true;
             onLog('[Windrose] Removed broken legacy ServerDescription.json so Windrose can regenerate a valid config on boot.');
           } else {
+            windroseDeferredFirstBoot = true;
             onLog('[Windrose] First boot detected — Windrose will generate R5/ServerDescription.json and your Invite Code automatically.');
           }
           customLaunch = buildWindroseNativeLaunchPlan(serverDir, instance);
@@ -2361,6 +2416,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const child = spawn(exePath, args, {
       cwd,
       env,
+      detached: process.platform !== 'win32',
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -2420,13 +2476,76 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       throw err;
     }
 
-    this.processes.set(instance.id, { child, startedAt: Date.now(), udpBridge });
+    let windroseWatcher: NodeJS.Timeout | undefined;
+    if (template.id === 'windrose' && windroseDeferredFirstBoot) {
+      let checks = 0;
+      const maxChecks = 25;
+      windroseWatcher = setInterval(() => {
+        checks += 1;
+        const snap = readWindroseServerDescription(serverDir);
+        if (snap) {
+          if (windroseWatcher) {
+            clearInterval(windroseWatcher);
+            windroseWatcher = undefined;
+          }
+          const managedEntry = this.processes.get(instance.id);
+          if (managedEntry) managedEntry.windroseWatcher = undefined;
+
+          const wantDirect = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase() === 'direct';
+          const wantPassword = Boolean(String(instance.config.SERVER_PASSWORD ?? '').trim());
+          const wantCustomCode = String(instance.config.INVITE_CODE ?? '').trim();
+          const wantName = String(instance.config.SERVER_NAME ?? instance.name).trim();
+
+          if (!wantDirect && snap.inviteCode && !wantCustomCode) {
+            onLog(`[Windrose] Detected Invite Code: ${snap.inviteCode}`);
+          }
+
+          const needsSync =
+            wantDirect ||
+            wantPassword ||
+            Boolean(wantCustomCode && wantCustomCode !== snap.inviteCode) ||
+            Boolean(wantName);
+
+          if (needsSync) {
+            try {
+              const res = writeWindroseServerDescription(serverDir, instance);
+              if (res.action === 'synced') {
+                onLog('[Windrose] Synced first-boot settings into R5/ServerDescription.json.');
+                const needsReload =
+                  (wantDirect && snap.useDirectConnection !== true) ||
+                  wantPassword ||
+                  Boolean(wantCustomCode && wantCustomCode !== snap.inviteCode);
+                if (needsReload && this.windroseFirstBootSyncHook) {
+                  void this.windroseFirstBootSyncHook(instance.id, true).catch(() => {});
+                }
+              }
+            } catch {
+              // Non-fatal: next restart will pick up settings
+            }
+          }
+          return;
+        }
+        if (checks >= maxChecks && windroseWatcher) {
+          clearInterval(windroseWatcher);
+          windroseWatcher = undefined;
+          const managedEntry = this.processes.get(instance.id);
+          if (managedEntry) managedEntry.windroseWatcher = undefined;
+        }
+      }, 2000);
+      windroseWatcher.unref?.();
+    }
+
+    this.processes.set(instance.id, { child, startedAt: Date.now(), udpBridge, windroseWatcher });
 
     child.on('error', (err) => {
       onLog(`[Native] Process error: ${err.message}`);
     });
 
     child.on('exit', (code) => {
+      const managedEntry = this.processes.get(instance.id);
+      if (managedEntry?.windroseWatcher) {
+        clearInterval(managedEntry.windroseWatcher);
+      }
       udpBridge?.close();
       this.processes.delete(instance.id);
       onLog(`[Native] Process exited with code ${code ?? 'unknown'}.`);
@@ -2439,6 +2558,10 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
   async stop(instance: ServerInstance, template: GameTemplate, onLog: (line: string) => void): Promise<void> {
     const managed = this.processes.get(instance.id);
     if (!managed) return;
+    if (managed.windroseWatcher) {
+      clearInterval(managed.windroseWatcher);
+      managed.windroseWatcher = undefined;
+    }
 
     onLog(`[Native] Saving world & initiating graceful shutdown for ${instance.name}...`);
     await this.queryService.performGracefulSave(instance, template);
@@ -2448,16 +2571,63 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       managed.child.stdin.write(`${template.lifecycle.stopCommand}\n`);
     }
 
-    const timeoutMs = template.lifecycle.gracefulStopTimeoutSeconds * 1000;
+    const pgid = managed.child.pid;
+    const isPosixGroupAlive = (): boolean => {
+      if (process.platform === 'win32' || !pgid || pgid <= 0) return false;
+      try {
+        process.kill(-pgid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const signalTree = (sig: NodeJS.Signals) => {
+      if (process.platform !== 'win32' && pgid && pgid > 0) {
+        try {
+          process.kill(-pgid, sig);
+          return;
+        } catch {
+          // Fallback to direct child kill below
+        }
+      }
+      try {
+        managed.child.kill(sig);
+      } catch {
+        // Already exited
+      }
+    };
+
+    const waitMs = Math.min(template.lifecycle.gracefulStopTimeoutSeconds * 1000, 15000);
     const exitedCleanly = await new Promise<boolean>((resolve) => {
-      if (managed.child.exitCode !== null) return resolve(true);
-      const timer = setTimeout(() => resolve(false), Math.min(timeoutMs, 15000));
-      managed.child.once('exit', () => {
-        clearTimeout(timer);
-        resolve(true);
-      });
+      let settled = false;
+      let pollTimer: NodeJS.Timeout | undefined;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutTimer);
+        if (pollTimer) clearInterval(pollTimer);
+        resolve(ok);
+      };
+      const timeoutTimer = setTimeout(() => done(false), waitMs);
+
+      const checkDone = () => {
+        if (managed.child.exitCode === null) return;
+        if (!isPosixGroupAlive()) {
+          done(true);
+        }
+      };
+
       if (process.platform !== 'win32') {
-        managed.child.kill('SIGTERM');
+        signalTree('SIGTERM');
+        pollTimer = setInterval(checkDone, 150);
+      }
+
+      if (managed.child.exitCode !== null) {
+        checkDone();
+      } else {
+        managed.child.once('exit', () => {
+          setImmediate(checkDone);
+        });
       }
     });
 
@@ -2468,7 +2638,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           execFile('taskkill', ['/PID', String(managed.child.pid), '/T', '/F'], () => resolve());
         });
       } else {
-        managed.child.kill('SIGKILL');
+        signalTree('SIGKILL');
       }
     }
 
@@ -2519,6 +2689,10 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
   async remove(instance: ServerInstance): Promise<void> {
     const managed = this.processes.get(instance.id);
     if (managed) {
+      if (managed.windroseWatcher) {
+        clearInterval(managed.windroseWatcher);
+        managed.windroseWatcher = undefined;
+      }
       managed.udpBridge?.close();
       if (managed.child.exitCode === null) {
         if (process.platform === 'win32' && managed.child.pid) {

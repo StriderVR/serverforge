@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type {
   BackupPolicy,
+  DockerReadinessStatus,
   FactorioReadinessResult,
   GameTemplate,
   HostMetrics,
@@ -38,6 +39,7 @@ import type {
 import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceDetail, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ConfirmDialogOptions } from './ConfirmModal';
+import { DockerSetupCard } from './DockerSetupCard';
 import { FactorioSetupCard, type FactorioConfigValues } from './FactorioSetupCard';
 import { ArkModsTab } from './instance/ArkModsTab';
 import { ArkSettingsTab } from './instance/ArkSettingsTab';
@@ -178,6 +180,8 @@ export function InstanceDetailPage({
   const [editLaunchScript, setEditLaunchScript] = useState('');
   const [editBackupPolicy, setEditBackupPolicy] = useState<BackupPolicy>(DEFAULT_BACKUP_POLICY);
   const [busy, setBusy] = useState(false);
+  const [dockerStatus, setDockerStatus] = useState<DockerReadinessStatus | null>(null);
+  const [dockerLoading, setDockerLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedLan, setCopiedLan] = useState(false);
   const [copiedConsole, setCopiedConsole] = useState(false);
@@ -282,6 +286,9 @@ export function InstanceDetailPage({
             joinAddress: instanceSummary.joinAddress,
             localJoinAddress: instanceSummary.localJoinAddress,
             publicHostSource: instanceSummary.publicHostSource,
+            connectionMode: instanceSummary.connectionMode,
+            liveJoinCode: instanceSummary.liveJoinCode,
+            joinCodeLabel: instanceSummary.joinCodeLabel,
           }
         : prev
     );
@@ -304,6 +311,9 @@ export function InstanceDetailPage({
     instanceSummary?.joinAddress,
     instanceSummary?.localJoinAddress,
     instanceSummary?.publicHostSource,
+    instanceSummary?.connectionMode,
+    instanceSummary?.liveJoinCode,
+    instanceSummary?.joinCodeLabel,
   ]);
 
   useEffect(() => {
@@ -554,6 +564,32 @@ export function InstanceDetailPage({
     }, 250);
     return () => clearTimeout(timer);
   }, [isFactorioNativeStopped, runFactorioProbe]);
+
+  const loadDockerStatus = useCallback(async () => {
+    if (metrics?.runtimesAvailable?.mock) return;
+    setDockerLoading(true);
+    try {
+      const status = await api.getDockerStatus();
+      setDockerStatus(status);
+    } catch {
+      // non-fatal
+    } finally {
+      setDockerLoading(false);
+    }
+  }, [metrics?.runtimesAvailable?.mock]);
+
+  const needsDockerSetupCheck = Boolean(
+    detail &&
+      detail.runtime === 'docker' &&
+      !metrics?.runtimesAvailable?.docker &&
+      !metrics?.runtimesAvailable?.mock &&
+      (detail.status === 'stopped' || detail.status === 'error')
+  );
+
+  useEffect(() => {
+    if (!needsDockerSetupCheck) return;
+    void loadDockerStatus();
+  }, [needsDockerSetupCheck, loadDockerStatus]);
 
   if (!detail) {
     return (
@@ -979,22 +1015,51 @@ export function InstanceDetailPage({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="copy-address"
-            onClick={async () => {
-              const ok = await copyTextToClipboard(detail.joinAddress);
-              if (ok) {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1800);
+          {(detail.connectionMode === 'invite_code' || detail.connectionMode === 'crossplay') ? (
+            <button
+              type="button"
+              className="copy-address"
+              disabled={!detail.liveJoinCode}
+              title={
+                detail.liveJoinCode
+                  ? `Copy ${detail.joinCodeLabel ?? 'Join Code'}`
+                  : 'Start the server to reveal the live join code'
               }
-            }}
-          >
-            <span>
-              Join ({formatHostSourceLabel(detail.publicHostSource)}): {detail.joinAddress}
-            </span>
-            {copied ? <Check size={13} color="var(--status-online)" /> : <Copy size={13} />}
-          </button>
+              onClick={async () => {
+                if (!detail.liveJoinCode) return;
+                const ok = await copyTextToClipboard(detail.liveJoinCode);
+                if (ok) {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1800);
+                }
+              }}
+            >
+              <span>
+                {detail.joinCodeLabel ?? (detail.connectionMode === 'crossplay' ? 'Crossplay Join Code' : 'Invite Code')}:{' '}
+                {detail.liveJoinCode ?? (isRunning ? 'Waiting for code…' : 'Start server to reveal')}
+              </span>
+              {detail.liveJoinCode && (copied ? <Check size={13} color="var(--status-online)" /> : <Copy size={13} />)}
+            </button>
+          ) : null}
+          {detail.connectionMode !== 'invite_code' && (
+            <button
+              type="button"
+              className="copy-address"
+              onClick={async () => {
+                const ok = await copyTextToClipboard(detail.joinAddress);
+                if (ok) {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1800);
+                }
+              }}
+            >
+              <span>
+                {detail.connectionMode === 'crossplay' ? 'PC Direct' : `Join (${formatHostSourceLabel(detail.publicHostSource)})`}:{' '}
+                {detail.joinAddress}
+              </span>
+              {copied ? <Check size={13} color="var(--status-online)" /> : <Copy size={13} />}
+            </button>
+          )}
           {detail.localJoinAddress && (
             <button
               type="button"
@@ -1307,37 +1372,54 @@ export function InstanceDetailPage({
           </div>
         )}
 
-      {detail.runtime === 'docker' && template?.runtimes.native && (
-        <div
-          className="alert alert-info"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span>
-            This server is currently set to <strong>Docker</strong>
-            {metrics && !metrics.runtimesAvailable.docker ? ' (Docker is not running on this PC)' : ''}. Switch it to{' '}
-            <strong>Local Native</strong> to run directly on this server machine without Docker.
-          </span>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={!isStopped || busy}
-            onClick={() =>
-              runAction(
-                () => api.updateInstanceConfig(detail.id, { runtime: 'native' }),
-                'Switched server to Local Native runtime.'
-              )
+      {detail.runtime === 'docker' &&
+        !metrics?.runtimesAvailable?.docker &&
+        !metrics?.runtimesAvailable?.mock &&
+        dockerStatus &&
+        !dockerStatus.ready && (
+          <DockerSetupCard
+            mode="instance"
+            status={dockerStatus}
+            loading={dockerLoading}
+            busy={busy}
+            onRefresh={loadDockerStatus}
+            onReady={() => {
+              onGlobalRefresh();
+              return loadDetail(false);
+            }}
+            onStartNow={() =>
+              runAction(() => api.startInstance(detail.id, { temporary: false }), 'Server started.')
             }
-          >
-            Switch to Local Native
-          </button>
-        </div>
-      )}
+            onRebootAndResume={async () => {
+              setBusy(true);
+              try {
+                await api.triggerPcReboot(
+                  true,
+                  `Activating Docker & WSL2 for ${detail.name}`,
+                  [detail.id]
+                );
+                onStartReconnecting?.(
+                  `Restarting server PC to activate Docker & WSL2 — ${detail.name} will auto-launch once back online...`
+                );
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : 'Failed to restart server PC';
+                setMessage({ kind: 'error', text: msg });
+                onToast?.('error', msg);
+                setBusy(false);
+              }
+            }}
+            onSwitchToNative={
+              template?.runtimes.native
+                ? () =>
+                    runAction(
+                      () => api.updateInstanceConfig(detail.id, { runtime: 'native' }),
+                      'Switched server to Local Native runtime.'
+                    )
+                : undefined
+            }
+            onToast={onToast}
+          />
+        )}
 
       {isActiveTransition && (
         <div className="activity-banner" role="status" aria-live="polite">
@@ -1881,11 +1963,11 @@ export function InstanceDetailPage({
                 value={editRuntime}
                 onChange={(e) => setEditRuntime(e.target.value as RuntimeKind)}
               >
+                {template?.runtimes.docker && (
+                  <option value="docker">Docker Container</option>
+                )}
                 {template?.runtimes.native && (
                   <option value="native">Local Native Process (runs directly on this PC)</option>
-                )}
-                {template?.runtimes.docker && (metrics?.runtimesAvailable.docker || editRuntime === 'docker') && (
-                  <option value="docker">Docker Container</option>
                 )}
               </select>
             </div>

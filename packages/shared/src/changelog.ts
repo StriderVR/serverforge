@@ -14,6 +14,20 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.0',
+    title: 'Docker-First Deployment, Automatic Docker/WSL2 Setup & WAN Security Hardening',
+    summary:
+      'Makes isolated Docker containers the default runtime across all 12 Docker-supported games, adds automatic Docker Desktop/Engine startup and 1-click WSL2 + Docker Desktop installation, hardens external WAN connectivity and RCON/REST firewall/loopback lockdowns across all 13 server templates, and ships multiple live-verified runtime fixes.',
+    added: [
+      'Docker-First Default Deployment (Settings -> General & Guardrails): all 12 Docker-supported games now default to isolated Docker containers (Windrose stays Native), with per-server Docker/Native switching, legacy .env auto-migration (RUNTIME_MODE=auto), and full custom modpack ZIP support in Docker.',
+      'Automatic Docker Startup & 1-Click WSL2 / Docker Setup: ServerForge automatically starts Docker Desktop / Docker Engine on launch and before booting containers when already installed, and surfaces a 1-click "Install & Set Up Docker" + reboot-and-resume card across Overview, Deploy, Server Detail, and Settings when Docker or WSL2 is missing.',
+      'Full 13-Game WAN & Security Hardening: enforces contiguous UDP port blocks (Valheim +1/+2, Ark: ASA +1), live Windrose Invite & Valheim Crossplay code streaming (with password redaction), 5-hop WAN + CGNAT/Double-NAT diagnostics, Private + Hyper-V Windows Firewall rules for Docker/WSL2, and explicit inbound BLOCK rules on all internal RCON/REST ports.',
+    ],
+    changed: [
+      'Live-Verified Server Fixes: migrated PaperMC downloads from the sunset v2 API to PaperMC Fill v3, fixed Factorio Docker rconpw & non-root PUID/PGID ownership, upgraded POSIX server stop teardown to full process groups (-pgid) so wrapper scripts leave zero orphan processes, fixed Rust Linux Steamworks library loading while disabling Rust+/web RCON, cleared loopback server-ip in Minecraft, disabled Project Zomboid internal UPnP, and updated Valheim/V Rising A2S query notes.',
+    ],
+  },
+  {
     version: '1.11.4',
     title: 'No-Browser Launch Mode & Quiet Windows Startup',
     summary:

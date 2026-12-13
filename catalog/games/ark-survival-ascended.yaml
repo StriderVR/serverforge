@@ -2,7 +2,7 @@ id: ark-survival-ascended
 name: "Ark: Survival Ascended"
 shortName: "Ark: ASA"
 category: survival
-description: "Unreal Engine 5 Ark: Survival Ascended dedicated server. Prefers Native Windows SteamCMD on Windows 11 for lowest RAM overhead."
+description: "Unreal Engine 5 Ark: Survival Ascended dedicated server. Runs isolated in Docker by default, or natively on Windows 11 SteamCMD for lower RAM overhead."
 accentColor: "#14b8a6"
 steamStoreAppId: 2399830
 joinHint: "In-Game Console (~) -> open {{HOST}}:{{PORT_GAME}} (or search '{{SESSION_NAME}}')"
@@ -33,6 +33,7 @@ ports:
     protocol: udp
     requiredForWan: true
     alternatePortHint: 7788
+    relativeToPrimaryOffset: 1
     notes: "Required peer UDP port (always keep at Game Port + 1)."
   - key: rcon
     label: "RCON Port"
@@ -42,7 +43,7 @@ ports:
     requiredForWan: false
     notes: "Local admin console only — do NOT forward on your router."
 runtimes:
-  preferred: native
+  preferred: docker
   native:
     installer: steamcmd
     steamAppId: 2430930

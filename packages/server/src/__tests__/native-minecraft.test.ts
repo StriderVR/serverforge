@@ -420,18 +420,33 @@ describe('Native Modded Minecraft & Java Auto-Provisioning (Issue #1)', () => {
 
     const mockFetch = (async (url: string | URL) => {
       const u = String(url);
-      if (u === 'https://api.papermc.io/v2/projects/paper') {
-        return new Response(JSON.stringify({ versions: ['1.21.1', '1.21.4'] }), { status: 200 });
-      }
-      if (u.endsWith('/versions/1.21.4/builds')) {
+      if (u === 'https://fill.papermc.io/v3/projects/paper') {
         return new Response(
           JSON.stringify({
-            builds: [{ build: 150, downloads: { application: { name: 'paper-1.21.4-150.jar' } } }],
+            project: { id: 'paper', name: 'Paper' },
+            versions: { '1.21': ['1.21.4', '1.21.1'] },
           }),
           { status: 200 }
         );
       }
-      if (u.endsWith('/downloads/paper-1.21.4-150.jar')) {
+      if (u.endsWith('/versions/1.21.4/builds')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 150,
+              channel: 'STABLE',
+              downloads: {
+                'server:default': {
+                  name: 'paper-1.21.4-150.jar',
+                  url: 'https://fill-data.papermc.io/v1/objects/mocksha150/paper-1.21.4-150.jar',
+                },
+              },
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (u.endsWith('/paper-1.21.4-150.jar')) {
         return new Response(new Uint8Array(Buffer.from('PK\x03\x04fake-paper-jar')), { status: 200 });
       }
       return new Response('{}', { status: 404 });

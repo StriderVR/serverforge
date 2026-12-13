@@ -16,6 +16,7 @@ export const PortSpecSchema = z.object({
   requiredForWan: z.boolean().optional(),
   notes: z.string().trim().min(1).optional(),
   alternatePortHint: z.number().int().min(1024).max(65535).optional(),
+  relativeToPrimaryOffset: z.number().int().min(1).max(10).optional(),
 });
 export type PortSpec = z.infer<typeof PortSpecSchema>;
 

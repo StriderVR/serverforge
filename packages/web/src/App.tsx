@@ -677,6 +677,9 @@ export function App() {
             onRefresh={() => void refreshData()}
             onSelectInstance={(id) => openInstance(id, false)}
             onGoToDeploy={() => setView('deploy')}
+            onStartReconnecting={(label, expectedVersion) =>
+              setReconnectingState({ label, expectedVersion })
+            }
             onConfirm={requestConfirm}
             onToast={pushToast}
           />

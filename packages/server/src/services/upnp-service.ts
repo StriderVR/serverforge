@@ -14,7 +14,7 @@ import type {
 import type { CatalogService } from '../catalog/catalog-service.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
-import { getExternalPortSpecs, sanitizeFirewallLabel, validatePortNumber } from './firewall-service.js';
+import { getActiveExternalPortSpecs, sanitizeFirewallLabel, validatePortNumber } from './firewall-service.js';
 import type { NetworkAddressService } from './network-service.js';
 
 const SSDP_MULTICAST_ADDR = '239.255.255.250';
@@ -723,7 +723,12 @@ export class UpnpService {
     }
 
     const lanIp = this.network.getStatusSync().lanIp;
-    const externalPorts = getExternalPortSpecs(instance, template);
+    const externalPorts = getActiveExternalPortSpecs(instance, template, { includeOptional: false });
+    if (externalPorts.length === 0) {
+      await this.unmapInstancePorts(instance.id);
+      this.lastAttemptsByInstance.delete(instance.id);
+      return [];
+    }
 
     if (!lanIp || !isPrivateLanIpv4(lanIp)) {
       const attempts: UpnpPortMapAttempt[] = externalPorts.map((p) => ({

@@ -56,18 +56,43 @@ function createMockLoaderFetch(): typeof fetch {
     if (url.hostname === 'piston-data.mojang.com') {
       return new Response(Buffer.from('PK\x03\x04vanilla'), { status: 200 });
     }
-    if (url.hostname === 'api.papermc.io') {
-      if (url.pathname === '/v2/projects/paper') {
-        return json({ versions: ['1.20.4', '1.21.4'] });
-      }
-      if (url.pathname.endsWith('/builds')) {
+    if (url.hostname === 'fill.papermc.io') {
+      if (url.pathname === '/v3/projects/paper') {
         return json({
-          builds: [
-            { build: 110, downloads: { application: { name: 'paper-1.21.4-110.jar' } } },
-            { build: 115, downloads: { application: { name: 'paper-1.21.4-115.jar' } } },
-          ],
+          project: { id: 'paper', name: 'Paper' },
+          versions: {
+            '1.21': ['1.21.4', '1.21.4-rc-1', '1.21.1'],
+            '1.20': ['1.20.4'],
+          },
         });
       }
+      if (url.pathname.endsWith('/builds')) {
+        return json([
+          {
+            id: 115,
+            channel: 'STABLE',
+            downloads: {
+              'server:default': {
+                name: 'paper-1.21.4-115.jar',
+                url: 'https://fill-data.papermc.io/v1/objects/sha115/paper-1.21.4-115.jar',
+              },
+            },
+          },
+          {
+            id: 110,
+            channel: 'STABLE',
+            downloads: {
+              'server:default': {
+                name: 'paper-1.21.4-110.jar',
+                url: 'https://fill-data.papermc.io/v1/objects/sha110/paper-1.21.4-110.jar',
+              },
+            },
+          },
+        ]);
+      }
+      return new Response(Buffer.from('PK\x03\x04paper'), { status: 200 });
+    }
+    if (url.hostname === 'fill-data.papermc.io') {
       return new Response(Buffer.from('PK\x03\x04paper'), { status: 200 });
     }
     if (url.hostname === 'meta.fabricmc.net') {
@@ -137,6 +162,83 @@ describe('Minecraft Server Loader Switcher (Issue #127)', () => {
     const nfDl = await svc.resolveLoaderDownload('NEOFORGE', '1.21.1', '21.1.110');
     expect(nfDl.installerKind).toBe('modloader_installer');
     expect(nfDl.filename).toBe('neoforge-21.1.110-installer.jar');
+  });
+
+  it('prefers Paper Fill v3 STABLE builds for LATEST and filters/sorts release versions ahead of prereleases', async () => {
+    const customFetch = (async (input: string | URL) => {
+      const u = String(input);
+      if (u === 'https://fill.papermc.io/v3/projects/paper') {
+        return new Response(
+          JSON.stringify({
+            project: { id: 'paper', name: 'Paper' },
+            versions: {
+              '26.4': ['26.4-rc-2', '26.4'],
+              '26.3': ['26.3-rc-3', '26.3'],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (u.endsWith('/versions/26.4/builds')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 67,
+              channel: 'ALPHA',
+              downloads: {
+                'server:default': {
+                  name: 'paper-26.4-67.jar',
+                  url: 'https://fill-data.papermc.io/v1/objects/sha67/paper-26.4-67.jar',
+                },
+              },
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (u.endsWith('/versions/26.3/builds')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 277,
+              channel: 'STABLE',
+              downloads: {
+                'server:default': {
+                  name: 'paper-26.3-277.jar',
+                  url: 'https://fill-data.papermc.io/v1/objects/sha277/paper-26.3-277.jar',
+                },
+              },
+            },
+            {
+              id: 4,
+              channel: 'ALPHA',
+              downloads: {
+                'server:default': {
+                  name: 'paper-26.3-4.jar',
+                  url: 'https://fill-data.papermc.io/v1/objects/sha4/paper-26.3-4.jar',
+                },
+              },
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const svc = new MinecraftLoaderService(customFetch);
+    const versions = await svc.listMinecraftVersions('PAPER');
+    expect(versions).toEqual(['26.4', '26.3']);
+
+    const latestDl = await svc.resolveLoaderDownload('PAPER', 'LATEST');
+    expect(latestDl.mcVersion).toBe('26.3');
+    expect(latestDl.loaderVersion).toBe('277');
+    expect(latestDl.downloadUrl).toBe('https://fill-data.papermc.io/v1/objects/sha277/paper-26.3-277.jar');
+    expect(latestDl.requiredJavaMajor).toBe(25);
+
+    const explicitAlphaDl = await svc.resolveLoaderDownload('PAPER', '26.4');
+    expect(explicitAlphaDl.mcVersion).toBe('26.4');
+    expect(explicitAlphaDl.loaderVersion).toBe('67');
   });
 
   it('cleanStaleLoaderArtifacts removes ONLY loader binaries while preserving worlds, configs, mods, and plugins', () => {

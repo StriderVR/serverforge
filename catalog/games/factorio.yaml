@@ -34,7 +34,7 @@ ports:
     requiredForWan: false
     notes: "Local RCON admin console — do NOT forward on your router."
 runtimes:
-  preferred: native
+  preferred: docker
   docker:
     image: "factoriotools/factorio:stable"
     volumes:

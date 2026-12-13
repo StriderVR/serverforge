@@ -57,13 +57,55 @@ function resolveAppVersion(): string {
 
 export const APP_VERSION = resolveAppVersion();
 
+const LEGACY_NATIVE_ENV_COMMENT =
+  '#   native - Local native processes directly on this server PC (default — no Docker needed)';
+
+/**
+ * Safely upgrades an untouched legacy default `.env` (`RUNTIME_MODE=native` from pre-v1.12.0 releases)
+ * to `RUNTIME_MODE=auto`, while preserving any user-customized `.env` that manually selected `native`.
+ */
+export function migrateLegacyEnvRuntimeMode(envContent: string): { content: string; migrated: boolean } {
+  if (
+    !envContent.includes(LEGACY_NATIVE_ENV_COMMENT) ||
+    !/^\s*RUNTIME_MODE\s*=\s*native\s*$/im.test(envContent)
+  ) {
+    return { content: envContent, migrated: false };
+  }
+
+  let updated = envContent
+    .replace(
+      LEGACY_NATIVE_ENV_COMMENT,
+      '#   auto   - Enables both Docker and Native (default — Docker for supported games, Native for Windrose & legacy instances)'
+    )
+    .replace(
+      '#   auto   - Enables both Native and Docker (if Docker Engine is running)',
+      '#   native - Local native processes directly on this server PC (no Docker needed)'
+    )
+    .replace(/^(\s*RUNTIME_MODE\s*=\s*)native(\s*)$/im, '$1auto$2');
+
+  if (updated === envContent) {
+    return { content: envContent, migrated: false };
+  }
+  return { content: updated, migrated: true };
+}
+
 function materializeBundledDefaults(rootDir: string): void {
   if (!IS_BUNDLED_EXE) return;
 
-  // Create .env beside ServerForge.exe on first run if absent
+  // Create .env beside ServerForge.exe on first run if absent, or upgrade untouched legacy default
   const envPath = path.join(rootDir, '.env');
   if (!fs.existsSync(envPath) && EMBEDDED_ENV_EXAMPLE) {
     fs.writeFileSync(envPath, EMBEDDED_ENV_EXAMPLE, 'utf8');
+  } else if (fs.existsSync(envPath)) {
+    try {
+      const existingEnv = fs.readFileSync(envPath, 'utf8');
+      const migrated = migrateLegacyEnvRuntimeMode(existingEnv);
+      if (migrated.migrated) {
+        fs.writeFileSync(envPath, migrated.content, 'utf8');
+      }
+    } catch {
+      // Non-fatal: continue with existing .env
+    }
   }
 
   // Extract any new built-in YAML game templates beside ServerForge.exe without overwriting user edits
@@ -124,11 +166,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     ? path.resolve(overrides.dataDir)
     : path.resolve(WORKSPACE_ROOT, process.env.DATA_DIR || 'data');
 
-  const runtimeModeRaw = (overrides.runtimeMode || process.env.RUNTIME_MODE || 'native').toLowerCase();
+  const runtimeModeRaw = (overrides.runtimeMode || process.env.RUNTIME_MODE || 'auto').toLowerCase();
   const runtimeMode: RuntimeMode =
-    runtimeModeRaw === 'docker' || runtimeModeRaw === 'auto' || runtimeModeRaw === 'mock'
+    runtimeModeRaw === 'docker' || runtimeModeRaw === 'native' || runtimeModeRaw === 'mock'
       ? runtimeModeRaw
-      : 'native';
+      : 'auto';
 
   const customCatalogDir = path.join(dataDir, 'custom-games');
   const instancesDir = path.join(dataDir, 'instances');

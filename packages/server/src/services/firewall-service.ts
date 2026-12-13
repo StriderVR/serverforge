@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {
+  ConnectionModeKind,
   FirewallApplyResult,
   FirewallPortStatus,
   FirewallRemoveResult,
@@ -42,8 +43,29 @@ export interface ResolvedInstancePort {
   internalOnly: boolean;
   primary: boolean;
   requiredForWan?: boolean;
+  relativeToPrimaryOffset?: number;
   alternatePortHint?: number;
   notes?: string;
+}
+
+/**
+ * Resolves whether an instance uses Direct WAN connection, an invite relay (Windrose),
+ * or PlayFab crossplay relay (Valheim).
+ */
+export function getInstanceConnectionMode(
+  instance: ServerInstance,
+  _template?: GameTemplate | null
+): ConnectionModeKind {
+  if (instance.gameId === 'windrose') {
+    const raw = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase();
+    return raw === 'direct' ? 'direct' : 'invite_code';
+  }
+  if (instance.gameId === 'valheim') {
+    const raw = instance.config.CROSSPLAY;
+    const enabled = raw === true || String(raw ?? '').trim().toLowerCase() === 'true';
+    return enabled ? 'crossplay' : 'direct';
+  }
+  return 'direct';
 }
 
 const SAFE_LABEL_RE = /[^a-zA-Z0-9 _()-]/g;
@@ -85,9 +107,17 @@ export function resolveInstancePorts(
 ): ResolvedInstancePort[] {
   const resolved: ResolvedInstancePort[] = [];
   const seen = new Set<string>();
+  const connectionMode = getInstanceConnectionMode(instance, template);
 
   for (const spec of template?.ports ?? []) {
     const port = instance.ports[spec.key] ?? spec.defaultPort;
+    let requiredForWan = spec.requiredForWan;
+    if (instance.gameId === 'windrose' && spec.key === 'game') {
+      requiredForWan = connectionMode === 'direct';
+    } else if (instance.gameId === 'valheim' && !spec.internalOnly && connectionMode === 'crossplay') {
+      requiredForWan = false;
+    }
+
     resolved.push({
       key: spec.key,
       label: spec.label,
@@ -96,7 +126,8 @@ export function resolveInstancePorts(
       protocol: spec.protocol,
       internalOnly: Boolean(spec.internalOnly),
       primary: Boolean(spec.primary),
-      requiredForWan: spec.requiredForWan,
+      requiredForWan,
+      relativeToPrimaryOffset: spec.relativeToPrimaryOffset,
       alternatePortHint: spec.alternatePortHint,
       notes: spec.notes,
     });
@@ -130,6 +161,37 @@ export function getExternalPortSpecs(
   template: GameTemplate | null
 ): ResolvedInstancePort[] {
   return resolveInstancePorts(instance, template).filter((p) => !p.internalOnly);
+}
+
+/**
+ * Returns ONLY active external-facing ports required or usable for this instance's current
+ * connection mode. Skips Windrose ports in invite_code relay mode; filters out optional
+ * (`requiredForWan === false`) ports when `includeOptional` is false.
+ */
+export function getActiveExternalPortSpecs(
+  instance: ServerInstance,
+  template: GameTemplate | null,
+  options: { includeOptional?: boolean } = {}
+): ResolvedInstancePort[] {
+  const mode = getInstanceConnectionMode(instance, template);
+  const external = resolveInstancePorts(instance, template).filter((p) => !p.internalOnly);
+  if (instance.gameId === 'windrose' && mode === 'invite_code') {
+    return [];
+  }
+  if (options.includeOptional === false) {
+    return external.filter((p) => p.requiredForWan !== false);
+  }
+  return external;
+}
+
+/**
+ * Returns ONLY internal management ports (internalOnly === true, such as RCON or REST API).
+ */
+export function getInternalPortSpecs(
+  instance: ServerInstance,
+  template: GameTemplate | null
+): ResolvedInstancePort[] {
+  return resolveInstancePorts(instance, template).filter((p) => p.internalOnly);
 }
 
 const UNSAFE_WIN_PATH_RE = /[;$`'"|&<>\r\n\0]/;
@@ -192,6 +254,9 @@ export function resolveInstanceExecutablePath(
     );
   } else if (instance.gameId === 'factorio') {
     candidates.push(path.join(serverDir, 'bin', 'x64', 'factorio.exe'));
+    if (fs.existsSync(path.join(serverDir, 'bin', 'x64', 'factorio'))) {
+      candidates.push(process.execPath);
+    }
   } else if (
     instance.gameId === 'minecraft' ||
     instance.gameId === 'minecraft-curseforge' ||
@@ -228,7 +293,7 @@ export function resolveInstanceExecutablePath(
  *    keeping Windows Defender Firewall 100% enabled with default-block inbound.
  * 4. When an exact server `.exe` path is known, removes stale Windows auto-generated Inbound Block rules
  *    strictly matching that exact path and scopes Allow rules to BOTH `-Program` and `-LocalPort`.
- * 5. Never opens `internalOnly` ports (RCON/REST) and never uses `-Profile Any` or `Public`.
+ * 5. Explicitly blocks inbound WAN/LAN access to `internalOnly` ports (RCON/REST) and never uses `-Profile Any` or `Public` for Allow rules.
  */
 export function buildWindowsFirewallScript(
   instance: ServerInstance,
@@ -241,12 +306,13 @@ export function buildWindowsFirewallScript(
   } = {}
 ): string {
   const prefix = buildManagedRulePrefix(instance.slug);
-  const externalPorts = getExternalPortSpecs(instance, template);
+  const externalPorts = getActiveExternalPortSpecs(instance, template, { includeOptional: true });
+  const internalPorts = getInternalPortSpecs(instance, template);
   const safeProgram = sanitizeWindowsExecutablePath(options.programPath);
   const lines: string[] = [
     `# ServerForge Least-Privilege Windows Firewall Script`,
     `# Server: ${sanitizeFirewallLabel(instance.name)} (${sanitizeFirewallLabel(instance.slug)})`,
-    `# Security: Scoped strictly to Private network profile; internal-only ports (RCON/REST) are NEVER opened.`,
+    `# Security: Scoped strictly to Private network profile; internal-only ports (RCON/REST) are explicitly blocked.`,
     `$ErrorActionPreference = 'Stop'`,
     ``,
     `# 1. Remove any previous ServerForge-managed rules for this server so old ports stay locked down`,
@@ -280,30 +346,53 @@ export function buildWindowsFirewallScript(
     );
   }
 
-  lines.push(
-    safeProgram
-      ? `# Create exact program- and port-scoped Private-profile rules for required external game ports only`
-      : `# Create exact inbound Private-profile rules for required external game ports only`
-  );
-  for (const p of externalPorts) {
-    const validPort = validatePortNumber(p.port);
-    const protos: Array<'TCP' | 'UDP'> =
-      p.protocol === 'both' ? ['TCP', 'UDP'] : [p.protocol === 'udp' ? 'UDP' : 'TCP'];
+  if (externalPorts.length > 0) {
+    lines.push(
+      safeProgram
+        ? `# Create exact program- and port-scoped Private-profile rules for required external game ports only`
+        : `# Create exact inbound Private-profile rules for required external game ports only`
+    );
+    for (const p of externalPorts) {
+      const validPort = validatePortNumber(p.port);
+      const protos: Array<'TCP' | 'UDP'> =
+        p.protocol === 'both' ? ['TCP', 'UDP'] : [p.protocol === 'udp' ? 'UDP' : 'TCP'];
 
-    for (const proto of protos) {
-      const ruleName = `${prefix} (${validPort}/${proto})`;
-      const programArg = safeProgram ? ` -Program '${escapePsSingleQuoted(safeProgram)}'` : '';
-      lines.push(
-        `New-NetFirewallRule -DisplayName '${escapePsSingleQuoted(ruleName)}' -Direction Inbound${programArg} -Protocol ${proto} -LocalPort ${validPort} -Profile Private -Action Allow | Out-Null`
-      );
+      for (const proto of protos) {
+        const ruleName = `${prefix} (${validPort}/${proto})`;
+        const programArg = safeProgram ? ` -Program '${escapePsSingleQuoted(safeProgram)}'` : '';
+        lines.push(
+          `New-NetFirewallRule -DisplayName '${escapePsSingleQuoted(ruleName)}' -Direction Inbound${programArg} -Protocol ${proto} -LocalPort ${validPort} -Profile Private -Action Allow | Out-Null`
+        );
+      }
+    }
+  } else {
+    lines.push(`# No external game port Allow rules required (relay/invite mode active)`);
+  }
+
+  if (internalPorts.length > 0) {
+    lines.push(
+      ``,
+      `# Defense-in-depth: explicitly block inbound WAN/LAN access to internal-only management ports (RCON/REST)`
+    );
+    for (const p of internalPorts) {
+      const validPort = validatePortNumber(p.port);
+      const protos: Array<'TCP' | 'UDP'> =
+        p.protocol === 'both' ? ['TCP', 'UDP'] : [p.protocol === 'udp' ? 'UDP' : 'TCP'];
+
+      for (const proto of protos) {
+        const ruleName = `${prefix} BLOCK Internal (${validPort}/${proto})`;
+        lines.push(
+          `New-NetFirewallRule -DisplayName '${escapePsSingleQuoted(ruleName)}' -Direction Inbound -Protocol ${proto} -LocalPort ${validPort} -Profile Any -Action Block | Out-Null`
+        );
+      }
     }
   }
 
-  if (instance.gameId === 'factorio') {
+  if ((instance.gameId === 'factorio' || instance.runtime === 'docker') && externalPorts.length > 0) {
     const hvPrefix = sanitizeFirewallLabel(`ServerForge-WSL-${instance.slug}`);
     lines.push(
       ``,
-      `# Also allow Private-profile WSL2 Hyper-V Firewall rules when WSL2 mirrored networking is active`,
+      `# Also allow Private-profile WSL2 Hyper-V Firewall rules when WSL2/Docker Desktop mirrored networking is active`,
       `if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {`,
       `  Get-NetFirewallHyperVRule -Name '${escapePsSingleQuoted(hvPrefix)}*' -ErrorAction SilentlyContinue | Remove-NetFirewallHyperVRule -ErrorAction SilentlyContinue`
     );
@@ -327,26 +416,46 @@ export function buildWindowsFirewallScript(
 }
 
 /**
- * Generates copyable least-privilege Linux UFW commands for external game ports only.
+ * Generates copyable least-privilege Linux UFW commands for external game ports only,
+ * plus explicit UFW deny rules for internal management ports.
  */
 export function buildLinuxUfwScript(
   instance: ServerInstance,
   template: GameTemplate | null
 ): string {
-  const externalPorts = getExternalPortSpecs(instance, template);
+  const externalPorts = getActiveExternalPortSpecs(instance, template, { includeOptional: true });
+  const internalPorts = getInternalPortSpecs(instance, template);
   const lines: string[] = [
     `# ServerForge Linux Firewall (UFW) Commands — External game ports only`,
-    `# Internal management ports (RCON/REST) are intentionally excluded.`,
+    `# Internal management ports (RCON/REST) are explicitly denied from external access.`,
   ];
 
-  for (const p of externalPorts) {
-    const validPort = validatePortNumber(p.port);
-    const comment = sanitizeFirewallLabel(`ServerForge ${instance.slug} ${p.key}`);
-    if (p.protocol === 'both') {
-      lines.push(`sudo ufw allow ${validPort}/tcp comment '${comment}'`);
-      lines.push(`sudo ufw allow ${validPort}/udp comment '${comment}'`);
-    } else {
-      lines.push(`sudo ufw allow ${validPort}/${p.protocol} comment '${comment}'`);
+  if (externalPorts.length > 0) {
+    for (const p of externalPorts) {
+      const validPort = validatePortNumber(p.port);
+      const comment = sanitizeFirewallLabel(`ServerForge ${instance.slug} ${p.key}`);
+      if (p.protocol === 'both') {
+        lines.push(`sudo ufw allow ${validPort}/tcp comment '${comment}'`);
+        lines.push(`sudo ufw allow ${validPort}/udp comment '${comment}'`);
+      } else {
+        lines.push(`sudo ufw allow ${validPort}/${p.protocol} comment '${comment}'`);
+      }
+    }
+  } else {
+    lines.push(`# No external game ports require UFW Allow rules (relay/invite mode active).`);
+  }
+
+  if (internalPorts.length > 0) {
+    lines.push(`# Explicitly deny inbound access to internal-only management ports (RCON/REST)`);
+    for (const p of internalPorts) {
+      const validPort = validatePortNumber(p.port);
+      const comment = sanitizeFirewallLabel(`ServerForge ${instance.slug} block ${p.key}`);
+      if (p.protocol === 'both') {
+        lines.push(`sudo ufw deny ${validPort}/tcp comment '${comment}'`);
+        lines.push(`sudo ufw deny ${validPort}/udp comment '${comment}'`);
+      } else {
+        lines.push(`sudo ufw deny ${validPort}/${p.protocol} comment '${comment}'`);
+      }
     }
   }
 
@@ -675,8 +784,11 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
       };
     }
 
-    const activeAppBlocks = parsed.appBlockRules.filter((r) =>
-      ruleAppliesToProfile(r.profile, parsed.networkProfile)
+    const managedBlockPrefix = `${prefix} BLOCK Internal`;
+    const activeAppBlocks = parsed.appBlockRules.filter(
+      (r) =>
+        !r.displayName.startsWith(managedBlockPrefix) &&
+        ruleAppliesToProfile(r.profile, parsed.networkProfile)
     );
     const hasAppBlock = activeAppBlocks.length > 0;
     const appBlockWarnings = activeAppBlocks.map(
@@ -946,14 +1058,19 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
     const targetLabel = safeProgram ? path.win32.basename(safeProgram) : instance.name;
 
     try {
+      const activeExternalKeys = new Set(
+        getActiveExternalPortSpecs(instance, template, { includeOptional: true }).map((p) => p.key)
+      );
       const before = await this.inspectInstance(instance, template, { programPath: safeProgram });
-      const missingExternalPort = before.ports.some((p) => {
-        if (p.internalOnly) return false;
-        if (p.blockedByAppRule) return true;
-        const needsTcp = p.protocol === 'tcp' || p.protocol === 'both';
-        const needsUdp = p.protocol === 'udp' || p.protocol === 'both';
-        return (needsTcp && !p.tcpAllowed) || (needsUdp && !p.udpAllowed);
-      });
+      const missingExternalPort =
+        activeExternalKeys.size > 0 &&
+        before.ports.some((p) => {
+          if (p.internalOnly || !activeExternalKeys.has(p.key)) return false;
+          if (p.blockedByAppRule) return true;
+          const needsTcp = p.protocol === 'tcp' || p.protocol === 'both';
+          const needsUdp = p.protocol === 'udp' || p.protocol === 'both';
+          return (needsTcp && !p.tcpAllowed) || (needsUdp && !p.udpAllowed);
+        });
       const needsPopupSilence = before.notifyOnListenEnabled !== false;
 
       if (!before.isAdmin) {

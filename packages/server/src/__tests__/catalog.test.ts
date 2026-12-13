@@ -44,8 +44,15 @@ describe('CatalogService & Built-in Game Templates', () => {
       'windrose',
     ]);
 
+    const allTemplates = catalog.listTemplates();
+    const dockerPreferred = allTemplates.filter((t) => Boolean(t.runtimes.docker));
+    expect(dockerPreferred).toHaveLength(12);
+    for (const tpl of dockerPreferred) {
+      expect(tpl.runtimes.preferred).toBe('docker');
+    }
+
     const asa = catalog.getTemplate('ark-survival-ascended');
-    expect(asa?.runtimes.preferred).toBe('native');
+    expect(asa?.runtimes.preferred).toBe('docker');
     expect(asa?.runtimes.native?.steamAppId).toBe(2430930);
     expect(asa?.lifecycle.saveCommand).toBe('SaveWorld');
 
@@ -57,6 +64,7 @@ describe('CatalogService & Built-in Game Templates', () => {
     expect(rust.resources).toMatchObject({ minRamGb: 8, recommendedRamGb: 16 });
 
     const windrose = catalog.getTemplate('windrose')!;
+    expect(windrose.runtimes.preferred).toBe('native');
     expect(windrose.runtimes.native?.steamAppId).toBe(4129620);
     expect(windrose.steamStoreAppId).toBe(3041230);
     expect(windrose.boxArtUrl).toContain('3041230');

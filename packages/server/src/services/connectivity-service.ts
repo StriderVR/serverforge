@@ -1,29 +1,35 @@
 import { execFile } from 'node:child_process';
 import net from 'node:net';
 import type {
+  ConnectionModeKind,
   ConsolidatedPortMapEntry,
   ConnectivityHop,
   GameTemplate,
   InstanceConnectivityReport,
   InstanceNetworkGuide,
   InstancePortGuideEntry,
+  InstanceSecurityNotice,
   NetworkPrerequisiteItem,
   PortProtocol,
   ServerInstance,
+  UpnpRouterInfo,
   WanPortProbeResult,
 } from '@serverforge/shared';
 import type { CatalogService } from '../catalog/catalog-service.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
+import type { QueryService } from '../query/query-service.js';
 import {
   FirewallService,
-  getExternalPortSpecs,
+  getActiveExternalPortSpecs,
+  getInstanceConnectionMode,
   resolveInstancePorts,
   type FirewallExecFn,
   type FirewallExecResult,
 } from './firewall-service.js';
 import { encodePowerShellCommand } from './import-service.js';
 import { isLocalOrPrivateHost, type NetworkAddressService } from './network-service.js';
+import type { UpnpService } from './upnp-service.js';
 
 export interface SocketBindEntry {
   protocol: 'tcp' | 'udp';
@@ -37,6 +43,8 @@ export interface ConnectivityServiceOptions {
   execImpl?: FirewallExecFn;
   probePollDelayMs?: number;
   probeMaxPolls?: number;
+  upnp?: UpnpService;
+  queryService?: QueryService;
 }
 
 /**
@@ -72,7 +80,11 @@ function defaultExec(file: string, args: string[], timeoutMs = 10_000): Promise<
   });
 }
 
-function getGameRouterNotes(gameId: string, ports: InstancePortGuideEntry[]): string[] {
+function getGameRouterNotes(
+  gameId: string,
+  ports: InstancePortGuideEntry[],
+  connectionMode: ConnectionModeKind = 'direct'
+): string[] {
   const notes: string[] = [];
 
   if (gameId === 'satisfactory') {
@@ -95,17 +107,60 @@ function getGameRouterNotes(gameId: string, ports: InstancePortGuideEntry[]): st
       `Minecraft Java only needs TCP ${gamePort} forwarded externally. NEVER forward the RCON port — ServerForge keeps RCON local for security.`
     );
   } else if (gameId === 'palworld') {
+    const gamePort = ports.find((p) => p.key === 'game')?.port ?? 8211;
     notes.push(
-      `Palworld requires UDP game/query ports externally. Keep REST API and RCON ports strictly local — do NOT forward them on your router.`
+      `Palworld requires UDP ${gamePort} (and Query UDP if listed publicly) forwarded externally. Keep REST API and RCON ports strictly local — do NOT forward them on your router.`
     );
   } else if (gameId === 'factorio') {
+    const gamePort = ports.find((p) => p.key === 'game')?.port ?? 34197;
     notes.push(
-      `Factorio only needs its UDP game port forwarded externally. Keep the RCON port strictly local.`
+      `Factorio only needs UDP ${gamePort} forwarded externally. Keep the RCON port strictly local.`
     );
   } else if (gameId === 'ark-survival-ascended') {
+    const gamePort = ports.find((p) => p.key === 'game')?.port ?? 7777;
+    const peerPort = ports.find((p) => p.key === 'peer')?.port ?? gamePort + 1;
     notes.push(
-      `Ark: Survival Ascended needs both the Game and Peer UDP ports forwarded. Keep RCON strictly local.`
+      `Ark: Survival Ascended needs both Game UDP (${gamePort}) and consecutive Peer UDP (${peerPort}) forwarded externally. Keep RCON strictly local.`
     );
+  } else if (gameId === 'rust') {
+    const gamePort = ports.find((p) => p.key === 'game')?.port ?? 28015;
+    notes.push(
+      `Rust requires UDP ${gamePort} forwarded externally. ServerForge disables the optional Rust+ companion TCP port (+app.port -1) and keeps Web/Source RCON strictly local.`
+    );
+  } else if (gameId === 'valheim') {
+    const gamePort = ports.find((p) => p.key === 'game')?.port ?? 2456;
+    if (connectionMode === 'crossplay') {
+      notes.push(
+        `Valheim Crossplay (-crossplay) is active — PlayFab handles NAT traversal and friends join with the live Crossplay Join Code without needing router port forwarding.`
+      );
+    } else {
+      notes.push(
+        `Valheim Direct IP requires sequential UDP ports (${gamePort}, ${gamePort + 1}, ${gamePort + 2}) forwarded 1:1 on your router. Passwords must be 5+ characters and cannot appear in the server or world name.`
+      );
+    }
+  } else if (gameId === 'v-rising') {
+    const gamePort = ports.find((p) => p.key === 'game')?.port ?? 9876;
+    const queryPort = ports.find((p) => p.key === 'query')?.port ?? 9877;
+    notes.push(
+      `V Rising requires both Game UDP (${gamePort}) and Query UDP (${queryPort}) forwarded externally. Keep RCON strictly local.`
+    );
+  } else if (gameId === 'project-zomboid') {
+    const gamePort = ports.find((p) => p.key === 'game')?.port ?? 16261;
+    const directPort = ports.find((p) => p.key === 'direct')?.port ?? 16262;
+    notes.push(
+      `Project Zomboid requires UDP ${gamePort} and Direct Connection UDP ${directPort} forwarded 1:1 on your router. Internal UPnP inside the game is disabled (UPnP=false) so ServerForge controls leases cleanly; keep RCON local.`
+    );
+  } else if (gameId === 'windrose') {
+    const gamePort = ports.find((p) => p.key === 'game')?.port ?? 7777;
+    if (connectionMode === 'direct') {
+      notes.push(
+        `Windrose Direct IP mode is enabled — forward TCP+UDP ${gamePort} on your router so friends can connect directly to your public address.`
+      );
+    } else {
+      notes.push(
+        `Windrose Invite Code mode is active — built-in NAT punch-through handles external connections with no router port forwarding required.`
+      );
+    }
   }
 
   notes.push(
@@ -127,6 +182,8 @@ export class ConnectivityService {
   private readonly execImpl: FirewallExecFn;
   private readonly probePollDelayMs: number;
   private readonly probeMaxPolls: number;
+  private readonly upnp?: UpnpService;
+  private readonly queryService?: QueryService;
 
   constructor(
     private readonly config: AppConfig,
@@ -141,15 +198,123 @@ export class ConnectivityService {
     this.execImpl = options.execImpl ?? defaultExec;
     this.probePollDelayMs = options.probePollDelayMs ?? 1100;
     this.probeMaxPolls = options.probeMaxPolls ?? 4;
+    this.upnp = options.upnp;
+    this.queryService = options.queryService;
+  }
+
+  private buildSecurityNotices(
+    instance: ServerInstance,
+    template: GameTemplate | null,
+    connectionMode: ConnectionModeKind,
+    ports: InstancePortGuideEntry[]
+  ): InstanceSecurityNotice[] {
+    const notices: InstanceSecurityNotice[] = [];
+
+    if (ports.some((p) => p.internalOnly)) {
+      notices.push({
+        id: 'internal_ports_locked',
+        severity: 'info',
+        title: 'Internal management ports kept local',
+        detail:
+          'RCON / REST management ports are excluded from router port forwarding guides, excluded from UPnP leases, and explicitly blocked inbound in ServerForge Firewall scripts.',
+      });
+    }
+
+    const passwordField = template?.configFields.find(
+      (f) => f.key === 'SERVER_PASSWORD' || f.key === 'SERVER_PASS'
+    );
+    if (passwordField) {
+      const configuredPassword = String(instance.config[passwordField.key] ?? '').trim();
+      if (!configuredPassword) {
+        notices.push({
+          id: 'no_join_password',
+          severity: 'warn',
+          title: 'No join password configured',
+          detail:
+            'Friends can join without entering a server password. Configure a Join Password in the Configuration tab if you want password protection.',
+        });
+      }
+    }
+
+    if (instance.gameId.startsWith('minecraft')) {
+      const onlineRaw = instance.config.ONLINE_MODE;
+      const onlineEnabled =
+        onlineRaw === undefined || onlineRaw === true || String(onlineRaw).trim().toLowerCase() !== 'false';
+      const whitelistRaw = instance.config.WHITELIST_ENABLED ?? instance.config.ENABLE_WHITELIST;
+      const whitelistEnabled =
+        whitelistRaw === true || String(whitelistRaw ?? '').trim().toLowerCase() === 'true';
+      if (!onlineEnabled) {
+        notices.push({
+          id: 'minecraft_offline_mode',
+          severity: 'warn',
+          title: 'Minecraft offline mode (online-mode=false)',
+          detail:
+            'Mojang/Microsoft account verification is disabled. Keep a strict Whitelist or firewall rules active if exposed externally.',
+        });
+      } else if (!whitelistEnabled) {
+        notices.push({
+          id: 'minecraft_open_whitelist',
+          severity: 'info',
+          title: 'Minecraft whitelist is off',
+          detail:
+            'Online authentication is active, and anyone who knows your address can join unless you enable the Whitelist.',
+        });
+      }
+    }
+
+    const publicListing =
+      instance.config.PUBLIC_SERVER === true ||
+      String(instance.config.PUBLIC_SERVER ?? '').trim().toLowerCase() === 'true';
+    if (publicListing) {
+      notices.push({
+        id: 'public_listing',
+        severity: 'info',
+        title: 'Listed on public server browser',
+        detail:
+          'This server advertises to the public directory. Keep a strong join password enabled to prevent random players from joining.',
+      });
+    }
+
+    if (this.upnp) {
+      const router = this.upnp.getInstanceStatus(instance).router;
+      if (router?.cgnatWarning && connectionMode === 'direct') {
+        notices.push({
+          id: 'upnp_cgnat',
+          severity: 'warn',
+          title: 'ISP Carrier-Grade NAT (CGNAT) detected',
+          detail: `Router WAN IP (${router.externalIp}) is inside 100.64.0.0/10 CGNAT space. Direct inbound port forwarding will not reach this PC from the internet unless your ISP assigns a public IPv4 address.`,
+        });
+      } else if (router?.doubleNatWarning && connectionMode === 'direct') {
+        notices.push({
+          id: 'upnp_double_nat',
+          severity: 'warn',
+          title: 'Double-NAT detected on router WAN',
+          detail: `Router WAN IP (${router.externalIp}) is a private address behind an upstream gateway. Enable Bridge Mode on the upstream modem or forward the exact same ports on both routers.`,
+        });
+      }
+    }
+
+    return notices;
   }
 
   /**
    * Builds the per-server Network & Port Forwarding guide (#49).
    * Strictly excludes `internalOnly` ports from copyable router forwarding instructions.
    */
-  buildNetworkGuide(instance: ServerInstance): InstanceNetworkGuide {
+  buildNetworkGuide(
+    instance: ServerInstance,
+    joinInfo?: {
+      connectionMode?: ConnectionModeKind;
+      liveJoinCode?: string | null;
+      joinCodeLabel?: string | null;
+    }
+  ): InstanceNetworkGuide {
     const template = this.catalog.getTemplate(instance.gameId);
     const netStatus = this.network.getStatusSync();
+    const connectionMode = joinInfo?.connectionMode ?? getInstanceConnectionMode(instance, template);
+    const requiresRouterForwarding = connectionMode === 'direct';
+    const liveJoinCode = joinInfo?.liveJoinCode ?? null;
+    const joinCodeLabel = joinInfo?.joinCodeLabel ?? null;
     const resolved = resolveInstancePorts(instance, template);
     const allInstances = this.db.listInstances();
 
@@ -190,44 +355,59 @@ export class ConnectivityService {
     });
 
     const portOffsetNotices: string[] = [];
-    for (const p of ports) {
-      if (p.internalOnly || p.port === p.defaultPort) continue;
-      const owner = allInstances.find(
-        (other) => other.id !== instance.id && Object.values(other.ports).includes(p.defaultPort)
-      );
-      const hintSuffix = p.alternatePortHint
-        ? ` (template alternate-port hint: ${p.alternatePortHint})`
-        : '';
-      if (owner) {
-        portOffsetNotices.push(
-          `${p.label} was offset from default ${p.defaultPort} to ${p.port}/${p.protocol.toUpperCase()} because "${owner.name}" already uses port ${p.defaultPort}${hintSuffix}. Forward port ${p.port} on your router and share ${netStatus.effectiveHost}:${p.port} with friends.`
+    if (requiresRouterForwarding) {
+      for (const p of ports) {
+        if (p.internalOnly || p.port === p.defaultPort) continue;
+        const owner = allInstances.find(
+          (other) => other.id !== instance.id && Object.values(other.ports).includes(p.defaultPort)
         );
-      } else {
-        portOffsetNotices.push(
-          `${p.label} is configured on non-default port ${p.port}/${p.protocol.toUpperCase()} (default ${p.defaultPort}${hintSuffix}). Make sure your router forwards port ${p.port}.`
-        );
+        const hintSuffix = p.alternatePortHint
+          ? ` (template alternate-port hint: ${p.alternatePortHint})`
+          : '';
+        if (owner) {
+          portOffsetNotices.push(
+            `${p.label} was offset from default ${p.defaultPort} to ${p.port}/${p.protocol.toUpperCase()} because "${owner.name}" already uses port ${p.defaultPort}${hintSuffix}. Forward port ${p.port} on your router and share ${netStatus.effectiveHost}:${p.port} with friends.`
+          );
+        } else {
+          portOffsetNotices.push(
+            `${p.label} is configured on non-default port ${p.port}/${p.protocol.toUpperCase()} (default ${p.defaultPort}${hintSuffix}). Make sure your router forwards port ${p.port}.`
+          );
+        }
       }
     }
 
     const lanDisplay = netStatus.lanIp ?? '<Server PC LAN IP>';
-    const externalLines: string[] = [
-      `Router Port Forwarding Rules for "${instance.name}" (${template?.name ?? instance.gameId})`,
-      `Target Server PC LAN IP: ${lanDisplay}`,
-      ``,
-    ];
+    const externalLines: string[] = [];
+    if (!requiresRouterForwarding) {
+      externalLines.push(
+        `No Router Port Forwarding Required for "${instance.name}" (${template?.name ?? instance.gameId})`,
+        connectionMode === 'invite_code'
+          ? `Mode: Invite Code Relay (NAT punch-through — share your live Invite Code instead of IP:Port)`
+          : `Mode: PlayFab Crossplay Relay (share your live Crossplay Join Code instead of IP:Port)`
+      );
+      if (liveJoinCode) {
+        externalLines.push(`Active ${joinCodeLabel ?? 'Join Code'}: ${liveJoinCode}`);
+      }
+    } else {
+      externalLines.push(
+        `Router Port Forwarding Rules for "${instance.name}" (${template?.name ?? instance.gameId})`,
+        `Target Server PC LAN IP: ${lanDisplay}`,
+        ``
+      );
 
-    for (const p of ports.filter((entry) => !entry.internalOnly)) {
-      if (p.protocol === 'both') {
-        externalLines.push(
-          `- ${p.label} (TCP): External ${p.port} -> Internal ${p.port} | Protocol: TCP | Target: ${lanDisplay}`
-        );
-        externalLines.push(
-          `- ${p.label} (UDP): External ${p.port} -> Internal ${p.port} | Protocol: UDP | Target: ${lanDisplay}`
-        );
-      } else {
-        externalLines.push(
-          `- ${p.label}: External ${p.port} -> Internal ${p.port} | Protocol: ${p.protocol.toUpperCase()} | Target: ${lanDisplay}`
-        );
+      for (const p of ports.filter((entry) => !entry.internalOnly)) {
+        if (p.protocol === 'both') {
+          externalLines.push(
+            `- ${p.label} (TCP): External ${p.port} -> Internal ${p.port} | Protocol: TCP | Target: ${lanDisplay}`
+          );
+          externalLines.push(
+            `- ${p.label} (UDP): External ${p.port} -> Internal ${p.port} | Protocol: UDP | Target: ${lanDisplay}`
+          );
+        } else {
+          externalLines.push(
+            `- ${p.label}: External ${p.port} -> Internal ${p.port} | Protocol: ${p.protocol.toUpperCase()} | Target: ${lanDisplay}`
+          );
+        }
       }
     }
 
@@ -240,7 +420,7 @@ export class ConnectivityService {
     }
 
     const templateNotes = template?.networkNotes ?? [];
-    const baseRouterNotes = getGameRouterNotes(instance.gameId, ports);
+    const baseRouterNotes = getGameRouterNotes(instance.gameId, ports, connectionMode);
     const seenNotes = new Set<string>();
     const routerNotes: string[] = [];
     for (const note of [...portOffsetNotices, ...templateNotes, ...baseRouterNotes]) {
@@ -265,18 +445,24 @@ export class ConnectivityService {
         label: 'Local LAN IP Detected',
         status: netStatus.lanIp ? 'pass' : 'warn',
         detail: netStatus.lanIp
-          ? `Server PC LAN IP is ${netStatus.lanIp}. Point router port forwards here.`
+          ? `Server PC LAN IP is ${netStatus.lanIp}.${requiresRouterForwarding ? ' Point router port forwards here.' : ''}`
           : 'Could not detect LAN IPv4 address.',
       },
       {
         id: 'public_host',
-        label: 'Public Join Address',
-        status: !isLocalOrPrivateHost(netStatus.effectiveHost) ? 'pass' : 'warn',
-        detail: !isLocalOrPrivateHost(netStatus.effectiveHost)
-          ? `Friends join via ${netStatus.effectiveHost}.`
-          : 'Public host is still localhost/private. Configure DuckDNS or Re-detect Public IP in Settings -> Network.',
+        label: requiresRouterForwarding ? 'Public Join Address' : 'Relay Join Mode',
+        status: !requiresRouterForwarding || !isLocalOrPrivateHost(netStatus.effectiveHost) ? 'pass' : 'warn',
+        detail: !requiresRouterForwarding
+          ? connectionMode === 'invite_code'
+            ? 'Windrose Invite Code NAT punch-through is active — router port forwarding is not required.'
+            : 'Valheim Crossplay PlayFab relay is active — router port forwarding is not required.'
+          : !isLocalOrPrivateHost(netStatus.effectiveHost)
+            ? `Friends join via ${netStatus.effectiveHost}.`
+            : 'Public host is still localhost/private. Configure DuckDNS or Re-detect Public IP in Settings -> Network.',
       },
     ];
+
+    const securityNotices = this.buildSecurityNotices(instance, template, connectionMode, ports);
 
     return {
       instanceId: instance.id,
@@ -285,6 +471,11 @@ export class ConnectivityService {
       lanIp: netStatus.lanIp,
       publicIp: netStatus.publicIp,
       effectiveHost: netStatus.effectiveHost,
+      connectionMode,
+      liveJoinCode,
+      joinCodeLabel,
+      requiresRouterForwarding,
+      securityNotices,
       ports,
       routerNotes,
       portOffsetNotices,
@@ -547,10 +738,13 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
   async runConnectivityCheck(instance: ServerInstance): Promise<InstanceConnectivityReport> {
     const template = this.catalog.getTemplate(instance.gameId);
     const netStatus = await this.network.refresh(false).catch(() => this.network.getStatusSync());
-    const externalPorts = getExternalPortSpecs(instance, template);
+    const connectionMode = getInstanceConnectionMode(instance, template);
+    const requiresRouterForwarding = connectionMode === 'direct';
+    const externalPorts = getActiveExternalPortSpecs(instance, template, { includeOptional: true });
     const allPorts = resolveInstancePorts(instance, template);
     const hops: ConnectivityHop[] = [];
     const wanProbes: WanPortProbeResult[] = [];
+    let observedSockets: SocketBindEntry[] = [];
 
     // ── Hop 1: Process & Socket Bind Check ──
     if (instance.status !== 'running') {
@@ -562,8 +756,18 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         fixHint: 'Start this server and wait until it shows Online/Running, then re-run this check.',
         actionId: 'start_server',
       });
+    } else if (!requiresRouterForwarding) {
+      hops.push({
+        id: 'process_bind',
+        label: '1. Server Process & Socket Bind',
+        status: 'pass',
+        summary:
+          connectionMode === 'invite_code'
+            ? 'Server is running in Invite Code relay mode (no inbound listening port required).'
+            : 'Server is running in Crossplay relay mode (PlayFab handles external NAT traversal).',
+      });
     } else {
-      const sockets = await this.inspectListeningSockets(allPorts.map((p) => p.port));
+      observedSockets = await this.inspectListeningSockets(allPorts.map((p) => p.port));
       const missingPorts: string[] = [];
       const loopbackOnlyPorts: string[] = [];
       const boundSummary: string[] = [];
@@ -573,7 +777,7 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         const needUdp = p.protocol === 'udp' || p.protocol === 'both';
 
         const checkProto = (proto: 'tcp' | 'udp') => {
-          const matches = sockets.filter((s) => s.protocol === proto && s.localPort === p.port);
+          const matches = observedSockets.filter((s) => s.protocol === proto && s.localPort === p.port);
           if (matches.length === 0) {
             missingPorts.push(`${p.label} (${p.port}/${proto.toUpperCase()})`);
             return;
@@ -633,13 +837,16 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         fixHint: 'Verify your host firewall (ufw/iptables) allows only the required external ports.',
       });
     } else {
-      const missingFw = fwStatus.ports
-        .filter((p) => !p.internalOnly)
-        .filter(
-          (p) =>
-            ((p.protocol === 'tcp' || p.protocol === 'both') && !p.tcpAllowed) ||
-            ((p.protocol === 'udp' || p.protocol === 'both') && !p.udpAllowed)
-        );
+      const activeExtKeys = new Set(externalPorts.map((p) => p.key));
+      const missingFw = requiresRouterForwarding
+        ? fwStatus.ports
+            .filter((p) => !p.internalOnly && activeExtKeys.has(p.key))
+            .filter(
+              (p) =>
+                ((p.protocol === 'tcp' || p.protocol === 'both') && !p.tcpAllowed) ||
+                ((p.protocol === 'udp' || p.protocol === 'both') && !p.udpAllowed)
+            )
+        : [];
 
       if (fwStatus.appBlockWarnings.length > 0) {
         hops.push({
@@ -682,7 +889,9 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
           id: 'firewall',
           label: '2. Firewall & Security Exposure Audit',
           status: 'pass',
-          summary: `Network is Private, required external ports are allowed, and all internal-only ports remain locked down.`,
+          summary: requiresRouterForwarding
+            ? `Network is Private, required external ports are allowed, and all internal-only ports remain locked down.`
+            : `Network is Private, relay mode requires no inbound game port Allow rules, and internal-only ports remain locked down.`,
         });
       }
     }
@@ -716,30 +925,69 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         label: '3. Local LAN IP Stability',
         status: 'pass',
         summary: `Server PC LAN IP is steady at ${currentLanIp}.`,
-        detail: 'Make sure every router port-forwarding rule targets this exact IP.',
+        detail: requiresRouterForwarding
+          ? 'Make sure every router port-forwarding rule targets this exact IP.'
+          : undefined,
       });
     }
 
     // ── Hop 4: NAT / CGNAT & Public Host Check ──
     const publicIp = netStatus.publicIp;
-    if (!publicIp) {
+    let routerInfo: UpnpRouterInfo | null = null;
+    if (this.upnp) {
+      try {
+        routerInfo = await this.upnp.discoverRouter(true);
+      } catch {
+        routerInfo = this.upnp.getInstanceStatus(instance).router;
+      }
+    }
+
+    if (!publicIp && !(routerInfo?.cgnatWarning || routerInfo?.doubleNatWarning)) {
       hops.push({
         id: 'nat_cgnat',
         label: '4. Public IP & NAT / CGNAT Check',
-        status: 'fail',
+        status: requiresRouterForwarding ? 'fail' : 'warn',
         summary: 'Could not detect an external public IP address.',
         fixHint: 'Check internet connectivity or click Re-detect Now in Settings -> Network.',
         actionId: 'configure_public_host',
       });
-    } else if (isCgnatIp(publicIp)) {
+    } else if (isCgnatIp(publicIp) || Boolean(routerInfo?.cgnatWarning)) {
+      const cgnatIpValue =
+        routerInfo?.cgnatWarning && routerInfo.externalIp ? routerInfo.externalIp : publicIp;
       hops.push({
         id: 'nat_cgnat',
         label: '4. Public IP & NAT / CGNAT Check',
-        status: 'fail',
-        summary: `Detected Carrier-Grade NAT (CGNAT) IP ${publicIp} (100.64.0.0/10).`,
-        fixHint: 'ISPs using CGNAT block inbound router port forwarding. Ask your ISP for a public IPv4 address or use a private mesh VPN.',
+        status: requiresRouterForwarding ? 'fail' : 'warn',
+        summary: `Detected Carrier-Grade NAT (CGNAT) IP ${cgnatIpValue} (100.64.0.0/10).`,
+        fixHint: requiresRouterForwarding
+          ? 'ISPs using CGNAT block inbound router port forwarding. Ask your ISP for a public IPv4 address or switch to a relay-capable mode.'
+          : 'ISPs using CGNAT block direct port forwarding, though your active Invite/Crossplay relay mode handles NAT traversal automatically.',
       });
-    } else if (isLocalOrPrivateHost(netStatus.effectiveHost)) {
+    } else if (routerInfo?.doubleNatWarning) {
+      hops.push({
+        id: 'nat_cgnat',
+        label: '4. Public IP & NAT / CGNAT Check',
+        status: requiresRouterForwarding ? 'fail' : 'warn',
+        summary: `Double-NAT detected — router WAN IP (${routerInfo.externalIp}) is a private address behind an upstream gateway.`,
+        fixHint: requiresRouterForwarding
+          ? 'Put your upstream ISP modem/router in Bridge Mode or configure matching port forwarding rules on BOTH your upstream modem and your main router.'
+          : 'Double-NAT detected, though your active Invite/Crossplay relay mode works without router port forwarding.',
+      });
+    } else if (
+      routerInfo?.found &&
+      routerInfo.externalIp &&
+      net.isIP(routerInfo.externalIp) === 4 &&
+      publicIp &&
+      routerInfo.externalIp !== publicIp
+    ) {
+      hops.push({
+        id: 'nat_cgnat',
+        label: '4. Public IP & NAT / CGNAT Check',
+        status: 'warn',
+        summary: `Router WAN IP (${routerInfo.externalIp}) does not match detected public IP (${publicIp}) — multi-router NAT or VPN may be active.`,
+        fixHint: 'Verify no VPN is running on the server PC and check for an upstream router in front of your primary router.',
+      });
+    } else if (requiresRouterForwarding && isLocalOrPrivateHost(netStatus.effectiveHost)) {
       hops.push({
         id: 'nat_cgnat',
         label: '4. Public IP & NAT / CGNAT Check',
@@ -753,12 +1001,51 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         id: 'nat_cgnat',
         label: '4. Public IP & NAT / CGNAT Check',
         status: 'pass',
-        summary: `Public IPv4 ${publicIp} detected (no CGNAT); join address is ${netStatus.effectiveHost}.`,
+        summary: requiresRouterForwarding
+          ? `Public IPv4 ${publicIp} detected (no CGNAT or Double-NAT); join address is ${netStatus.effectiveHost}.`
+          : `Relay mode active (${connectionMode === 'invite_code' ? 'Invite Code' : 'Crossplay'}); public IPv4 ${publicIp} is online.`,
       });
     }
 
     // ── Hop 5: Opt-In External WAN Reachability Probe ──
-    if (instance.status !== 'running' || !publicIp) {
+    if (instance.status !== 'running') {
+      hops.push({
+        id: 'wan_probe',
+        label: '5. External Internet (WAN) Reachability',
+        status: 'skip',
+        summary: 'Skipped external WAN probe until the server is running and a public IP is detected.',
+      });
+    } else if (!requiresRouterForwarding) {
+      const primaryPort =
+        allPorts.find((p) => p.primary && !p.internalOnly) ??
+        allPorts.find((p) => !p.internalOnly);
+      const relayDetail =
+        connectionMode === 'invite_code'
+          ? 'Windrose Invite Code NAT punch-through relay is active — no router port forwarding required.'
+          : 'Valheim PlayFab Crossplay relay is active — share the Live Crossplay Join Code with friends.';
+      wanProbes.push({
+        key: primaryPort?.key ?? 'relay',
+        label:
+          connectionMode === 'invite_code'
+            ? 'Windrose Invite Relay'
+            : 'Valheim PlayFab Crossplay Relay',
+        port: primaryPort?.port ?? 0,
+        protocol: primaryPort?.protocol ?? 'udp',
+        reachable: true,
+        status: 'relay_active',
+        detail: relayDetail,
+        nodesChecked: 0,
+      });
+      hops.push({
+        id: 'wan_probe',
+        label: '5. External Internet (WAN) Reachability',
+        status: 'pass',
+        summary:
+          connectionMode === 'invite_code'
+            ? 'Invite Code relay active — external players can connect without router port forwarding.'
+            : 'Crossplay relay active — external players can connect via PlayFab Join Code without router port forwarding.',
+      });
+    } else if (!publicIp) {
       hops.push({
         id: 'wan_probe',
         label: '5. External Internet (WAN) Reachability',
@@ -766,18 +1053,49 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         summary: 'Skipped external WAN probe until the server is running and a public IP is detected.',
       });
     } else {
+      const upnpMappings = this.upnp ? this.upnp.getInstanceStatus(instance).activeMappings : [];
+      const hasUdpOnly = externalPorts.some((p) => p.protocol === 'udp');
+      let localQueryOk = false;
+      if (hasUdpOnly && this.queryService && template && template.query.protocol !== 'none') {
+        try {
+          const qRes = await this.queryService.queryPlayers(instance, template);
+          localQueryOk = qRes.playerCount !== null || Boolean(qRes.satisfactory);
+        } catch {
+          localQueryOk = false;
+        }
+      }
+
       for (const p of externalPorts) {
         if (p.protocol === 'udp') {
-          wanProbes.push({
-            key: p.key,
-            label: p.label,
-            port: p.port,
-            protocol: p.protocol,
-            reachable: null,
-            status: 'udp_unverifiable',
-            detail: `UDP ${p.port} cannot be verified by a generic TCP probe — confirm UDP ${p.port} is forwarded to ${currentLanIp ?? 'this PC'} on your router.`,
-            nodesChecked: 0,
-          });
+          const hasUpnpUdp = upnpMappings.some(
+            (m) => m.externalPort === p.port && m.protocol === 'UDP'
+          );
+          if (localQueryOk || hasUpnpUdp) {
+            const parts: string[] = [];
+            if (localQueryOk) parts.push(`Local query responded on 127.0.0.1`);
+            if (hasUpnpUdp) parts.push(`UPnP lease mapped on UDP ${p.port}`);
+            wanProbes.push({
+              key: p.key,
+              label: p.label,
+              port: p.port,
+              protocol: p.protocol,
+              reachable: localQueryOk && hasUpnpUdp ? true : null,
+              status: 'udp_local_verified',
+              detail: `${parts.join('; ')} — verify UDP ${p.port} externally with a client connection if UPnP is inactive.`,
+              nodesChecked: 0,
+            });
+          } else {
+            wanProbes.push({
+              key: p.key,
+              label: p.label,
+              port: p.port,
+              protocol: p.protocol,
+              reachable: null,
+              status: 'udp_unverifiable',
+              detail: `UDP ${p.port} cannot be verified by a generic TCP probe — confirm UDP ${p.port} is forwarded to ${currentLanIp ?? 'this PC'} on your router.`,
+              nodesChecked: 0,
+            });
+          }
         } else {
           const probe = await this.probeExternalTcpPort(publicIp, p.port);
           wanProbes.push({
@@ -789,19 +1107,41 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         }
       }
 
-      const tcpProbes = wanProbes.filter((w) => w.status !== 'udp_unverifiable');
+      const tcpProbes = wanProbes.filter(
+        (w) => w.status !== 'udp_unverifiable' && w.status !== 'udp_local_verified'
+      );
+      const udpVerifiedProbes = wanProbes.filter((w) => w.status === 'udp_local_verified');
       const anyFailed = tcpProbes.some((w) => w.reachable === false);
       const anyOpen = tcpProbes.some((w) => w.reachable === true);
-      const allUnavailable = tcpProbes.length > 0 && tcpProbes.every((w) => w.status === 'probe_unavailable');
+      const allUnavailable =
+        tcpProbes.length > 0 && tcpProbes.every((w) => w.status === 'probe_unavailable');
 
       if (tcpProbes.length === 0) {
-        hops.push({
-          id: 'wan_probe',
-          label: '5. External Internet (WAN) Reachability',
-          status: 'warn',
-          summary: 'This game uses UDP-only ports, which generic TCP probes cannot verify automatically.',
-          fixHint: `Verify UDP port forwarding to ${currentLanIp ?? 'this PC'} in your router and have a friend test joining.`,
-        });
+        const hasUpnpMapping = upnpMappings.some((m) => m.protocol === 'UDP');
+        if (udpVerifiedProbes.length > 0 && hasUpnpMapping) {
+          hops.push({
+            id: 'wan_probe',
+            label: '5. External Internet (WAN) Reachability',
+            status: 'pass',
+            summary: `UDP port forwarding via UPnP and local server verification succeeded (${udpVerifiedProbes.map((u) => `${u.port}/UDP`).join(', ')}).`,
+          });
+        } else if (udpVerifiedProbes.length > 0) {
+          hops.push({
+            id: 'wan_probe',
+            label: '5. External Internet (WAN) Reachability',
+            status: 'warn',
+            summary: `UDP server responded locally (${udpVerifiedProbes.map((u) => `${u.port}/UDP`).join(', ')}), but manual router UDP forwarding cannot be probed externally.`,
+            fixHint: `Verify UDP port forwarding to ${currentLanIp ?? 'this PC'} in your router and have a friend test joining.`,
+          });
+        } else {
+          hops.push({
+            id: 'wan_probe',
+            label: '5. External Internet (WAN) Reachability',
+            status: 'warn',
+            summary: 'This game uses UDP-only ports, which generic TCP probes cannot verify automatically.',
+            fixHint: `Verify UDP port forwarding to ${currentLanIp ?? 'this PC'} in your router and have a friend test joining.`,
+          });
+        }
       } else if (anyFailed) {
         const failedList = tcpProbes
           .filter((w) => w.reachable === false)

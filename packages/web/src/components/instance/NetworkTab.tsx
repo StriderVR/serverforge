@@ -376,7 +376,7 @@ export function NetworkTab({
               {report.wanProbes.length > 0 && (
                 <div style={{ marginTop: 6 }}>
                   <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
-                    External Port Probe Results ({report.publicIp})
+                    External Port Probe Results ({report.publicIp ?? 'Relay / Local'})
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {report.wanProbes.map((probe) => (
@@ -396,14 +396,16 @@ export function NetworkTab({
                       >
                         <div>
                           <strong className="mono">
-                            {probe.port}/{probe.protocol.toUpperCase()}
+                            {probe.port > 0 ? `${probe.port}/${probe.protocol.toUpperCase()}` : probe.protocol.toUpperCase()}
                           </strong>{' '}
                           <span style={{ color: 'var(--text-secondary)' }}>— {probe.label}</span>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{probe.detail}</div>
                         </div>
                         <span
                           className={`badge ${
-                            probe.status === 'open'
+                            probe.status === 'open' ||
+                            probe.status === 'relay_active' ||
+                            probe.status === 'udp_local_verified'
                               ? 'badge-running'
                               : probe.status === 'closed' || probe.status === 'timeout'
                                 ? 'badge-error'
@@ -413,13 +415,17 @@ export function NetworkTab({
                           <span className="badge-dot" />
                           {probe.status === 'open'
                             ? 'OPEN'
-                            : probe.status === 'timeout'
-                              ? 'TIMED OUT'
-                              : probe.status === 'closed'
-                                ? 'CLOSED'
-                                : probe.status === 'udp_unverifiable'
-                                  ? 'UDP (MANUAL)'
-                                  : 'UNAVAILABLE'}
+                            : probe.status === 'relay_active'
+                              ? 'RELAY ACTIVE'
+                              : probe.status === 'udp_local_verified'
+                                ? 'LOCAL VERIFIED'
+                                : probe.status === 'timeout'
+                                  ? 'TIMED OUT'
+                                  : probe.status === 'closed'
+                                    ? 'CLOSED'
+                                    : probe.status === 'udp_unverifiable'
+                                      ? 'UDP (MANUAL)'
+                                      : 'UNAVAILABLE'}
                         </span>
                       </div>
                     ))}
@@ -473,7 +479,7 @@ export function NetworkTab({
             <div className="alert alert-info" style={{ marginBottom: 14 }}>
               <Lock size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
               <strong>Security Lockdown:</strong> ServerForge only opens exact required external ports on your{' '}
-              <strong>Private</strong> network profile — never <code>Public</code>, never port ranges, and never internal-only ports (RCON / REST / Dashboard).
+              <strong>Private</strong> network profile — never <code>Public</code>, never port ranges, and explicitly blocks inbound connections to internal-only management ports (RCON / REST) via <code>BLOCK Internal</code> / <code>ufw deny</code>.
               {firewall.resolvedProgramPath && (
                 <div style={{ marginTop: 6, fontSize: 12.5 }}>
                   <strong>Scoped binary:</strong>{' '}
@@ -701,6 +707,20 @@ export function NetworkTab({
               <strong>only required external game ports</strong> while this server is running, renews leases automatically, and deletes them immediately when the server stops. Internal-only ports (RCON / REST) are never mapped.
             </p>
 
+            {upnp.router?.cgnatWarning && (
+              <div className="alert alert-error" style={{ marginBottom: 12 }}>
+                <ShieldAlert size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                <strong>ISP Carrier-Grade NAT (CGNAT) Detected:</strong> Router WAN IP (<code className="mono">{upnp.router.externalIp}</code>) is inside <code>100.64.0.0/10</code>. Direct inbound port forwarding / UPnP cannot reach this PC unless your ISP assigns a public IPv4 address.
+              </div>
+            )}
+
+            {!upnp.router?.cgnatWarning && upnp.router?.doubleNatWarning && (
+              <div className="alert alert-error" style={{ marginBottom: 12 }}>
+                <ShieldAlert size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                <strong>Double-NAT Detected:</strong> Router WAN IP (<code className="mono">{upnp.router.externalIp}</code>) is a private address behind an upstream gateway. Enable Bridge Mode on the upstream modem or forward ports on both routers.
+              </div>
+            )}
+
             <div className="form-grid" style={{ marginBottom: 14 }}>
               <div className="field">
                 <label htmlFor="inst-upnp-mode">Per-Server UPnP Setting</label>
@@ -821,6 +841,39 @@ export function NetworkTab({
                 <span className="mono">{guide.publicIp ?? 'Not detected'}</span>
               </div>
             </div>
+
+            {guide.requiresRouterForwarding === false && (
+              <div className="alert alert-success" style={{ marginBottom: 14 }}>
+                <CheckCircle2 size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                <strong>No Router Port Forwarding Required:</strong>{' '}
+                {guide.connectionMode === 'invite_code'
+                  ? 'Windrose Invite Code NAT punch-through relay is active.'
+                  : 'Valheim Crossplay PlayFab relay is active.'}
+                {guide.liveJoinCode && (
+                  <>
+                    {' '}Live {guide.joinCodeLabel ?? 'Join Code'}: <strong className="mono">{guide.liveJoinCode}</strong>
+                  </>
+                )}
+              </div>
+            )}
+
+            {guide.securityNotices &&
+              guide.securityNotices.map((notice) => (
+                <div
+                  key={`sec-notice-${notice.id}`}
+                  className={notice.severity === 'warn' ? 'alert-banner alert-warn' : 'alert alert-info'}
+                  style={{ marginBottom: 10 }}
+                >
+                  {notice.severity === 'warn' ? (
+                    <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                  ) : (
+                    <Lock size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6, flexShrink: 0 }} />
+                  )}
+                  <div>
+                    <strong>{notice.title}:</strong> {notice.detail}
+                  </div>
+                </div>
+              ))}
 
             {guide.portOffsetNotices && guide.portOffsetNotices.length > 0 && (
               <div className="alert-banner alert-warn" style={{ marginBottom: 14 }}>

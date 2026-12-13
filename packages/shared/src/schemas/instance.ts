@@ -11,6 +11,9 @@ export const InstanceStatusSchema = z.enum([
 ]);
 export type InstanceStatus = z.infer<typeof InstanceStatusSchema>;
 
+export const ConnectionModeKindSchema = z.enum(['direct', 'invite_code', 'crossplay']);
+export type ConnectionModeKind = z.infer<typeof ConnectionModeKindSchema>;
+
 export const ServerLeaseSchema = z.object({
   id: z.string(),
   instanceId: z.string(),
@@ -365,6 +368,7 @@ export const SystemSettingsSchema = z.object({
   windowsToastOnRebootWarning: z.boolean().default(true),
   maxModpackUploadMb: z.number().int().min(100).max(16384).default(2048),
   discordRequestCooldownMinutes: z.number().int().min(0).max(1440).default(5),
+  defaultRuntime: RuntimeKindSchema.default('docker'),
 });
 export type SystemSettings = z.infer<typeof SystemSettingsSchema>;
 
@@ -1731,3 +1735,40 @@ export type WsServerEvent =
   | { type: 'updater:progress'; stage: 'downloading' | 'stopping_servers' | 'installing' | 'restarting' | 'error'; percent: number; message: string }
   | { type: 'maintenance:notice'; kind: 'warning' | 'deferred' | 'rebooting' | 'online'; message: string }
   | { type: 'update:countdowns'; countdowns: PendingUpdateCountdown[] };
+
+export type DockerSetupState =
+  | 'ready'
+  | 'installed_stopped'
+  | 'needs_wsl'
+  | 'needs_install'
+  | 'needs_reboot'
+  | 'disabled_by_config'
+  | 'unsupported';
+
+export interface DockerReadinessStatus {
+  platform: string;
+  runtimeMode: string;
+  state: DockerSetupState;
+  ready: boolean;
+  installed: boolean;
+  daemonRunning: boolean;
+  dockerVersion: string | null;
+  wslState?: 'ready' | 'engine_ready_no_distro' | 'needs_enable' | 'needs_reboot' | 'unsupported';
+  desktopExePath?: string | null;
+  canAutoInstall: boolean;
+  canAutoStart: boolean;
+  isAdmin: boolean;
+  summary: string;
+  manualCommand?: string;
+  manualDownloadUrl?: string;
+}
+
+export interface DockerSetupActionResult {
+  ok: boolean;
+  state: DockerSetupState;
+  needsReboot: boolean;
+  method: 'already_ready' | 'auto_start' | 'direct' | 'uac' | 'manual';
+  message: string;
+  details?: string;
+  status?: DockerReadinessStatus;
+}

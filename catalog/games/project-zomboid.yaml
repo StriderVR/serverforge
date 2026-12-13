@@ -42,7 +42,7 @@ ports:
     requiredForWan: false
     notes: "Local Source RCON admin console — do NOT forward on your router."
 runtimes:
-  preferred: native
+  preferred: docker
   docker:
     image: "renegademaster/zomboid-dedicated-server:latest"
     volumes:
@@ -59,6 +59,7 @@ runtimes:
       PASSWORD: "{{SERVER_PASSWORD}}"
       WORKSHOP_ITEMS: "{{WORKSHOP_ITEMS}}"
       MOD_NAMES: "{{MOD_IDS}}"
+      UPNP: "false"
   native:
     installer: steamcmd
     steamAppId: 380870

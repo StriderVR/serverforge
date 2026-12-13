@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import dgram from 'node:dgram';
 import EventEmitter from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -7,6 +8,7 @@ import archiver from 'archiver';
 import type {
   BackupPolicy,
   BackupRecord,
+  ConnectionModeKind,
   CrashSummary,
   CreateInstanceInput,
   CustomModpackApplyMode,
@@ -41,6 +43,10 @@ import {
 } from '../runtimes/java-helper.js';
 import { ConsoleLogBuffer } from '../runtimes/runtime-adapter.js';
 import type { RuntimeManager } from '../runtimes/runtime-manager.js';
+import {
+  readWindroseServerDescription,
+  validateValheimPassword,
+} from '../runtimes/steamcmd-helper.js';
 import { extractZipSafely } from './backup-scheduler.js';
 import {
   cleanInstanceGarbage,
@@ -59,7 +65,11 @@ import {
   STAGED_SOURCE_PREFIX,
 } from './custom-modpack-service.js';
 import type { DiagnosticsService } from './diagnostics-service.js';
-import type { FirewallService } from './firewall-service.js';
+import {
+  getActiveExternalPortSpecs,
+  getInstanceConnectionMode,
+  type FirewallService,
+} from './firewall-service.js';
 import { enableRconInServerProperties } from './import-service.js';
 import { analyzeMinecraftCrashDir, redactCrashAnalysis } from './minecraft-crash-analyzer.js';
 import {
@@ -168,6 +178,8 @@ export class ServerOrchestrator extends EventEmitter {
   private readonly peakPlayersByInstance = new Map<string, number>();
   private readonly overloadTimestampsByInstance = new Map<string, number[]>();
   private readonly oomDetectedByInstance = new Set<string>();
+  private readonly liveJoinCodes = new Map<string, string>();
+  private readonly windroseFirstBootReloaded = new Set<string>();
   private watchdogWindowMs = 15 * 60_000;
   private watchdogMaxRestarts = 3;
   private watchdogBaseBackoffMs = 10_000;
@@ -194,12 +206,24 @@ export class ServerOrchestrator extends EventEmitter {
     if (watchdogOptions?.windowMs !== undefined) this.watchdogWindowMs = watchdogOptions.windowMs;
     if (watchdogOptions?.maxRestarts !== undefined) this.watchdogMaxRestarts = watchdogOptions.maxRestarts;
     if (watchdogOptions?.baseBackoffMs !== undefined) this.watchdogBaseBackoffMs = watchdogOptions.baseBackoffMs;
+    this.runtimeManager.native?.setWindroseFirstBootSyncHook?.(async (instanceId, needsReload) => {
+      if (!needsReload || this.windroseFirstBootReloaded.has(instanceId)) return;
+      this.windroseFirstBootReloaded.add(instanceId);
+      this.appendLog(
+        instanceId,
+        '[Windrose] Restarting once to apply first-boot settings (Direct IP / password / custom invite code)...'
+      );
+      await this.restartInstance(instanceId, 'ServerForge');
+    });
   }
 
   attachFirewallService(firewall: FirewallService): void {
     this.firewall = firewall;
     this.runtimeManager.native.setBeforeSpawnHook(async (instance, template, exePath, onLog) => {
       await firewall.ensurePreLaunchRules(instance, template, exePath, onLog);
+    });
+    this.runtimeManager.docker.setBeforeStartHook(async (instance, template, onLog) => {
+      await firewall.ensurePreLaunchRules(instance, template, null, onLog);
     });
   }
 
@@ -227,6 +251,8 @@ export class ServerOrchestrator extends EventEmitter {
       this.cancelPendingCrashRestart(id);
     }
     this.crashStates.clear();
+    this.liveJoinCodes.clear();
+    this.windroseFirstBootReloaded.clear();
   }
 
   private slugify(name: string): string {
@@ -267,8 +293,37 @@ export class ServerOrchestrator extends EventEmitter {
     });
   }
 
+  private isUdpPortInUse(port: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const sock = dgram.createSocket({ type: 'udp4', reuseAddr: false });
+      sock.unref?.();
+      sock.once('error', (err: NodeJS.ErrnoException) => {
+        try {
+          sock.close();
+        } catch {
+          // ignore
+        }
+        resolve(err.code === 'EADDRINUSE' || err.code === 'EACCES');
+      });
+      sock.once('listening', () => {
+        sock.close(() => resolve(false));
+      });
+      try {
+        sock.bind(port, '0.0.0.0');
+      } catch {
+        try {
+          sock.close();
+        } catch {
+          // ignore
+        }
+        resolve(false);
+      }
+    });
+  }
+
   /**
    * Automatically allocates non-overlapping host ports across all configured instances
+   * (preserving contiguous `relativeToPrimaryOffset` blocks for games like Ark & Valheim)
    * and returns clear port-offset notices whenever a default port was already claimed.
    */
   allocatePortsWithNotices(
@@ -286,7 +341,58 @@ export class ServerOrchestrator extends EventEmitter {
 
     const allocated: Record<string, number> = {};
     const notices: string[] = [];
+
+    const primarySpec = template.ports.find((p) => p.primary);
+    const linkedSpecs = template.ports.filter((p) => typeof p.relativeToPrimaryOffset === 'number');
+    if (primarySpec && linkedSpecs.length > 0) {
+      const maxOffset = Math.max(0, ...linkedSpecs.map((s) => s.relativeToPrimaryOffset!));
+      const baseDesired = requestedPorts?.[primarySpec.key] ?? primarySpec.defaultPort;
+      let basePort = baseDesired;
+      const findBlockConflict = (candidateBase: number): number | null => {
+        if (portOwners.has(candidateBase)) return candidateBase;
+        for (const spec of linkedSpecs) {
+          const target = candidateBase + spec.relativeToPrimaryOffset!;
+          if (portOwners.has(target)) return target;
+        }
+        return null;
+      };
+
+      while (findBlockConflict(basePort) !== null && basePort + maxOffset < 65500) {
+        basePort += 1;
+      }
+      if (findBlockConflict(basePort) !== null) {
+        throw new Error(`Unable to allocate contiguous free ports starting at "${primarySpec.label}"`);
+      }
+
+      if (basePort !== baseDesired) {
+        const conflictPort = findBlockConflict(baseDesired) ?? baseDesired;
+        const owner = portOwners.get(baseDesired) ?? portOwners.get(conflictPort);
+        const hint = primarySpec.alternatePortHint ? ` (alternate hint: ${primarySpec.alternatePortHint})` : '';
+        notices.push(
+          `${primarySpec.label} auto-offset from ${baseDesired} to ${basePort}/${primarySpec.protocol.toUpperCase()} because ${owner ? `"${owner}"` : 'another server'} already claims port ${conflictPort}${hint}.`
+        );
+      }
+
+      portOwners.set(basePort, template.name);
+      allocated[primarySpec.key] = basePort;
+
+      for (const spec of linkedSpecs) {
+        const port = basePort + spec.relativeToPrimaryOffset!;
+        const specDesired = requestedPorts?.[spec.key] ?? spec.defaultPort;
+        if (port !== specDesired) {
+          const owner = portOwners.get(specDesired);
+          const hint = spec.alternatePortHint ? ` (alternate hint: ${spec.alternatePortHint})` : '';
+          notices.push(
+            `${spec.label} auto-offset from ${specDesired} to ${port}/${spec.protocol.toUpperCase()} to stay consecutive with ${primarySpec.label}${owner ? ` ("${owner}" used ${specDesired})` : ''}${hint}.`
+          );
+        }
+        portOwners.set(port, template.name);
+        allocated[spec.key] = port;
+      }
+    }
+
     for (const portSpec of template.ports) {
+      if (allocated[portSpec.key] !== undefined) continue;
       const desired = requestedPorts?.[portSpec.key] ?? portSpec.defaultPort;
       let port = desired;
       while (portOwners.has(port) && port < 65500) {
@@ -376,6 +482,9 @@ export class ServerOrchestrator extends EventEmitter {
     localJoinAddress: string | null;
     publicHost: string;
     publicHostSource: PublicHostSource;
+    connectionMode: ConnectionModeKind;
+    liveJoinCode: string | null;
+    joinCodeLabel: string | null;
   } {
     const template = this.catalog.getTemplate(instance.gameId);
     const primarySpec = template?.ports.find((p) => p.primary) ?? template?.ports[0];
@@ -389,11 +498,29 @@ export class ServerOrchestrator extends EventEmitter {
     const localJoinAddress =
       lanIp && lanIp.toLowerCase() !== resolved.host.toLowerCase() ? `${lanIp}:${port}` : null;
 
+    const connectionMode = getInstanceConnectionMode(instance, template);
+    let liveJoinCode: string | null = null;
+    let joinCodeLabel: string | null = null;
+
+    if (connectionMode === 'invite_code') {
+      joinCodeLabel = 'Invite Code';
+      liveJoinCode =
+        this.liveJoinCodes.get(instance.id) ??
+        readWindroseServerDescription(this.getServerContentDir(instance))?.inviteCode ??
+        (String(instance.config.INVITE_CODE ?? '').trim() || null);
+    } else if (connectionMode === 'crossplay') {
+      joinCodeLabel = 'Crossplay Join Code';
+      liveJoinCode = this.liveJoinCodes.get(instance.id) ?? null;
+    }
+
     return {
       joinAddress: `${resolved.host}:${port}`,
       localJoinAddress,
       publicHost: resolved.host,
       publicHostSource: resolved.source,
+      connectionMode,
+      liveJoinCode,
+      joinCodeLabel,
     };
   }
 
@@ -407,14 +534,25 @@ export class ServerOrchestrator extends EventEmitter {
       throw new Error(`Unknown game template: "${input.gameId}"`);
     }
 
+    const settings = this.db.getSettings(this.config.publicHost);
     const defaultRuntime: RuntimeKind =
-      this.config.runtimeMode === 'docker'
-        ? template.runtimes.docker
-          ? 'docker'
-          : template.runtimes.preferred
-        : template.runtimes.native
+      this.config.runtimeMode === 'native'
+        ? template.runtimes.native
           ? 'native'
-          : template.runtimes.preferred;
+          : template.runtimes.preferred
+        : this.config.runtimeMode === 'docker'
+          ? template.runtimes.docker
+            ? 'docker'
+            : template.runtimes.preferred
+          : settings.defaultRuntime === 'docker' && template.runtimes.docker
+            ? 'docker'
+            : settings.defaultRuntime === 'native' && template.runtimes.native
+              ? 'native'
+              : template.runtimes.docker
+                ? 'docker'
+                : template.runtimes.native
+                  ? 'native'
+                  : template.runtimes.preferred;
     const runtime: RuntimeKind = input.runtime ?? defaultRuntime;
     if (runtime === 'docker' && !template.runtimes.docker) {
       throw new Error(`Template "${template.name}" does not support Docker runtime.`);
@@ -425,6 +563,12 @@ export class ServerOrchestrator extends EventEmitter {
 
     const { ports, notices: portOffsetNotices } = this.allocatePortsWithNotices(template, input.ports);
     const config = this.buildInitialConfig(template, input.config ?? {});
+    if (template.id === 'valheim') {
+      validateValheimPassword(
+        String(config.SERVER_NAME ?? input.name),
+        String(config.SERVER_PASS ?? '')
+      );
+    }
     const memoryLimitMb = input.memoryLimitMb ?? Math.round(template.resources.recommendedRamGb * 1024);
     const now = new Date().toISOString();
 
@@ -571,9 +715,10 @@ export class ServerOrchestrator extends EventEmitter {
       throw new Error('Stop the server before modifying its configuration.');
     }
 
+    const template = this.catalog.getTemplate(existing.gameId);
+
     let nextRuntime = existing.runtime;
     if (patch.runtime && patch.runtime !== existing.runtime) {
-      const template = this.catalog.getTemplate(existing.gameId);
       if (template) {
         if (patch.runtime === 'docker' && !template.runtimes.docker) {
           throw new Error(`Template "${template.name}" does not support Docker runtime.`);
@@ -585,14 +730,43 @@ export class ServerOrchestrator extends EventEmitter {
       nextRuntime = patch.runtime;
     }
 
+    const nextConfig = patch.config ? { ...existing.config, ...patch.config } : existing.config;
+    if (existing.gameId === 'valheim') {
+      validateValheimPassword(
+        String(nextConfig.SERVER_NAME ?? patch.name ?? existing.name),
+        String(nextConfig.SERVER_PASS ?? '')
+      );
+    }
+
     const nextPolicy = patch.backupPolicy
       ? BackupPolicySchema.parse({ ...(existing.backupPolicy ?? {}), ...patch.backupPolicy })
       : existing.backupPolicy;
 
-    const nextPorts = patch.ports ? { ...existing.ports, ...patch.ports } : existing.ports;
+    const nextPorts = patch.ports ? { ...existing.ports, ...patch.ports } : { ...existing.ports };
+    if (patch.ports && template) {
+      const primarySpec = template.ports.find((p) => p.primary);
+      const linkedSpecs = template.ports.filter((p) => typeof p.relativeToPrimaryOffset === 'number');
+      if (primarySpec && linkedSpecs.length > 0 && nextPorts[primarySpec.key] !== undefined) {
+        const primaryPort = nextPorts[primarySpec.key];
+        for (const spec of linkedSpecs) {
+          const expected = primaryPort + spec.relativeToPrimaryOffset!;
+          if (
+            patch.ports[spec.key] !== undefined &&
+            patch.ports[spec.key] !== existing.ports[spec.key] &&
+            patch.ports[spec.key] !== expected
+          ) {
+            throw new Error(
+              `${template.name} requires "${spec.label}" (${spec.key}) to be ${expected} (primary ${primaryPort} + ${spec.relativeToPrimaryOffset}).`
+            );
+          }
+          nextPorts[spec.key] = expected;
+        }
+      }
+    }
+
     const portsChanged =
-      Boolean(patch.ports) &&
-      Object.entries(patch.ports ?? {}).some(([k, v]) => existing.ports[k] !== v);
+      Object.keys(nextPorts).some((k) => existing.ports[k] !== nextPorts[k]) ||
+      Object.keys(existing.ports).some((k) => existing.ports[k] !== nextPorts[k]);
 
     if (portsChanged) {
       // Prevent duplicate ports within the same server or colliding with another server (#226)
@@ -617,6 +791,13 @@ export class ServerOrchestrator extends EventEmitter {
       }
     }
 
+    const prevMode = getInstanceConnectionMode(existing, template);
+    const nextMode = getInstanceConnectionMode(
+      { ...existing, config: nextConfig, ports: nextPorts },
+      template
+    );
+    const connectionModeChanged = prevMode !== nextMode;
+
     const updated = this.db.updateInstance(id, {
       name: patch.name?.trim() || existing.name,
       runtime: nextRuntime,
@@ -627,17 +808,20 @@ export class ServerOrchestrator extends EventEmitter {
       discordEnabled: patch.discordEnabled ?? existing.discordEnabled,
       upnpMode: patch.upnpMode ?? existing.upnpMode,
       launchScript: patch.launchScript !== undefined ? patch.launchScript : existing.launchScript,
-      config: patch.config ? { ...existing.config, ...patch.config } : existing.config,
+      config: nextConfig,
       backupPolicy: nextPolicy,
       lastError: nextRuntime !== existing.runtime ? null : existing.lastError,
       status: nextRuntime !== existing.runtime && existing.status === 'error' ? 'stopped' : existing.status,
     });
     if (!updated) throw new Error('Failed to update instance.');
 
-    if (portsChanged && this.firewall) {
+    if (portsChanged || connectionModeChanged) {
+      this.liveJoinCodes.delete(existing.id);
+    }
+    if ((portsChanged || connectionModeChanged) && this.firewall) {
       void this.firewall.removeInstanceRules(existing, { allowUac: false }).catch(() => {});
     }
-    if (portsChanged && this.upnp) {
+    if ((portsChanged || connectionModeChanged) && this.upnp) {
       void this.upnp.unmapInstancePorts(existing.id).catch(() => {});
     }
 
@@ -987,11 +1171,37 @@ export class ServerOrchestrator extends EventEmitter {
     }
   }
 
+  private ingestConsoleJoinCode(instanceId: string, rawLine: string): void {
+    const inst = this.db.getInstanceById(instanceId);
+    if (!inst || (inst.gameId !== 'valheim' && inst.gameId !== 'windrose')) return;
+    const clean = stripConsoleFormatting(rawLine).trim();
+    if (!clean) return;
+
+    let detected: string | null = null;
+    if (inst.gameId === 'valheim') {
+      const match = clean.match(
+        /(?:Session\s+["'][^"']+["']\s+with\s+join\s+code|join\s+code(?:\s+is)?\s*[:=]?)\s*([A-Za-z0-9]{5,16})\b/i
+      );
+      if (match?.[1]) detected = match[1].trim();
+    } else if (inst.gameId === 'windrose') {
+      const match =
+        clean.match(/\[Windrose\]\s*Detected Invite Code:\s*([A-Za-z0-9_-]{4,32})/i) ??
+        clean.match(/\bInvite\s*Code\s*[:=]\s*["']?([A-Za-z0-9_-]{4,32})["']?/i);
+      if (match?.[1]) detected = match[1].trim();
+    }
+
+    if (detected && this.liveJoinCodes.get(instanceId) !== detected) {
+      this.liveJoinCodes.set(instanceId, detected);
+      this.emit('instance:update', this.enrichInstance(inst));
+    }
+  }
+
   private appendLog(instanceId: string, line: string): void {
     const entry = this.logs.append(instanceId, line);
     this.emit('console:line', { instanceId, line: entry.line, timestamp: entry.timestamp });
     this.recordRamPressureFromLog(instanceId, entry.line);
     this.ingestConsolePlayerEvent(instanceId, entry.line);
+    this.ingestConsoleJoinCode(instanceId, entry.line);
   }
 
   private handleUnexpectedExit(instanceId: string, exitCode: number | null): void {
@@ -1005,6 +1215,10 @@ export class ServerOrchestrator extends EventEmitter {
     // Exit code 0 without intentional stop = clean in-game shutdown (e.g., admin ran /stop)
     if (exitCode === 0) {
       this.cancelPendingCrashRestart(instanceId);
+      this.liveJoinCodes.delete(instanceId);
+      if (this.upnp) {
+        void this.upnp.unmapInstancePorts(instanceId).catch(() => {});
+      }
       this.db.deactivateLeasesForInstance(instanceId);
       this.statsCache.delete(instanceId);
       const stopped = this.db.updateInstance(instanceId, {
@@ -1145,6 +1359,10 @@ export class ServerOrchestrator extends EventEmitter {
       tracker.timer.unref?.();
     } else {
       this.db.deactivateLeasesForInstance(instanceId);
+      this.liveJoinCodes.delete(instanceId);
+      if (this.upnp) {
+        void this.upnp.unmapInstancePorts(instanceId).catch(() => {});
+      }
       const haltReason = !autoRestartEnabled
         ? `${baseReason} (auto-restart disabled)`
         : `${baseReason} — Crash-loop circuit breaker triggered (${attemptCount} crashes within ${Math.max(1, Math.round(this.watchdogWindowMs / 60_000))}m); auto-restart halted.`;
@@ -1310,16 +1528,33 @@ export class ServerOrchestrator extends EventEmitter {
       }
     }
 
-    // Probe TCP primary port on host OS for non-mock runtimes to catch external listeners (#226)
+    // Probe active external + internal TCP/UDP host ports for non-mock runtimes (#226)
     if (this.config.runtimeMode !== 'mock') {
-      for (const portSpec of template.ports) {
-        if (portSpec.protocol !== 'tcp' && portSpec.protocol !== 'both') continue;
-        const hostPort = instance.ports[portSpec.key];
+      const activeExternal = getActiveExternalPortSpecs(instance, template, { includeOptional: true });
+      const internalPorts = template.ports
+        .filter((p) => p.internalOnly)
+        .map((p) => ({
+          key: p.key,
+          label: p.label,
+          port: instance.ports[p.key] ?? p.defaultPort,
+          protocol: p.protocol,
+        }));
+      const portsToProbe = [...activeExternal, ...internalPorts];
+
+      for (const portSpec of portsToProbe) {
+        const hostPort = instance.ports[portSpec.key] ?? portSpec.port;
         if (!hostPort) continue;
-        const inUse = await this.isTcpPortInUse(hostPort);
-        if (inUse) {
+        const needTcp = portSpec.protocol === 'tcp' || portSpec.protocol === 'both';
+        const needUdp = portSpec.protocol === 'udp' || portSpec.protocol === 'both';
+
+        if (needTcp && (await this.isTcpPortInUse(hostPort))) {
           throw new GuardrailError(
-            `Port ${hostPort} (${portSpec.label}) is already in use by another process on this host. Change "${instance.name}"'s port in Configuration or close the application using port ${hostPort}.`
+            `Port ${hostPort} (${portSpec.label}) is already in use by another process on this host (TCP). Change "${instance.name}"'s port in Configuration or close the application using port ${hostPort}.`
+          );
+        }
+        if (needUdp && (await this.isUdpPortInUse(hostPort))) {
+          throw new GuardrailError(
+            `Port ${hostPort} (${portSpec.label}) is already in use by another process on this host (UDP). Change "${instance.name}"'s port in Configuration or close the application using port ${hostPort}.`
           );
         }
       }
@@ -1331,7 +1566,9 @@ export class ServerOrchestrator extends EventEmitter {
       this.crashStates.delete(instance.id);
     }
 
-    const adapter = await this.runtimeManager.resolveAdapter(instance.runtime);
+    const adapter = await this.runtimeManager.resolveAdapter(instance.runtime, (line) =>
+      this.appendLog(instance.id, line)
+    );
     const startingInst = this.db.updateInstance(instance.id, {
       status: 'starting',
       lastError: null,
@@ -1538,6 +1775,7 @@ export class ServerOrchestrator extends EventEmitter {
     this.db.deactivateLeasesForInstance(instance.id);
     this.statsCache.delete(instance.id);
     this.clearPlayerTracking(instance.id);
+    this.liveJoinCodes.delete(instance.id);
 
     if (this.upnp) {
       try {
@@ -2227,6 +2465,8 @@ export class ServerOrchestrator extends EventEmitter {
     this.logs.clear(instance.id);
     this.statsCache.delete(instance.id);
     this.clearPlayerTracking(instance.id);
+    this.liveJoinCodes.delete(instance.id);
+    this.windroseFirstBootReloaded.delete(instance.id);
     this.db.deleteInstance(instance.id);
     this.db.addAuditLog({
       actor,

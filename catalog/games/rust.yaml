@@ -42,7 +42,7 @@ ports:
     requiredForWan: false
     notes: "Local Source RCON admin console — do NOT forward on your router."
 runtimes:
-  preferred: native
+  preferred: docker
   docker:
     image: "didstopia/rust-server:latest"
     volumes:
@@ -59,12 +59,14 @@ runtimes:
       RUST_RCON_PASSWORD: "{{RCON_PASSWORD}}"
       RUST_SERVER_PORT: "{{PORT_GAME}}"
       RUST_QUERY_PORT: "{{PORT_QUERY}}"
+      RUST_RCON_WEB: "0"
+      RUST_SERVER_STARTUP_ARGUMENTS: "-batchmode -load -nographics +app.port -1"
   native:
     installer: steamcmd
     steamAppId: 258550
     executableWindows: "RustDedicated.exe"
     executableLinux: "RustDedicated"
-    argsTemplate: "-batchmode -nographics +server.port {{PORT_GAME}} +server.queryport {{PORT_QUERY}} +rcon.ip 127.0.0.1 +rcon.port {{PORT_RCON}} +rcon.web 0 +rcon.password \"{{RCON_PASSWORD}}\" +server.hostname \"{{SERVER_NAME}}\" +server.identity \"{{SERVER_IDENTITY}}\" +server.worldsize {{WORLD_SIZE}} +server.seed {{WORLD_SEED}} +server.maxplayers {{MAX_PLAYERS}}"
+    argsTemplate: "-batchmode -nographics +server.port {{PORT_GAME}} +server.queryport {{PORT_QUERY}} +rcon.ip 127.0.0.1 +rcon.port {{PORT_RCON}} +rcon.web 0 +rcon.password \"{{RCON_PASSWORD}}\" +server.hostname \"{{SERVER_NAME}}\" +server.identity \"{{SERVER_IDENTITY}}\" +server.worldsize {{WORLD_SIZE}} +server.seed {{WORLD_SEED}} +server.maxplayers {{MAX_PLAYERS}} +app.port -1"
     saveSubdir: "server"
     envTemplate: {}
 query:

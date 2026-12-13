@@ -12,6 +12,7 @@ connectSteps:
   - "Enter {address} and click Connect (enter the password if set)."
 networkNotes:
   - "Forward UDP Game Port (default 9876) and UDP Query Port (default 9877) for external WAN connections."
+  - "Steam A2S browser/player queries on Query Port (9877) only respond when List on Steam Server Browser is enabled; private servers still accept Direct Connect via Game Port (9876) cleanly."
   - "Keep the RCON TCP port (default 25575) strictly local — never forward it on your router."
 resources:
   minRamGb: 4
@@ -41,7 +42,7 @@ ports:
     requiredForWan: false
     notes: "Local RCON admin console — do NOT forward on your router."
 runtimes:
-  preferred: native
+  preferred: docker
   docker:
     image: "trueosiris/vrising:latest"
     volumes:
@@ -112,6 +113,7 @@ configFields:
     default: ""
   - key: LIST_ON_STEAM
     label: "List on Steam Server Browser"
+    description: "Required for Steam A2S browser/player queries on Query Port (9877); set a Join Password if enabled publicly."
     type: boolean
     default: false
   - key: LIST_ON_EOS

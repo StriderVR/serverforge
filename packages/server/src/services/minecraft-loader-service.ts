@@ -35,16 +35,84 @@ export function parseMinecraftLoaderKind(raw: string | undefined | null): Minecr
   return null;
 }
 
+interface PaperFillProjectResponse {
+  versions?: Record<string, string[]> | string[];
+}
+
+interface PaperFillBuildEntry {
+  id?: number;
+  build?: number;
+  channel?: string;
+  downloads?: {
+    'server:default'?: { name?: string; url?: string };
+    application?: { name?: string; url?: string };
+  };
+}
+
+function isPrereleaseVersion(v: string): boolean {
+  return /-(?:rc|pre|snapshot|alpha|beta)/i.test(v);
+}
+
+function splitBaseAndPre(v: string): { baseNums: number[]; preNums: number[]; isPre: boolean } {
+  const dashIdx = v.search(/-(?:rc|pre|snapshot|alpha|beta)/i);
+  const baseStr = dashIdx === -1 ? v : v.slice(0, dashIdx);
+  const preStr = dashIdx === -1 ? '' : v.slice(dashIdx + 1);
+  const baseNums = baseStr.split(/[^0-9]+/).filter(Boolean).map((n) => Number.parseInt(n, 10));
+  const preNums = preStr.split(/[^0-9]+/).filter(Boolean).map((n) => Number.parseInt(n, 10));
+  return { baseNums, preNums, isPre: dashIdx !== -1 };
+}
+
 function compareSemverDesc(a: string, b: string): number {
-  const pa = a.split(/[^0-9]+/).filter(Boolean).map((n) => Number.parseInt(n, 10));
-  const pb = b.split(/[^0-9]+/).filter(Boolean).map((n) => Number.parseInt(n, 10));
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const da = pa[i] ?? 0;
-    const db = pb[i] ?? 0;
+  const va = splitBaseAndPre(a);
+  const vb = splitBaseAndPre(b);
+  const baseLen = Math.max(va.baseNums.length, vb.baseNums.length);
+  for (let i = 0; i < baseLen; i++) {
+    const da = va.baseNums[i] ?? 0;
+    const db = vb.baseNums[i] ?? 0;
+    if (da !== db) return db - da;
+  }
+  if (va.isPre !== vb.isPre) return va.isPre ? 1 : -1;
+  const preLen = Math.max(va.preNums.length, vb.preNums.length);
+  for (let i = 0; i < preLen; i++) {
+    const da = va.preNums[i] ?? 0;
+    const db = vb.preNums[i] ?? 0;
     if (da !== db) return db - da;
   }
   return b.localeCompare(a);
+}
+
+function extractPaperVersions(proj: PaperFillProjectResponse, includePrereleases = false): string[] {
+  const rawList = Array.isArray(proj.versions)
+    ? proj.versions
+    : Object.values(proj.versions ?? {}).flat();
+  const unique = Array.from(new Set(rawList.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)));
+  const filtered = includePrereleases ? unique : unique.filter((v) => !isPrereleaseVersion(v));
+  return (filtered.length > 0 ? filtered : unique).sort(compareSemverDesc);
+}
+
+function normalizePaperBuilds(raw: PaperFillBuildEntry[] | { builds?: PaperFillBuildEntry[] }): Array<
+  PaperFillBuildEntry & { resolvedId: number }
+> {
+  const list = Array.isArray(raw) ? raw : (raw.builds ?? []);
+  return list
+    .map((b) => ({ ...b, resolvedId: typeof b.id === 'number' ? b.id : b.build }))
+    .filter((b): b is PaperFillBuildEntry & { resolvedId: number } => typeof b.resolvedId === 'number')
+    .sort((a, b) => b.resolvedId - a.resolvedId);
+}
+
+function pickPreferredPaperBuild(
+  builds: Array<PaperFillBuildEntry & { resolvedId: number }>,
+  requestedLoader?: string | null
+): (PaperFillBuildEntry & { resolvedId: number }) | undefined {
+  if (requestedLoader) {
+    const exact = builds.find((b) => String(b.resolvedId) === requestedLoader);
+    if (exact) return exact;
+  }
+  return (
+    builds.find((b) => !b.channel || b.channel.toUpperCase() === 'STABLE') ??
+    builds.find((b) => b.channel?.toUpperCase() === 'BETA') ??
+    builds[0]
+  );
 }
 
 function parseXmlTagValues(xml: string, tag: string): string[] {
@@ -184,11 +252,11 @@ export class MinecraftLoaderService {
         return releases.sort(compareSemverDesc);
       }
       case 'PAPER': {
-        const proj = await this.fetchJson<{ versions?: string[] }>(
-          'https://api.papermc.io/v2/projects/paper',
+        const proj = await this.fetchJson<PaperFillProjectResponse>(
+          'https://fill.papermc.io/v3/projects/paper',
           'PaperMC'
         );
-        return [...(proj.versions ?? [])].reverse();
+        return extractPaperVersions(proj);
       }
       case 'FABRIC': {
         const games = await this.fetchJson<Array<{ version: string; stable?: boolean }>>(
@@ -234,15 +302,15 @@ export class MinecraftLoaderService {
         return [];
       case 'PAPER': {
         const res = await this.fetchImpl(
-          `https://api.papermc.io/v2/projects/paper/versions/${encodeURIComponent(targetMc)}/builds`,
+          `https://fill.papermc.io/v3/projects/paper/versions/${encodeURIComponent(targetMc)}/builds`,
           { headers: this.buildHeaders('application/json'), signal: AbortSignal.timeout(15_000) }
         );
         if (res.status === 404) return [];
         if (!res.ok) throw new Error(`PaperMC builds API error (HTTP ${res.status})`);
-        const data = (await res.json()) as { builds?: Array<{ build: number }> };
-        return (data.builds ?? [])
-          .map((b) => String(b.build))
-          .reverse();
+        const raw = (await res.json()) as PaperFillBuildEntry[] | { builds?: PaperFillBuildEntry[] };
+        return normalizePaperBuilds(raw)
+          .filter((b) => Boolean(b.downloads?.['server:default']?.url || b.downloads?.['server:default']?.name || b.downloads?.application?.name))
+          .map((b) => String(b.resolvedId));
       }
       case 'FABRIC': {
         const res = await this.fetchImpl(
@@ -352,31 +420,74 @@ export class MinecraftLoaderService {
       }
 
       case 'PAPER': {
-        const proj = await this.fetchJson<{ versions?: string[] }>(
-          'https://api.papermc.io/v2/projects/paper',
+        const proj = await this.fetchJson<PaperFillProjectResponse>(
+          'https://fill.papermc.io/v3/projects/paper',
           'PaperMC'
         );
-        const versions = proj.versions ?? [];
-        const targetVer = rawMc.toUpperCase() === 'LATEST' ? versions[versions.length - 1] : rawMc;
-        if (!targetVer || !versions.includes(targetVer)) {
-          throw new Error(`PaperMC version "${rawMc}" was not found.`);
+        const isLatest = rawMc.toUpperCase() === 'LATEST';
+        const releaseVersions = extractPaperVersions(proj, false);
+        const allVersions = extractPaperVersions(proj, true);
+
+        const fetchBuildsForVersion = async (ver: string) => {
+          const buildsRaw = await this.fetchJson<PaperFillBuildEntry[] | { builds?: PaperFillBuildEntry[] }>(
+            `https://fill.papermc.io/v3/projects/paper/versions/${encodeURIComponent(ver)}/builds`,
+            'PaperMC builds'
+          );
+          return normalizePaperBuilds(buildsRaw).filter((b) =>
+            Boolean(b.downloads?.['server:default']?.url || b.downloads?.['server:default']?.name || b.downloads?.application?.name)
+          );
+        };
+
+        let targetVer: string | undefined;
+        let builds: Array<PaperFillBuildEntry & { resolvedId: number }> = [];
+
+        if (isLatest) {
+          const candidates = (releaseVersions.length > 0 ? releaseVersions : allVersions).slice(0, 5);
+          let fallbackCandidate: { ver: string; builds: Array<PaperFillBuildEntry & { resolvedId: number }> } | null = null;
+          for (const candidateVer of candidates) {
+            const candidateBuilds = await fetchBuildsForVersion(candidateVer).catch(() => []);
+            if (candidateBuilds.length === 0) continue;
+            if (!fallbackCandidate) {
+              fallbackCandidate = { ver: candidateVer, builds: candidateBuilds };
+            }
+            const hasStable = candidateBuilds.some((b) => !b.channel || b.channel.toUpperCase() === 'STABLE');
+            if (hasStable) {
+              targetVer = candidateVer;
+              builds = candidateBuilds;
+              break;
+            }
+          }
+          if (!targetVer && fallbackCandidate) {
+            targetVer = fallbackCandidate.ver;
+            builds = fallbackCandidate.builds;
+          }
+          if (!targetVer) {
+            throw new Error('No downloadable PaperMC release builds found.');
+          }
+        } else {
+          if (!allVersions.includes(rawMc)) {
+            throw new Error(`PaperMC version "${rawMc}" was not found.`);
+          }
+          targetVer = rawMc;
+          builds = await fetchBuildsForVersion(targetVer);
         }
-        const buildsData = await this.fetchJson<{
-          builds?: Array<{ build: number; downloads?: { application?: { name?: string } } }>;
-        }>(`https://api.papermc.io/v2/projects/paper/versions/${encodeURIComponent(targetVer)}/builds`, 'PaperMC builds');
-        const builds = buildsData.builds ?? [];
-        const chosen = requestedLoader
-          ? builds.find((b) => String(b.build) === requestedLoader) ?? builds[builds.length - 1]
-          : builds[builds.length - 1];
-        const jarName = chosen?.downloads?.application?.name;
-        if (!chosen || !jarName) {
+
+        const chosen = pickPreferredPaperBuild(builds, requestedLoader);
+        const dl = chosen?.downloads?.['server:default'] ?? chosen?.downloads?.application;
+        const jarName = dl?.name;
+        const downloadUrl =
+          dl?.url ||
+          (chosen && jarName
+            ? `https://fill.papermc.io/v3/projects/paper/versions/${encodeURIComponent(targetVer)}/builds/${chosen.resolvedId}/downloads/${encodeURIComponent(jarName)}`
+            : undefined);
+        if (!chosen || !downloadUrl) {
           throw new Error(`No downloadable PaperMC JAR found for Minecraft ${targetVer}.`);
         }
         return {
           loader: 'PAPER',
           mcVersion: targetVer,
-          loaderVersion: String(chosen.build),
-          downloadUrl: `https://api.papermc.io/v2/projects/paper/versions/${encodeURIComponent(targetVer)}/builds/${chosen.build}/downloads/${encodeURIComponent(jarName)}`,
+          loaderVersion: String(chosen.resolvedId),
+          downloadUrl,
           filename: 'server.jar',
           installerKind: 'direct_jar',
           requiredJavaMajor: recommendJavaMajorForMcVersion(targetVer),

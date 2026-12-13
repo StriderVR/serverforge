@@ -1,14 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import Docker from 'dockerode';
 import type { GameTemplate, InstanceRuntimeStats, ServerInstance } from '@serverforge/shared';
 import { buildTemplateVariables, renderTemplateString } from '../catalog/catalog-service.js';
 import type { QueryService } from '../query/query-service.js';
+import {
+  applyCustomModpackZip,
+  CUSTOM_PACK_METADATA_FILE,
+  deleteStagedModpack,
+  getStagedModpacksDir,
+  readStagedModpackFilename,
+  resolveStagedModpackPath,
+  STAGED_SOURCE_PREFIX,
+} from '../services/custom-modpack-service.js';
 import type { RuntimeAdapter, RuntimeStartResult } from './runtime-adapter.js';
+import { validateValheimPassword, writeVRisingSettingsJson } from './steamcmd-helper.js';
 
 export function buildDockerPortBindings(
-  instance: Pick<ServerInstance, 'ports'>,
-  template: Pick<GameTemplate, 'ports'>
+  instance: Pick<ServerInstance, 'ports'> & Partial<Pick<ServerInstance, 'gameId' | 'config'>>,
+  template: Pick<GameTemplate, 'ports'> & Partial<Pick<GameTemplate, 'id'>>
 ): {
   exposedPorts: Record<string, Record<string, never>>;
   portBindings: Record<string, Array<{ HostIp?: string; HostPort: string }>>;
@@ -16,7 +28,15 @@ export function buildDockerPortBindings(
   const exposedPorts: Record<string, Record<string, never>> = {};
   const portBindings: Record<string, Array<{ HostIp?: string; HostPort: string }>> = {};
 
+  const gameId = template.id ?? instance.gameId ?? '';
+  const isWindroseInvite =
+    gameId === 'windrose' &&
+    String(instance.config?.CONNECTION_MODE ?? 'invite').trim().toLowerCase() !== 'direct';
+
   for (const portSpec of template.ports) {
+    if (isWindroseInvite && !portSpec.internalOnly) {
+      continue;
+    }
     const allocatedPort = instance.ports[portSpec.key] ?? portSpec.defaultPort;
     const protocols = portSpec.protocol === 'both' ? ['tcp', 'udp'] : [portSpec.protocol];
     for (const proto of protocols) {
@@ -33,15 +53,83 @@ export function buildDockerPortBindings(
   return { exposedPorts, portBindings };
 }
 
+/**
+ * Prepares host-mounted config files before Docker container creation for games whose container
+ * images rely on persistent JSON/INI config files or strict startup password validation.
+ */
+export function prepareDockerContainerFiles(
+  instance: ServerInstance,
+  template: GameTemplate,
+  instanceDir: string,
+  onLog: (line: string) => void
+): void {
+  if (template.id === 'valheim') {
+    const serverName = String(instance.config.SERVER_NAME ?? instance.name).trim() || 'ServerForge Valheim';
+    const password = String(instance.config.SERVER_PASS ?? '');
+    validateValheimPassword(serverName, password);
+    return;
+  }
+
+  if (template.id === 'v-rising') {
+    writeVRisingSettingsJson(instanceDir, instance, {
+      persistentDataDir: path.join(instanceDir, 'saves'),
+    });
+    onLog('[V Rising] Synced ServerHostSettings.json & ServerGameSettings.json for Docker.');
+    return;
+  }
+
+  if (template.id === 'factorio') {
+    const cfgDir = path.join(instanceDir, 'factorio', 'config');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    const settingsPath = path.join(cfgDir, 'server-settings.json');
+    let existing: Record<string, unknown> = {};
+    if (fs.existsSync(settingsPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          existing = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // overwrite malformed JSON cleanly
+      }
+    }
+    const merged: Record<string, unknown> = {
+      name: instance.name || 'ServerForge Factorio',
+      description: 'Hosted on demand via ServerForge',
+      tags: ['serverforge'],
+      visibility: { public: false, lan: true },
+      require_user_verification: true,
+      auto_pause: true,
+      autosave_interval: 10,
+      autosave_slots: 5,
+      ...existing,
+      max_players: Number(instance.config.MAX_PLAYERS ?? 10),
+      game_password: String(instance.config.SERVER_PASSWORD ?? ''),
+    };
+    fs.writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+    const rconPass = String(instance.config.RCON_PASSWORD ?? '').trim();
+    if (rconPass) {
+      fs.writeFileSync(path.join(cfgDir, 'rconpw'), `${rconPass}\n`, 'utf8');
+    }
+    onLog('[Factorio] Synced server-settings.json & rconpw for Docker.');
+  }
+}
+
 export class DockerRuntimeAdapter implements RuntimeAdapter {
   public readonly kind = 'docker' as const;
   private readonly docker: Docker;
   private readonly activeLogStreams = new Map<string, NodeJS.ReadableStream>();
+  private beforeStartHook?: (
+    instance: ServerInstance,
+    template: GameTemplate,
+    onLog: (line: string) => void
+  ) => Promise<void>;
 
   constructor(
     private readonly queryService: QueryService,
     private readonly getGlobalVars: () => Record<string, string> = () => ({}),
-    dockerOptions?: Docker.DockerOptions
+    dockerOptions?: Docker.DockerOptions,
+    private readonly dataDir?: string
   ) {
     this.docker = new Docker(
       dockerOptions ??
@@ -49,6 +137,12 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
           ? { socketPath: '//./pipe/docker_engine' }
           : { socketPath: '/var/run/docker.sock' })
     );
+  }
+
+  setBeforeStartHook(
+    hook: (instance: ServerInstance, template: GameTemplate, onLog: (line: string) => void) => Promise<void>
+  ): void {
+    this.beforeStartHook = hook;
   }
 
   async isAvailable(): Promise<boolean> {
@@ -60,16 +154,33 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
     }
   }
 
+  async getDockerVersion(): Promise<string | null> {
+    try {
+      const info = (await Promise.race([
+        this.docker.version(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 3500)),
+      ])) as { Version?: string } | undefined;
+      return typeof info?.Version === 'string' && info.Version.trim() ? info.Version.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
   private containerName(instance: ServerInstance): string {
     return `serverforge-${instance.slug}`;
   }
 
-  private async pullImageIfNeeded(image: string, onLog: (line: string) => void): Promise<void> {
+  private async pullImageIfNeeded(
+    image: string,
+    onLog: (line: string) => void,
+    onStatus?: (status: 'installing' | 'starting') => void
+  ): Promise<void> {
     try {
       await this.docker.getImage(image).inspect();
       onLog(`[Docker] Image ${image} is ready locally.`);
       return;
     } catch {
+      onStatus?.('installing');
       onLog(`[Docker] Pulling image ${image} (first-time setup may take a few minutes)...`);
     }
 
@@ -83,6 +194,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
             if (finishErr) reject(finishErr);
             else {
               onLog(`[Docker] Finished pulling ${image}.`);
+              onStatus?.('starting');
               resolve();
             }
           },
@@ -95,6 +207,105 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         );
       });
     });
+  }
+
+  private async prepareDockerCustomModpack(
+    instance: ServerInstance,
+    template: GameTemplate,
+    instanceDir: string,
+    onLog: (line: string) => void,
+    onStatus?: (status: 'installing' | 'starting') => void
+  ): Promise<void> {
+    if (template.id !== 'minecraft-custom') return;
+    const packSource = String(instance.config.CUSTOM_PACK_SOURCE ?? '').trim();
+    if (!packSource) return;
+
+    const serverDir = path.join(instanceDir, 'data');
+    const metaPath = path.join(serverDir, CUSTOM_PACK_METADATA_FILE);
+    if (fs.existsSync(metaPath)) return;
+
+    onStatus?.('installing');
+    const stagingRoot = getStagedModpacksDir(
+      this.dataDir ?? path.dirname(path.dirname(instanceDir))
+    );
+    const stagedPath = resolveStagedModpackPath(packSource, stagingRoot);
+
+    if (stagedPath) {
+      if (!fs.existsSync(stagedPath)) {
+        throw new Error(
+          'Staged custom modpack upload was not found (it may have expired or already been installed). Re-upload your .zip in Manage -> Mods / Plugins / Datapacks.'
+        );
+      }
+      const uploadId = packSource.slice(STAGED_SOURCE_PREFIX.length).trim();
+      const origFilename = readStagedModpackFilename(uploadId, stagingRoot) ?? 'custom-modpack.zip';
+      await applyCustomModpackZip({
+        zipPath: stagedPath,
+        serverDir,
+        filename: origFilename,
+        mode: 'replace',
+        source: packSource,
+        onLog,
+      });
+      try {
+        deleteStagedModpack(uploadId, stagingRoot);
+      } catch {
+        // non-fatal
+      }
+      return;
+    }
+
+    if (/^https?:\/\//i.test(packSource)) {
+      fs.mkdirSync(serverDir, { recursive: true });
+      const tmpZip = path.join(serverDir, '.serverforge-custom-download.zip');
+      try {
+        onLog('[Custom Modpack] Downloading custom modpack ZIP...');
+        const res = await fetch(packSource, { redirect: 'follow' });
+        if (!res.ok || !res.body) {
+          throw new Error(`HTTP ${res.status} downloading custom modpack ZIP`);
+        }
+        const reader = Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream<Uint8Array>);
+        await pipeline(reader, fs.createWriteStream(tmpZip));
+        let urlFilename = 'custom-modpack.zip';
+        try {
+          const parsedUrl = new URL(packSource);
+          const base = path.posix.basename(parsedUrl.pathname);
+          if (base && base.toLowerCase().endsWith('.zip')) urlFilename = base;
+        } catch {
+          // keep default filename
+        }
+        await applyCustomModpackZip({
+          zipPath: tmpZip,
+          serverDir,
+          filename: urlFilename,
+          mode: 'replace',
+          source: packSource,
+          onLog,
+        });
+      } finally {
+        fs.rmSync(tmpZip, { force: true });
+      }
+      return;
+    }
+
+    if (fs.existsSync(packSource)) {
+      const st = fs.statSync(packSource);
+      if (!st.isFile() || !packSource.toLowerCase().endsWith('.zip')) {
+        throw new Error(
+          'CUSTOM_PACK_SOURCE must point to a .zip archive. To host an existing unpacked folder on disk, use Smart Server Import.'
+        );
+      }
+      await applyCustomModpackZip({
+        zipPath: packSource,
+        serverDir,
+        filename: path.basename(packSource),
+        mode: 'replace',
+        source: packSource,
+        onLog,
+      });
+      return;
+    }
+
+    throw new Error(`Custom modpack source not found: ${packSource}`);
   }
 
   resolveImage(instance: ServerInstance, template: GameTemplate): string {
@@ -110,7 +321,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
     return renderTemplateString(dockerSpec.image, vars) || dockerSpec.image;
   }
 
-  buildContainerEnv(instance: ServerInstance, template: GameTemplate): string[] {
+  buildContainerEnv(instance: ServerInstance, template: GameTemplate, instanceDir?: string): string[] {
     const dockerSpec = template.runtimes.docker;
     if (!dockerSpec) return [];
     const vars = buildTemplateVariables({
@@ -118,14 +329,83 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       ports: instance.ports,
       memoryLimitMb: instance.memoryLimitMb,
     });
-    const env: string[] = [];
+    const envMap = new Map<string, string>();
     for (const [k, v] of Object.entries(dockerSpec.envTemplate)) {
       const rendered = renderTemplateString(v, vars);
       if (rendered !== '') {
-        env.push(`${k}=${rendered}`);
+        envMap.set(k, rendered);
       }
     }
-    return env;
+
+    if (template.id === 'valheim') {
+      envMap.set('SERVER_PUBLIC', Boolean(instance.config.PUBLIC_SERVER) ? '1' : '0');
+      const valheimArgs: string[] = [];
+      if (Boolean(instance.config.CROSSPLAY)) {
+        valheimArgs.push('-crossplay');
+      }
+      const preset = String(instance.config.WORLD_PRESET ?? 'normal').trim().toLowerCase();
+      if (preset && preset !== 'normal') {
+        valheimArgs.push('-preset', preset);
+      }
+      const saveInterval = Number(instance.config.SAVE_INTERVAL);
+      if (Number.isFinite(saveInterval) && saveInterval > 0) {
+        valheimArgs.push('-saveinterval', String(Math.min(7200, Math.max(300, Math.floor(saveInterval)))));
+      }
+      if (valheimArgs.length > 0) {
+        envMap.set('SERVER_ARGS', valheimArgs.join(' '));
+      }
+    } else if (template.id === 'satisfactory') {
+      const reliablePort = instance.ports.reliable ?? 8888;
+      if (!envMap.has('SERVERMESSAGINGPORT')) {
+        envMap.set('SERVERMESSAGINGPORT', String(reliablePort));
+      }
+    } else if (template.id === 'rust') {
+      envMap.set('RUST_RCON_WEB', '0');
+      if (!envMap.has('RUST_SERVER_STARTUP_ARGUMENTS')) {
+        envMap.set('RUST_SERVER_STARTUP_ARGUMENTS', '-batchmode -load -nographics +app.port -1');
+      }
+    } else if (template.id === 'palworld') {
+      const gamePort = instance.ports.game ?? 8211;
+      if (!envMap.has('PUBLIC_PORT')) {
+        envMap.set('PUBLIC_PORT', String(gamePort));
+      }
+    } else if (template.id === 'project-zomboid') {
+      envMap.set('UPNP', 'false');
+    } else if (template.id === 'factorio') {
+      if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() > 0) {
+        if (!envMap.has('PUID')) envMap.set('PUID', String(process.getuid()));
+        if (!envMap.has('PGID') && typeof process.getgid === 'function') envMap.set('PGID', String(process.getgid()));
+      }
+    } else if (template.id === 'minecraft-custom') {
+      const currentType = String(envMap.get('TYPE') ?? '').trim().toUpperCase();
+      if (currentType === 'AUTO_DETECT') {
+        const dataPath = instanceDir ? path.join(instanceDir, 'data') : '';
+        if (dataPath && fs.existsSync(path.join(dataPath, 'libraries', 'net', 'neoforged'))) {
+          envMap.set('TYPE', 'NEOFORGE');
+        } else if (dataPath && fs.existsSync(path.join(dataPath, 'libraries', 'net', 'minecraftforge'))) {
+          envMap.set('TYPE', 'FORGE');
+        } else if (dataPath && fs.existsSync(dataPath)) {
+          const jars = fs
+            .readdirSync(dataPath, { withFileTypes: true })
+            .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.jar'))
+            .map((e) => e.name);
+          const fabricJar = jars.find((j) => /^fabric-server/i.test(j));
+          const customJar = jars.find((j) => !/installer\.jar$/i.test(j));
+          if (fabricJar) {
+            envMap.set('TYPE', 'FABRIC');
+          } else if (customJar) {
+            envMap.set('TYPE', 'CUSTOM');
+            envMap.set('CUSTOM_SERVER', `/data/${customJar}`);
+          } else {
+            envMap.set('TYPE', 'FORGE');
+          }
+        } else {
+          envMap.set('TYPE', 'FORGE');
+        }
+      }
+    }
+
+    return Array.from(envMap.entries()).map(([k, v]) => `${k}=${v}`);
   }
 
   async start(
@@ -133,17 +413,13 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
     template: GameTemplate,
     instanceDir: string,
     onLog: (line: string) => void,
-    onExit: (code: number | null) => void
+    onExit: (code: number | null) => void,
+    onStatus?: (status: 'installing' | 'starting') => void
   ): Promise<RuntimeStartResult> {
     const dockerSpec = template.runtimes.docker;
     if (!dockerSpec) {
       throw new Error(`Game template "${template.name}" does not define a Docker runtime.`);
     }
-
-    const image = this.resolveImage(instance, template);
-    await this.pullImageIfNeeded(image, onLog);
-
-    const env = this.buildContainerEnv(instance, template);
 
     const binds: string[] = [];
     for (const vol of dockerSpec.volumes) {
@@ -152,7 +428,20 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       binds.push(`${hostPath}:${vol.containerPath}`);
     }
 
+    prepareDockerContainerFiles(instance, template, instanceDir, onLog);
+    await this.prepareDockerCustomModpack(instance, template, instanceDir, onLog, onStatus);
+
+    const image = this.resolveImage(instance, template);
+    await this.pullImageIfNeeded(image, onLog, onStatus);
+
+    const env = this.buildContainerEnv(instance, template, instanceDir);
+
     const { exposedPorts, portBindings } = buildDockerPortBindings(instance, template);
+
+    if (this.beforeStartHook) {
+      await this.beforeStartHook(instance, template, onLog);
+    }
+    onStatus?.('starting');
 
     // Remove previous stopped container with the same name so config/ports stay fresh
     const name = this.containerName(instance);

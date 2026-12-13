@@ -93,9 +93,17 @@ export function HowToConnectTab({
     [guide]
   );
 
+  const connectionMode = detail.connectionMode ?? guide?.connectionMode ?? 'direct';
+  const liveJoinCode = detail.liveJoinCode ?? guide?.liveJoinCode ?? null;
+  const joinCodeLabel =
+    detail.joinCodeLabel ??
+    guide?.joinCodeLabel ??
+    (connectionMode === 'crossplay' ? 'Crossplay Join Code' : 'Invite Code');
+  const isRelayMode = connectionMode === 'invite_code' || connectionMode === 'crossplay';
+
   const hasJoinPassword = useMemo(() => {
     const cfg = detail.config ?? {};
-    const passwordKeys = ['SERVER_PASSWORD', 'GAME_PASSWORD', 'JOIN_PASSWORD'];
+    const passwordKeys = ['SERVER_PASSWORD', 'SERVER_PASS', 'GAME_PASSWORD', 'JOIN_PASSWORD'];
     return passwordKeys.some((k) => {
       const val = cfg[k];
       return typeof val === 'string' && val.trim().length > 0;
@@ -115,6 +123,8 @@ export function HowToConnectTab({
         port: primaryPort,
         hasPublicHost: addressMode === 'lan' ? Boolean(lanHost) : hasPublicHost,
         hasJoinPassword,
+        connectionMode,
+        liveJoinCode,
       }),
     [
       gameName,
@@ -127,6 +137,8 @@ export function HowToConnectTab({
       lanHost,
       hasPublicHost,
       hasJoinPassword,
+      connectionMode,
+      liveJoinCode,
     ]
   );
 
@@ -141,8 +153,21 @@ export function HowToConnectTab({
           .filter((p) => p.exposure !== 'optional_query')
           .map((p) => ({ label: p.label, port: p.port, protocol: p.protocol })),
         hasJoinPassword,
+        connectionMode,
+        liveJoinCode,
+        joinCodeLabel,
       }),
-    [detail.name, gameName, activeAddress, steps, externalPorts, hasJoinPassword]
+    [
+      detail.name,
+      gameName,
+      activeAddress,
+      steps,
+      externalPorts,
+      hasJoinPassword,
+      connectionMode,
+      liveJoinCode,
+      joinCodeLabel,
+    ]
   );
 
   const handleCopy = async (key: string, text: string, label: string) => {
@@ -210,7 +235,7 @@ export function HowToConnectTab({
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {!hasPublicHost && (
+          {!hasPublicHost && connectionMode === 'direct' && (
             <div className="alert-banner alert-warn">
               <AlertTriangle size={15} />
               <div style={{ flex: 1 }}>
@@ -240,6 +265,50 @@ export function HowToConnectTab({
             </div>
           )}
 
+          {isRelayMode && (
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 10,
+                border: '1px solid var(--accent, #3b82f6)',
+                background: 'var(--bg-elevated, rgba(255,255,255,0.03))',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>
+                  {joinCodeLabel}{' '}
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 400 }}>
+                    {connectionMode === 'invite_code'
+                      ? '(NAT Punch-Through — no router port forwarding needed)'
+                      : '(PlayFab Crossplay Relay — works on PC & Xbox / Game Pass)'}
+                  </span>
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <code className="mono" style={{ fontSize: 16 }}>
+                    {liveJoinCode ??
+                      (detail.status === 'running'
+                        ? 'Waiting for code from server console…'
+                        : 'Start the server to generate live code')}
+                  </code>
+                </div>
+              </div>
+              {liveJoinCode && (
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void handleCopy('joinCode', liveJoinCode, joinCodeLabel)}
+                >
+                  {copiedKey === 'joinCode' ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedKey === 'joinCode' ? 'Copied Code' : `Copy ${joinCodeLabel}`}
+                </button>
+              )}
+            </div>
+          )}
+
           <div
             style={{
               display: 'grid',
@@ -248,47 +317,49 @@ export function HowToConnectTab({
             }}
           >
             {/* WAN / Online Address Card */}
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 10,
-                border:
-                  addressMode === 'wan'
-                    ? '1px solid var(--accent, #3b82f6)'
-                    : '1px solid var(--border-subtle, rgba(255,255,255,0.08))',
-                background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
-                  <Globe size={14} /> Online / Friends (WAN)
-                </span>
-                <button
-                  className={`btn btn-sm ${addressMode === 'wan' ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => setAddressMode('wan')}
-                >
-                  {addressMode === 'wan' ? 'Using in Steps' : 'Use in Steps'}
-                </button>
+            {connectionMode !== 'invite_code' && (
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 10,
+                  border:
+                    addressMode === 'wan'
+                      ? '1px solid var(--accent, #3b82f6)'
+                      : '1px solid var(--border-subtle, rgba(255,255,255,0.08))',
+                  background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
+                    <Globe size={14} /> {connectionMode === 'crossplay' ? 'PC Direct Connect (Optional)' : 'Online / Friends (WAN)'}
+                  </span>
+                  <button
+                    className={`btn btn-sm ${addressMode === 'wan' ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => setAddressMode('wan')}
+                  >
+                    {addressMode === 'wan' ? 'Using in Steps' : 'Use in Steps'}
+                  </button>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <code className="mono" style={{ fontSize: 14, wordBreak: 'break-all' }}>
+                    {wanAddress}
+                  </code>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void handleCopy('wan', wanAddress, 'Online Join Address')}
+                  >
+                    {copiedKey === 'wan' ? <Check size={13} /> : <Copy size={13} />}
+                    {copiedKey === 'wan' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Share this address with friends joining over the internet.
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <code className="mono" style={{ fontSize: 14, wordBreak: 'break-all' }}>
-                  {wanAddress}
-                </code>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => void handleCopy('wan', wanAddress, 'Online Join Address')}
-                >
-                  {copiedKey === 'wan' ? <Check size={13} /> : <Copy size={13} />}
-                  {copiedKey === 'wan' ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                Share this address with friends joining over the internet.
-              </div>
-            </div>
+            )}
 
             {/* LAN / Home Wi-Fi Address Card */}
             <div
@@ -366,7 +437,7 @@ export function HowToConnectTab({
             ))}
           </ol>
 
-          {externalPorts.length > 0 && (
+          {connectionMode !== 'invite_code' && externalPorts.length > 0 && (
             <div style={{ marginTop: 18 }}>
               <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 8, color: 'var(--text-secondary)' }}>
                 Required External Ports (Local-only RCON / REST ports are hidden for security)

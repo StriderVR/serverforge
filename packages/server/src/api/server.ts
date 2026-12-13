@@ -41,6 +41,7 @@ import {
   type ArkModEntry,
   type ArkModsResponse,
   type DiagnosticLevel,
+  type DockerSetupActionResult,
   type PalworldLiveStatusResponse,
   type SatisfactoryApiStatusResponse,
   type WsServerEvent,
@@ -67,6 +68,12 @@ import {
   shutdownPalworldRest,
 } from '../query/palworld-rest.js';
 import { QueryService } from '../query/query-service.js';
+import {
+  installDockerRuntime,
+  probeDockerReadiness,
+  startDockerDaemon,
+  type DockerSetupOptions,
+} from '../runtimes/docker-setup-helper.js';
 import {
   enableWindowsWslRuntime,
   normalizeFactorioSourceInput,
@@ -205,6 +212,7 @@ export interface CreateAppOptions extends Partial<AppConfig> {
   windowsToastExecImpl?: WindowsToastExecFn;
   palworldLocalAppDataOverride?: string;
   zomboidSteamCmdRunner?: ZomboidSteamCmdRunner;
+  dockerSetupOptions?: DockerSetupOptions;
 }
 
 export interface ServerForgeApp {
@@ -261,6 +269,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     windowsToastExecImpl,
     palworldLocalAppDataOverride,
     zomboidSteamCmdRunner,
+    dockerSetupOptions,
     ...configOverrides
   } = overrides;
   const config = loadConfig(configOverrides);
@@ -316,7 +325,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     curseforge,
     fetchImpl,
     modrinth,
-    config.dataDir
+    config.dataDir,
+    dockerSetupOptions
   );
 
   let discordStatusFn = () => ({ connected: false, botTag: null as string | null });
@@ -343,6 +353,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     fetchImpl,
     execImpl: firewallExecImpl,
     probePollDelayMs,
+    upnp,
+    queryService,
   });
   const diagnostics = new DiagnosticsService(config, db, telemetry);
   const vaultStatus = secretVault.getStatus();
@@ -1265,7 +1277,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     const { id } = req.params as { id: string };
     const inst = orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    return connectivity.buildNetworkGuide(inst);
+    return connectivity.buildNetworkGuide(inst, orchestrator.getJoinAddressInfo(inst));
   });
 
   app.get('/api/instances/:id/firewall', { preHandler: requireAuth }, async (req, reply) => {
@@ -1609,6 +1621,77 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       source: 'web',
       action: 'factorio:install_runtime',
       details: `ok=${result.ok}, needsReboot=${result.needsReboot}, method=${result.method}, wslState=${result.wslState}`,
+    });
+    return result;
+  });
+
+  // --- Docker Auto-Setup & Daemon Lifecycle ---
+  let dockerRebootPending = false;
+  let dockerInstallInFlight: Promise<DockerSetupActionResult> | null = null;
+
+  const buildDockerSetupOpts = (): DockerSetupOptions => ({
+    platform: platformOverride,
+    runtimeMode: config.runtimeMode,
+    isAdmin: isElevatedAdmin,
+    rebootPending: dockerRebootPending,
+    toolsDir: config.toolsDir,
+    tmpDir: path.join(config.dataDir, 'tmp'),
+    execWsl: factorioProbeOptions?.execWsl,
+    pingDocker: async () => {
+      const version = await runtimeManager.docker.getDockerVersion();
+      if (version !== null) return { ok: true, version };
+      return { ok: await runtimeManager.docker.isAvailable(), version: null };
+    },
+    ...dockerSetupOptions,
+  });
+  runtimeManager.setDockerSetupOptions(buildDockerSetupOpts());
+
+  app.get('/api/system/docker/status', { preHandler: requireAuth }, async () => {
+    const status = await probeDockerReadiness(buildDockerSetupOpts());
+    if (status.ready && dockerRebootPending) {
+      dockerRebootPending = false;
+      runtimeManager.setDockerSetupOptions(buildDockerSetupOpts());
+    }
+    return status;
+  });
+
+  app.post('/api/system/docker/start', { preHandler: requireAuth }, async (req) => {
+    const result = await startDockerDaemon(buildDockerSetupOpts());
+    if (result.ok && dockerRebootPending) {
+      dockerRebootPending = false;
+      runtimeManager.setDockerSetupOptions(buildDockerSetupOpts());
+    }
+    db.addAuditLog({
+      actor: req.authUser?.username || 'admin',
+      source: 'web',
+      action: 'docker:start_runtime',
+      details: `ok=${result.ok}, state=${result.state}, method=${result.method}`,
+    });
+    return result;
+  });
+
+  app.post('/api/system/docker/install', { preHandler: requireAuth }, async (req) => {
+    if (!dockerInstallInFlight) {
+      dockerInstallInFlight = (async () => {
+        const result = await installDockerRuntime(buildDockerSetupOpts());
+        if (result.ok && result.needsReboot) {
+          dockerRebootPending = true;
+          runtimeManager.setDockerSetupOptions(buildDockerSetupOpts());
+        } else if (result.ok && !result.needsReboot && dockerRebootPending) {
+          dockerRebootPending = false;
+          runtimeManager.setDockerSetupOptions(buildDockerSetupOpts());
+        }
+        return result;
+      })().finally(() => {
+        dockerInstallInFlight = null;
+      });
+    }
+    const result = await dockerInstallInFlight;
+    db.addAuditLog({
+      actor: req.authUser?.username || 'admin',
+      source: 'web',
+      action: 'docker:install_runtime',
+      details: `ok=${result.ok}, needsReboot=${result.needsReboot}, state=${result.state}, method=${result.method}`,
     });
     return result;
   });
@@ -4728,10 +4811,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     syncSleepGuardState();
     broadcast({
       type: 'instance:update',
-      instance: {
-        ...instance,
-        config: secretVault.sanitizeInstanceConfigForApi(instance.config),
-      },
+      instance: withJoinInfo(instance),
     });
   });
   orchestrator.on('instance:deleted', (instanceId) => {

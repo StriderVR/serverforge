@@ -621,9 +621,22 @@ export function buildRustNativeLaunchPlan(
     String(worldSeed),
     '+server.maxplayers',
     String(maxPlayers),
+    '+app.port',
+    '-1',
   ];
 
-  return { exe: exePath, args };
+  const extraEnv: NodeJS.ProcessEnv = { SteamAppId: '252490' };
+  if (platform !== 'win32') {
+    const pluginDir = path.join(serverDir, 'RustDedicated_Data', 'Plugins');
+    const pluginArchDir = path.join(pluginDir, 'x86_64');
+    const libParts = [serverDir, pluginDir, pluginArchDir];
+    if (process.env.LD_LIBRARY_PATH) {
+      libParts.push(process.env.LD_LIBRARY_PATH);
+    }
+    extraEnv.LD_LIBRARY_PATH = libParts.join(':');
+  }
+
+  return { exe: exePath, args, extraEnv };
 }
 
 export interface WindroseDescriptionSyncResult {
@@ -736,6 +749,55 @@ export function buildWindroseNativeLaunchPlan(
   return { exe: found, args };
 }
 
+export interface WindroseDescriptionSnapshot {
+  inviteCode: string | null;
+  useDirectConnection: boolean | null;
+}
+
+/**
+ * Safely reads `R5/ServerDescription.json` to inspect Windrose's auto-generated or synced
+ * `InviteCode` and `UseDirectConnection` state without throwing on missing or partial files.
+ */
+export function readWindroseServerDescription(serverDir: string): WindroseDescriptionSnapshot | null {
+  const descPath = path.join(serverDir, 'R5', 'ServerDescription.json');
+  if (!fs.existsSync(descPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(descPath, 'utf8')) as {
+      ServerDescription_Persistent?: Record<string, unknown>;
+    } | null;
+    const persistent = parsed?.ServerDescription_Persistent;
+    if (!persistent || typeof persistent !== 'object' || Array.isArray(persistent)) {
+      return null;
+    }
+    const rawCode = typeof persistent.InviteCode === 'string' ? persistent.InviteCode.trim() : '';
+    const useDirect =
+      typeof persistent.UseDirectConnection === 'boolean' ? persistent.UseDirectConnection : null;
+    return {
+      inviteCode: rawCode || null,
+      useDirectConnection: useDirect,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates Valheim's hard server password rules before launch:
+ * - Password must be at least 5 characters
+ * - Password cannot appear as a substring of the Server Name
+ */
+export function validateValheimPassword(serverName: string, password: string): void {
+  const cleanPass = password.trim();
+  if (cleanPass.length < 5) {
+    throw new Error('Valheim requires a Join Password of at least 5 characters (check SERVER_PASS in Configuration).');
+  }
+  if (serverName.toLowerCase().includes(cleanPass.toLowerCase())) {
+    throw new Error(
+      'Valheim prohibits the Join Password from appearing inside the Server Name. Change either SERVER_NAME or SERVER_PASS in Configuration.'
+    );
+  }
+}
+
 /**
  * Builds the direct native launch plan for Valheim Dedicated Server (`valheim_server.exe` / `valheim_server.x86_64`),
  * wiring `-savedir`, `-public`, optional `-crossplay`, `-preset`, and `-saveinterval`.
@@ -762,6 +824,7 @@ export function buildValheimNativeLaunchPlan(
   const serverName = stripLineBreaks(String(instance.config.SERVER_NAME ?? instance.name)) || 'ServerForge Valheim';
   const worldName = stripLineBreaks(String(instance.config.WORLD_NAME ?? 'Midgard')) || 'Midgard';
   const password = stripLineBreaks(String(instance.config.SERVER_PASS ?? ''));
+  validateValheimPassword(serverName, password);
   const portGame = instance.ports.game ?? 2456;
   const isPublic = Boolean(instance.config.PUBLIC_SERVER) ? '1' : '0';
   const crossplay = Boolean(instance.config.CROSSPLAY);
@@ -811,9 +874,11 @@ export function buildValheimNativeLaunchPlan(
  */
 export function writeVRisingSettingsJson(
   serverDir: string,
-  instance: ServerInstance
+  instance: ServerInstance,
+  options: { persistentDataDir?: string } = {}
 ): { hostSettingsPath: string; gameSettingsPath: string } {
-  const settingsDir = path.join(serverDir, 'saves', 'Settings');
+  const persistentRoot = options.persistentDataDir ?? path.join(serverDir, 'saves');
+  const settingsDir = path.join(persistentRoot, 'Settings');
   fs.mkdirSync(settingsDir, { recursive: true });
   const defaultSettingsDir = path.join(serverDir, 'VRisingServer_Data', 'StreamingAssets', 'Settings');
 
@@ -949,6 +1014,7 @@ export function writeProjectZomboidServerIni(serverDir: string, instance: Server
     ['PauseEmpty', Boolean(instance.config.PAUSE_EMPTY ?? true) ? 'true' : 'false'],
     ['Public', Boolean(instance.config.PUBLIC_SERVER) ? 'true' : 'false'],
     ['Open', 'true'],
+    ['UPnP', 'false'],
     ['WorkshopItems', stripLineBreaks(String(instance.config.WORKSHOP_ITEMS ?? ''))],
     ['Mods', formattedMods],
   ]);

@@ -256,4 +256,79 @@ describe('NativeProcessRuntimeAdapter Real Child Process Lifecycle', () => {
     expect(logs.some((l) => l.includes('Graceful shutdown timed out; terminating process tree'))).toBe(true);
     expect(await adapter.isRunning(instance)).toBe(false);
   }, 15_000);
+
+  it.runIf(process.platform !== 'win32')(
+    'kills shell-wrapper grandchild processes cleanly on stop without leaving orphans',
+    async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-native-pgid-'));
+      const serverDir = path.join(tmpDir, 'server');
+      fs.mkdirSync(serverDir, { recursive: true });
+
+      const grandchildPidFile = path.join(serverDir, 'grandchild.pid');
+      const grandchildScript = path.join(serverDir, 'grandchild.mjs');
+      fs.writeFileSync(
+        grandchildScript,
+        [
+          `import fs from 'node:fs';`,
+          `fs.writeFileSync(${JSON.stringify(grandchildPidFile)}, String(process.pid), 'utf8');`,
+          `console.log('GRANDCHILD_READY');`,
+          `setInterval(() => {}, 1000);`,
+        ].join('\n'),
+        'utf8'
+      );
+
+      const wrapperScript = path.join(serverDir, 'wrapper.sh');
+      fs.writeFileSync(
+        wrapperScript,
+        [
+          '#!/bin/sh',
+          `node ${JSON.stringify(grandchildScript)} &`,
+          'wait',
+        ].join('\n'),
+        { encoding: 'utf8', mode: 0o755 }
+      );
+
+      const adapter = new NativeProcessRuntimeAdapter(path.join(tmpDir, 'tools'), new QueryService());
+      const instance = makeInstance('native-wrapper-pgid');
+      const template = makeNativeStubTemplate('wrapper.sh', 5);
+      template.runtimes.native!.executableLinux = '/bin/sh';
+      template.runtimes.native!.argsTemplate = wrapperScript;
+      template.lifecycle.saveMethod = 'none';
+
+      cleanups.push(async () => {
+        if (fs.existsSync(grandchildPidFile)) {
+          const gpid = Number.parseInt(fs.readFileSync(grandchildPidFile, 'utf8').trim(), 10);
+          if (Number.isFinite(gpid) && gpid > 0) {
+            try {
+              process.kill(gpid, 'SIGKILL');
+            } catch {
+              // already gone
+            }
+          }
+        }
+        await adapter.remove(instance).catch(() => {});
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      });
+
+      const logs: string[] = [];
+      await adapter.start(instance, template, tmpDir, (l) => logs.push(l), () => {});
+      await waitFor(() => logs.some((l) => l.includes('GRANDCHILD_READY')) && fs.existsSync(grandchildPidFile), 8_000);
+      const grandchildPid = Number.parseInt(fs.readFileSync(grandchildPidFile, 'utf8').trim(), 10);
+      expect(grandchildPid).toBeGreaterThan(0);
+
+      await adapter.stop(instance, template, (l) => logs.push(l));
+
+      const isAlive = (pid: number) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      await waitFor(() => !isAlive(grandchildPid), 5_000);
+      expect(isAlive(grandchildPid)).toBe(false);
+    },
+    15_000
+  );
 });

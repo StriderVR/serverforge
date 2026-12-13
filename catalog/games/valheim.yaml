@@ -13,6 +13,7 @@ connectSteps:
 networkNotes:
   - "Valheim requires UDP ports 2456–2458 (or your custom Game Port through Game Port + 2) forwarded for direct IP / Steam connections."
   - "Enabling Crossplay (-crossplay) uses PlayFab relay join codes in addition to direct IP."
+  - "Steam A2S browser/player queries on Game Port + 1 (2457) only respond when List on Public Server Browser (-public 1) is enabled; private (-public 0) still accepts Direct IP joins cleanly and your Join Password is always required."
   - "Join password must be at least 5 characters and must not appear inside the Server Name."
 resources:
   minRamGb: 4
@@ -33,6 +34,7 @@ ports:
     protocol: udp
     requiredForWan: true
     alternatePortHint: 2467
+    relativeToPrimaryOffset: 1
     notes: "Steam server browser query UDP port (Game Port + 1)."
   - key: extra
     label: "Secondary UDP Port"
@@ -40,9 +42,10 @@ ports:
     protocol: udp
     requiredForWan: true
     alternatePortHint: 2468
+    relativeToPrimaryOffset: 2
     notes: "Additional Valheim multiplayer UDP port (Game Port + 2)."
 runtimes:
-  preferred: native
+  preferred: docker
   docker:
     image: "lloesche/valheim-server:latest"
     volumes:
@@ -94,6 +97,7 @@ configFields:
     required: true
   - key: PUBLIC_SERVER
     label: "List on Public Server Browser"
+    description: "Required for Steam A2S browser/player queries on Query Port (2457); friends must still enter your Join Password."
     type: boolean
     default: false
   - key: CROSSPLAY

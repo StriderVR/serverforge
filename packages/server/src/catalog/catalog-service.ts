@@ -46,10 +46,36 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
     'At the bottom of the server browser, enter {address} into the direct-connect field.',
     'If the server requires a join password, check Enter Password and click Connect.',
   ],
+  'project-zomboid': [
+    'Launch Project Zomboid and click Join on the main menu.',
+    'Enter the server IP and Port ({address}) on the right-hand panel.',
+    'Choose a survivor username/password (and enter the Server Password if set), then click Add and Join Server.',
+  ],
+  rust: [
+    'Launch Rust and stay on the main menu.',
+    'Press F1 to open the in-game console.',
+    'Type client.connect {address} and press Enter to join.',
+  ],
   satisfactory: [
     'Launch Satisfactory and open Server Manager from the main menu.',
     'Click Add Server, enter {host} as the Address and {port} as the Port, then confirm.',
     'Accept the server certificate prompt if shown, select the server, and click Join Game.',
+  ],
+  'v-rising': [
+    'Launch V Rising and click Play -> Online Play -> Find Servers.',
+    'Click Direct Connect at the bottom of the server browser.',
+    'Enter {address} and click Connect (enter the password if set).',
+  ],
+  valheim: [
+    'Launch Valheim, select your character, and open the Join Game tab.',
+    'Click Add Server and enter {address}.',
+    'Select the server, click Connect, and enter the join password.',
+  ],
+  windrose: [
+    'Launch Windrose and click Play -> Connect to Server.',
+    'In Invite Code mode (default), paste the case-sensitive Invite Code from the Live Console or ServerDescription.json.',
+    'In Direct IP mode (UseDirectConnection=true), enter {address} instead.',
+    'If a join password is configured, enter it when prompted.',
   ],
 };
 
@@ -84,9 +110,33 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
     'The Steam Query UDP port (default 27015) is optional and only needed if listing on the public Community Servers browser.',
     'Keep REST API (8212) and RCON (25575) strictly local — never forward them on your router.',
   ],
+  'project-zomboid': [
+    'Forward both UDP Game Port (default 16261) and UDP Direct Port (default 16262) for external WAN connections.',
+    'Keep the RCON TCP port (default 27015) strictly local — never forward it on your router.',
+    'Steam Workshop mods are optional: leave Workshop Items & Mod IDs blank for a clean vanilla server.',
+  ],
+  rust: [
+    'Forward the Game UDP port (default 28015) and Query UDP port (default 28017) for external WAN connections.',
+    'Keep the RCON TCP port (default 28016) strictly local on loopback — never forward it on your router.',
+    'Larger map sizes (4000–6000) significantly increase RAM usage during procedural map generation.',
+  ],
   satisfactory: [
     'Satisfactory 1.1+ requires BOTH the Game & API port (7777 TCP + UDP) and the Reliable Messaging port (8888 TCP) with 1:1 external-to-internal port mapping.',
     'If your router rejects port 7777 or 8888 (or if you also host Ark: Survival Ascended on 7777), switch to alternate ports such as 15777 (Game) and 18888 (Reliable) in Configuration.',
+  ],
+  'v-rising': [
+    'Forward UDP Game Port (default 9876) and UDP Query Port (default 9877) for external WAN connections.',
+    'Keep the RCON TCP port (default 25575) strictly local — never forward it on your router.',
+  ],
+  valheim: [
+    'Valheim requires UDP ports 2456–2458 (or your custom Game Port through Game Port + 2) forwarded for direct IP / Steam connections.',
+    'Enabling Crossplay (-crossplay) uses PlayFab relay join codes in addition to direct IP.',
+    'Join password must be at least 5 characters and must not appear inside the Server Name.',
+  ],
+  windrose: [
+    "Invite Code mode uses Windrose's built-in NAT punch-through relay — no router port forwarding is required.",
+    'If you switch to Direct IP mode, forward 7777 TCP+UDP (or your custom Game Port) on your router.',
+    'Always keep the dedicated server updated to match your game client version after Early Access patches.',
   ],
 };
 
@@ -419,6 +469,40 @@ export class CatalogService {
           }
           if (template.id === 'windrose' && template.maintenance.playerCount === 'unsupported') {
             template.maintenance.playerCount = 'query';
+          }
+          if (template.id === 'ark-survival-ascended') {
+            const peerPort = template.ports.find((p) => p.key === 'peer');
+            if (peerPort && peerPort.relativeToPrimaryOffset === undefined) {
+              peerPort.relativeToPrimaryOffset = 1;
+            }
+          }
+          if (template.id === 'valheim') {
+            const queryPort = template.ports.find((p) => p.key === 'query');
+            if (queryPort && queryPort.relativeToPrimaryOffset === undefined) {
+              queryPort.relativeToPrimaryOffset = 1;
+            }
+            const extraPort = template.ports.find((p) => p.key === 'extra');
+            if (extraPort && extraPort.relativeToPrimaryOffset === undefined) {
+              extraPort.relativeToPrimaryOffset = 2;
+            }
+          }
+          if (template.runtimes.docker) {
+            template.runtimes.preferred = 'docker';
+            const dockerEnv = template.runtimes.docker.envTemplate;
+            if (template.id === 'satisfactory' && dockerEnv.SERVERMESSAGINGPORT === undefined) {
+              dockerEnv.SERVERMESSAGINGPORT = '{{PORT_RELIABLE}}';
+            } else if (template.id === 'palworld' && dockerEnv.PUBLIC_PORT === undefined) {
+              dockerEnv.PUBLIC_PORT = '{{PORT_GAME}}';
+            } else if (template.id === 'project-zomboid' && dockerEnv.UPNP === undefined) {
+              dockerEnv.UPNP = 'false';
+            } else if (template.id === 'rust') {
+              if (dockerEnv.RUST_RCON_WEB === undefined) {
+                dockerEnv.RUST_RCON_WEB = '0';
+              }
+              if (dockerEnv.RUST_SERVER_STARTUP_ARGUMENTS === undefined) {
+                dockerEnv.RUST_SERVER_STARTUP_ARGUMENTS = '-batchmode -load -nographics +app.port -1';
+              }
+            }
           }
         }
         if (!isCustom && !template.boxArtUrl && !template.steamStoreAppId) {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpCircle,
   Check,
@@ -16,10 +16,11 @@ import {
   Timer,
   Trash2,
 } from 'lucide-react';
-import type { GameTemplate, HostMetrics, InstanceUpdateCheckResult } from '@serverforge/shared';
+import type { DockerReadinessStatus, GameTemplate, HostMetrics, InstanceUpdateCheckResult, RuntimeKind } from '@serverforge/shared';
 import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ConfirmDialogOptions } from './ConfirmModal';
+import { DockerSetupCard } from './DockerSetupCard';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import type { PushToastFn } from './ToastStack';
 
@@ -30,6 +31,7 @@ interface OverviewPageProps {
   onRefresh: () => void;
   onSelectInstance: (id: string) => void;
   onGoToDeploy: () => void;
+  onStartReconnecting?: (label: string, expectedVersion?: string) => void;
   onConfirm?: (opts: ConfirmDialogOptions) => Promise<boolean>;
   onToast?: PushToastFn;
 }
@@ -43,6 +45,7 @@ export function OverviewPage({
   onRefresh,
   onSelectInstance,
   onGoToDeploy,
+  onStartReconnecting,
   onConfirm,
   onToast,
 }: OverviewPageProps) {
@@ -53,6 +56,34 @@ export function OverviewPage({
   const [fleetSearch, setFleetSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<FleetStatusFilter>('all');
   const [showBoxArt] = useShowBoxArt();
+  const [defaultRuntimeSetting, setDefaultRuntimeSetting] = useState<RuntimeKind>('docker');
+  const [dockerStatus, setDockerStatus] = useState<DockerReadinessStatus | null>(null);
+  const [dockerLoading, setDockerLoading] = useState(false);
+  const [dockerRebootBusy, setDockerRebootBusy] = useState(false);
+
+  const loadDockerStatus = useCallback(async () => {
+    if (metrics?.runtimesAvailable?.mock) return;
+    setDockerLoading(true);
+    try {
+      const [status, settings] = await Promise.all([
+        api.getDockerStatus(),
+        api.getSettings().catch(() => null),
+      ]);
+      setDockerStatus(status);
+      if (settings?.defaultRuntime === 'native' || settings?.defaultRuntime === 'docker') {
+        setDefaultRuntimeSetting(settings.defaultRuntime);
+      }
+    } catch {
+      // non-fatal
+    } finally {
+      setDockerLoading(false);
+    }
+  }, [metrics?.runtimesAvailable?.mock]);
+
+  useEffect(() => {
+    if (metrics?.runtimesAvailable?.mock) return;
+    void loadDockerStatus();
+  }, [loadDockerStatus, metrics?.runtimesAvailable?.docker, metrics?.runtimesAvailable?.mock]);
 
   useEffect(() => {
     if (!armedDeleteId) return;
@@ -214,6 +245,35 @@ export function OverviewPage({
       </header>
 
       {error && <div className="alert alert-error">{error}</div>}
+
+      {!metrics?.runtimesAvailable?.mock &&
+        (defaultRuntimeSetting === 'docker' || instances.some((i) => i.runtime === 'docker')) && (
+        <DockerSetupCard
+          mode="overview"
+          status={dockerStatus}
+          loading={dockerLoading}
+          busy={dockerRebootBusy}
+          onRefresh={loadDockerStatus}
+          onReady={() => {
+            onRefresh();
+          }}
+          onRebootAndResume={async () => {
+            setDockerRebootBusy(true);
+            try {
+              await api.triggerPcReboot(true, 'Activating Docker & WSL2 on server PC');
+              onStartReconnecting?.(
+                'Restarting server PC to activate Docker & WSL2 — ServerForge will reconnect automatically...'
+              );
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : 'Failed to restart server PC';
+              setError(msg);
+              onToast?.('error', msg);
+              setDockerRebootBusy(false);
+            }
+          }}
+          onToast={onToast}
+        />
+      )}
 
       {/* Host Telemetry Strip */}
       <section className="metrics-strip" aria-label="Host machine telemetry">
@@ -480,39 +540,68 @@ export function OverviewPage({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className="copy-address"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void copyAddress(inst.id, inst.joinAddress);
-                  }}
-                  title={
-                    inst.localJoinAddress
-                      ? `Copy public join address (LAN: ${inst.localJoinAddress})`
-                      : 'Copy server join address'
-                  }
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{inst.joinAddress}</span>
-                    {inst.publicHostSource && (
-                      <span
-                        style={{
-                          fontSize: 10,
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          background: 'var(--bg-elevated)',
-                          color: 'var(--text-muted)',
-                          border: '1px solid var(--border-subtle)',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {formatHostSourceLabel(inst.publicHostSource)}
+                {(() => {
+                  const isRelayCode =
+                    inst.connectionMode === 'invite_code' || inst.connectionMode === 'crossplay';
+                  const hasCode = Boolean(inst.liveJoinCode?.trim());
+                  const copyValue = isRelayCode
+                    ? hasCode
+                      ? inst.liveJoinCode!.trim()
+                      : inst.joinAddress
+                    : inst.joinAddress;
+                  const displayValue = isRelayCode
+                    ? hasCode
+                      ? inst.liveJoinCode!.trim()
+                      : inst.connectionMode === 'invite_code'
+                        ? 'Invite Code (boot to generate)'
+                        : 'Crossplay Code (pending)'
+                    : inst.joinAddress;
+                  const pillText = isRelayCode
+                    ? inst.joinCodeLabel ?? (inst.connectionMode === 'crossplay' ? 'Crossplay' : 'Invite Code')
+                    : inst.publicHostSource
+                      ? formatHostSourceLabel(inst.publicHostSource)
+                      : null;
+
+                  return (
+                    <button
+                      type="button"
+                      className="copy-address"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void copyAddress(inst.id, copyValue);
+                      }}
+                      title={
+                        isRelayCode
+                          ? hasCode
+                            ? `Copy ${pillText}: ${copyValue}`
+                            : 'Start server to reveal live join code'
+                          : inst.localJoinAddress
+                            ? `Copy public join address (LAN: ${inst.localJoinAddress})`
+                            : 'Copy server join address'
+                      }
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayValue}</span>
+                        {pillText && (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              padding: '1px 5px',
+                              borderRadius: 4,
+                              background: 'var(--bg-elevated)',
+                              color: 'var(--text-muted)',
+                              border: '1px solid var(--border-subtle)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {pillText}
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </span>
-                  {copiedId === inst.id ? <Check size={13} color="var(--status-online)" /> : <Copy size={13} />}
-                </button>
+                      {copiedId === inst.id ? <Check size={13} color="var(--status-online)" /> : <Copy size={13} />}
+                    </button>
+                  );
+                })()}
 
                 {(() => {
                   const usedMb = isRunning ? (inst.stats?.memoryMb ?? 0) : 0;

@@ -1304,6 +1304,14 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     expect(plan!.args).toContain('0');
     expect(plan!.args).toContain('+server.worldsize');
     expect(plan!.args).toContain('4000');
+
+    const linuxExe = path.join(serverDir, 'RustDedicated');
+    fs.writeFileSync(linuxExe, '#!/bin/sh\n');
+    const linuxPlan = buildRustNativeLaunchPlan(serverDir, inst, 'linux');
+    expect(linuxPlan).not.toBeNull();
+    expect(linuxPlan!.exe).toBe(linuxExe);
+    expect(linuxPlan!.extraEnv?.SteamAppId).toBe('252490');
+    expect(linuxPlan!.extraEnv?.LD_LIBRARY_PATH).toContain(path.join('RustDedicated_Data', 'Plugins', 'x86_64'));
   });
 
   it('defers first boot, auto-heals broken Windrose ServerDescription.json, and merges ServerDescription_Persistent (Closes #211)', () => {

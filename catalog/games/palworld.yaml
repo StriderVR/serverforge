@@ -49,7 +49,7 @@ ports:
     requiredForWan: false
     notes: "Local RCON admin console — do NOT forward on your router."
 runtimes:
-  preferred: native
+  preferred: docker
   docker:
     image: "thijsvanloef/palworld-server-docker:latest"
     volumes:
@@ -58,6 +58,7 @@ runtimes:
     envTemplate:
       PLAYERS: "{{MAX_PLAYERS}}"
       PORT: "{{PORT_GAME}}"
+      PUBLIC_PORT: "{{PORT_GAME}}"
       QUERY_PORT: "{{PORT_QUERY}}"
       SERVER_NAME: "{{SERVER_NAME}}"
       SERVER_DESCRIPTION: "{{SERVER_DESCRIPTION}}"

@@ -1,7 +1,10 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { createServerForgeApp } from './api/server.js';
 import { isSeaExecutable, WORKSPACE_ROOT } from './config.js';
+import { probeDockerReadiness, startDockerDaemon } from './runtimes/docker-setup-helper.js';
 import {
   parseTrayCliFlags,
   shouldAutoOpenBrowserOnLaunch,
@@ -144,6 +147,44 @@ async function main() {
     })
   ) {
     openBrowserOnWindows(localUrl);
+  }
+
+  // 0. If Docker is installed but stopped, start Docker Desktop / Engine automatically
+  if (sf.config.runtimeMode !== 'mock' && sf.config.runtimeMode !== 'native') {
+    const pingDockerFn = async () => {
+      const version = await sf.runtimeManager.docker.getDockerVersion();
+      if (version !== null) return { ok: true, version };
+      return { ok: await sf.runtimeManager.docker.isAvailable(), version: null };
+    };
+    const dockerStatus = await probeDockerReadiness({
+      platform: process.platform,
+      runtimeMode: sf.config.runtimeMode,
+      pingDocker: pingDockerFn,
+    });
+    if (dockerStatus.state === 'installed_stopped') {
+      const hasDockerAutoStart = sf.orchestrator
+        .listInstances()
+        .some((inst) => inst.autoStart && inst.runtime === 'docker');
+      const hasResumeSnapshot = fs.existsSync(path.join(sf.config.updatesDir, 'resume-state.json'));
+      console.log('[Docker] Docker is installed but not running — starting Docker automatically...');
+      const dockerWarmupPromise = startDockerDaemon({
+        platform: process.platform,
+        runtimeMode: sf.config.runtimeMode,
+        pingDocker: pingDockerFn,
+        onLog: (line) => console.log(line),
+      })
+        .then((res) => {
+          if (!res.ok) {
+            console.warn(`[Docker] Auto-start note: ${res.message}`);
+          }
+        })
+        .catch((err) => {
+          console.warn('[Docker] Auto-start error:', err);
+        });
+      if (hasDockerAutoStart || hasResumeSnapshot) {
+        await dockerWarmupPromise;
+      }
+    }
   }
 
   // 1. Resume any servers remembered across a self-update or managed PC reboot

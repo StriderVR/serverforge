@@ -594,6 +594,18 @@ export function NetworkingIntegrationsTab({
             </div>
           )}
 
+          {upnpRouter?.cgnatWarning && (
+            <div className="alert alert-warn" style={{ marginTop: 10, marginBottom: 0 }}>
+              <strong>ISP Carrier-Grade NAT (CGNAT) Detected:</strong> Router WAN IP (<code className="mono">{upnpRouter.externalIp}</code>) is in <code className="mono">100.64.0.0/10</code>. Direct inbound port forwarding / UPnP cannot be reached from the internet unless your ISP assigns a public IPv4 address. Relay modes (Windrose Invite Code &amp; Valheim Crossplay) still work.
+            </div>
+          )}
+
+          {!upnpRouter?.cgnatWarning && upnpRouter?.doubleNatWarning && (
+            <div className="alert alert-warn" style={{ marginTop: 10, marginBottom: 0 }}>
+              <strong>Double-NAT Detected:</strong> Router WAN IP (<code className="mono">{upnpRouter.externalIp}</code>) is a private address behind an upstream modem/router. Enable Bridge Mode on the upstream device or forward ports on both routers.
+            </div>
+          )}
+
           {upnpRouter?.error && (
             <div className="alert alert-info" style={{ marginTop: 10, marginBottom: 0 }}>
               {upnpRouter.error}

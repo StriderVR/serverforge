@@ -281,7 +281,13 @@ export function SettingsPage({
       </div>
 
       {activeTab === 'general' && (
-        <GeneralGuardrailsTab settings={settings} onChange={patchSettings} onToast={onToast} />
+        <GeneralGuardrailsTab
+          settings={settings}
+          onChange={patchSettings}
+          onSaved={onSaved}
+          onStartReconnecting={onStartReconnecting}
+          onToast={onToast}
+        />
       )}
 
       {activeTab === 'security' && (

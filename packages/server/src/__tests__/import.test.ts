@@ -584,40 +584,50 @@ describe('SmartImportService — Modded Minecraft & Existing Server Import', () 
     expect(fs.existsSync(managedMod)).toBe(true);
   });
 
-  it('defaults newly created servers to local native runtime and allows switching an existing docker server to native', async () => {
+  it('defaults newly created Docker-capable servers to docker, Windrose to native, and allows switching docker <-> native', async () => {
     const sf = await makeApp();
     const { token } = sf.auth.setupInitialAdmin('owner', 'password1234');
     const headers = { authorization: `Bearer ${token}` };
 
-    // Creating a CurseForge server without specifying runtime defaults to local native
+    // Creating a CurseForge server without specifying runtime defaults to docker
     const defaultInst = sf.orchestrator.createInstance({
-      name: 'Local ATM10',
+      name: 'Docker ATM10',
       gameId: 'minecraft-curseforge',
       config: {},
       discordEnabled: true,
       startImmediately: false,
     });
-    expect(defaultInst.runtime).toBe('native');
+    expect(defaultInst.runtime).toBe('docker');
 
-    // Existing server created under docker can be switched to native via PUT /api/instances/:id
-    const dockerInst = sf.orchestrator.createInstance({
-      name: 'Legacy Docker MC',
-      gameId: 'minecraft-curseforge',
-      runtime: 'docker',
+    // Windrose has no Docker image so it still defaults to native automatically
+    const windroseInst = sf.orchestrator.createInstance({
+      name: 'Windrose Voyage',
+      gameId: 'windrose',
       config: {},
       discordEnabled: true,
       startImmediately: false,
     });
-    expect(dockerInst.runtime).toBe('docker');
+    expect(windroseInst.runtime).toBe('native');
 
-    const switchRes = await sf.app.inject({
+    // Docker instance can be switched to native and back via PATCH /api/instances/:id/config
+    const switchToNativeRes = await sf.app.inject({
       method: 'PATCH',
-      url: `/api/instances/${dockerInst.id}/config`,
+      url: `/api/instances/${defaultInst.id}/config`,
       headers,
       payload: { runtime: 'native' },
     });
-    expect(switchRes.statusCode).toBe(200);
-    expect(switchRes.json().runtime).toBe('native');
-    expect(sf.orchestrator.getInstance(dockerInst.id)?.runtime).toBe('native');
+    expect(switchToNativeRes.statusCode).toBe(200);
+    expect(switchToNativeRes.json().runtime).toBe('native');
+    expect(sf.orchestrator.getInstance(defaultInst.id)?.runtime).toBe('native');
+
+    const switchBackToDockerRes = await sf.app.inject({
+      method: 'PATCH',
+      url: `/api/instances/${defaultInst.id}/config`,
+      headers,
+      payload: { runtime: 'docker' },
+    });
+    expect(switchBackToDockerRes.statusCode).toBe(200);
+    expect(switchBackToDockerRes.json().runtime).toBe('docker');
+    expect(sf.orchestrator.getInstance(defaultInst.id)?.runtime).toBe('docker');
   });
 });

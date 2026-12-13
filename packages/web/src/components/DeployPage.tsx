@@ -15,6 +15,7 @@ import {
 import {
   groupCatalogTemplates,
   type CustomModpackLayout,
+  type DockerReadinessStatus,
   type FactorioEdition,
   type FactorioReadinessResult,
   type GameTemplate,
@@ -26,6 +27,7 @@ import {
 } from '@serverforge/shared';
 import { api } from '../api';
 import { CurseForgeBrowser, type SelectedCurseForgePack } from './CurseForgeBrowser';
+import { DockerSetupCard } from './DockerSetupCard';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import { ModrinthBrowser, type SelectedModrinthPack } from './ModrinthBrowser';
 import {
@@ -141,10 +143,12 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const selected = catalog.find((t) => t.id === selectedId) ?? tiles[0]?.variants[0] ?? catalog[0] ?? null;
   const activeTile =
     tiles.find((tile) => tile.variants.some((v) => v.id === selected?.id)) ?? tiles[0] ?? null;
-  const dockerAvailable = Boolean(metrics?.runtimesAvailable?.docker);
 
   const [name, setName] = useState('');
-  const [runtime, setRuntime] = useState<RuntimeKind>('native');
+  const [defaultRuntimeSetting, setDefaultRuntimeSetting] = useState<RuntimeKind>('docker');
+  const [runtime, setRuntime] = useState<RuntimeKind>('docker');
+  const [dockerStatus, setDockerStatus] = useState<DockerReadinessStatus | null>(null);
+  const [dockerLoading, setDockerLoading] = useState(false);
   const [memoryGb, setMemoryGb] = useState<number>(4);
   const [autoStart, setAutoStart] = useState(false);
   const [discordEnabled, setDiscordEnabled] = useState(true);
@@ -164,6 +168,25 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [modpackDragOver, setModpackDragOver] = useState(false);
   const [modpackError, setModpackError] = useState<string | null>(null);
   const customPackInputRef = useRef<HTMLInputElement | null>(null);
+  const runtimeTouchedRef = useRef<boolean>(false);
+
+  const loadDockerStatus = useCallback(async () => {
+    if (metrics?.runtimesAvailable?.mock) return;
+    setDockerLoading(true);
+    try {
+      const status = await api.getDockerStatus();
+      setDockerStatus(status);
+    } catch {
+      // non-fatal
+    } finally {
+      setDockerLoading(false);
+    }
+  }, [metrics?.runtimesAvailable?.mock]);
+
+  useEffect(() => {
+    if (metrics?.runtimesAvailable?.mock) return;
+    void loadDockerStatus();
+  }, [loadDockerStatus, metrics?.runtimesAvailable?.docker, metrics?.runtimesAvailable?.mock]);
 
   useEffect(() => {
     api
@@ -171,6 +194,18 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
       .then((s) => {
         if (typeof s.maxModpackUploadMb === 'number' && s.maxModpackUploadMb >= 100) {
           setMaxModpackUploadMb(s.maxModpackUploadMb);
+        }
+        if (s.defaultRuntime === 'native' || s.defaultRuntime === 'docker') {
+          setDefaultRuntimeSetting(s.defaultRuntime);
+          if (!runtimeTouchedRef.current && selected) {
+            setRuntime(
+              s.defaultRuntime === 'docker' && selected.runtimes.docker
+                ? 'docker'
+                : selected.runtimes.native
+                  ? 'native'
+                  : 'docker'
+            );
+          }
         }
       })
       .catch(() => {
@@ -239,9 +274,15 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
         return Math.max(prevRam, selected.resources.minRamGb);
       });
       setRuntime((prevRuntime) => {
-        if (prevRuntime === 'native' && selected.runtimes.native) return 'native';
-        if (prevRuntime === 'docker' && selected.runtimes.docker) return 'docker';
-        return selected.runtimes.native ? 'native' : 'docker';
+        if (runtimeTouchedRef.current) {
+          if (prevRuntime === 'docker' && selected.runtimes.docker) return 'docker';
+          if (prevRuntime === 'native' && selected.runtimes.native) return 'native';
+        }
+        return defaultRuntimeSetting === 'docker' && selected.runtimes.docker
+          ? 'docker'
+          : selected.runtimes.native
+            ? 'native'
+            : 'docker';
       });
       setConfig((prevConfig) => {
         const merged = { ...nextDefaults };
@@ -266,7 +307,14 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
       });
     } else {
       setName(nextAutoName);
-      setRuntime(selected.runtimes.native ? 'native' : 'docker');
+      runtimeTouchedRef.current = false;
+      setRuntime(
+        defaultRuntimeSetting === 'docker' && selected.runtimes.docker
+          ? 'docker'
+          : selected.runtimes.native
+            ? 'native'
+            : 'docker'
+      );
       setMemoryGb(selected.resources.recommendedRamGb);
       setAutoStart(false);
       setDiscordEnabled(true);
@@ -283,7 +331,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
     lastAutoNameRef.current = nextAutoName;
     lastRecommendedRamRef.current = selected.resources.recommendedRamGb;
     setError(null);
-  }, [selected?.id, activeTile?.key]);
+  }, [selected?.id, activeTile?.key, defaultRuntimeSetting]);
 
   const handleZomboidEditionChange = (nextEdition: 'vanilla' | 'modded') => {
     setZomboidEdition(nextEdition);
@@ -435,11 +483,18 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
           !factorioReadiness.ready &&
           !factorioReadiness.canAutoEnableSilently
       );
-      const effectiveStart = startImmediately && !factorioWaitingForOneTimeSetup;
+      // If Docker is missing or waiting for WSL2/reboot, create the server stopped so the setup card handles it cleanly.
+      const dockerWaitingForSetup = Boolean(
+        runtime === 'docker' &&
+          !metrics?.runtimesAvailable?.mock &&
+          dockerStatus &&
+          !dockerStatus.ready &&
+          dockerStatus.state !== 'installed_stopped'
+      );
+      const effectiveStart = startImmediately && !factorioWaitingForOneTimeSetup && !dockerWaitingForSetup;
 
-      // For Native deployments (which may download large CurseForge packs, SteamCMD apps, or portable Java),
-      // navigate straight to the Live Console and start immediately so progress streams in real time.
-      const deferStartToConsole = effectiveStart && runtime === 'native';
+      // Defer boot to the Live Console view so image pulls, CurseForge/Modrinth downloads, and SteamCMD progress stream live.
+      const deferStartToConsole = effectiveStart;
       const created = await api.createInstance({
         name: name.trim(),
         gameId: selected.id,
@@ -449,7 +504,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
         config,
         autoStart,
         discordEnabled,
-        startImmediately: deferStartToConsole ? false : effectiveStart,
+        startImmediately: false,
       });
       onDeployed(created.id, deferStartToConsole);
     } catch (err) {
@@ -475,7 +530,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
     ? visibleConfigFields.filter((field) => FACTORIO_ADVANCED_FIELDS.has(field.key))
     : [];
 
-  const showDockerOption = Boolean(selected?.runtimes.docker && (dockerAvailable || !selected?.runtimes.native));
+  const showDockerOption = Boolean(selected?.runtimes.docker);
 
   return (
     <div>
@@ -1143,6 +1198,23 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               </>
             )}
 
+            {runtime === 'docker' && !metrics?.runtimesAvailable?.mock && dockerStatus && !dockerStatus.ready && (
+              <DockerSetupCard
+                mode="deploy"
+                status={dockerStatus}
+                loading={dockerLoading}
+                onRefresh={loadDockerStatus}
+                onSwitchToNative={
+                  selected.runtimes.native
+                    ? () => {
+                        runtimeTouchedRef.current = true;
+                        setRuntime('native');
+                      }
+                    : undefined
+                }
+              />
+            )}
+
             <div className="form-grid">
               <div className="field">
                 <label htmlFor="deploy-name">Instance Display Name</label>
@@ -1161,16 +1233,19 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                   id="deploy-runtime"
                   className="select"
                   value={runtime}
-                  onChange={(e) => setRuntime(e.target.value as RuntimeKind)}
+                  onChange={(e) => {
+                    runtimeTouchedRef.current = true;
+                    setRuntime(e.target.value as RuntimeKind);
+                  }}
                 >
+                  {showDockerOption && selected.runtimes.docker && (
+                    <option value="docker">
+                      Docker Container ({selected.runtimes.docker.image}) — Recommended
+                    </option>
+                  )}
                   {selected.runtimes.native && (
                     <option value="native">
                       Local Native Process ({selected.runtimes.native.installer.toUpperCase()} — runs directly on this PC)
-                    </option>
-                  )}
-                  {showDockerOption && selected.runtimes.docker && (
-                    <option value="docker">
-                      Docker Container ({selected.runtimes.docker.image})
                     </option>
                   )}
                 </select>

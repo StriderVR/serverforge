@@ -64,7 +64,7 @@ describe('ServerForge REST API End-to-End', () => {
     expect(deployRes.statusCode).toBe(201);
     const instance = deployRes.json() as { id: string; status: string; runtime: string; joinAddress: string };
     expect(instance.status).toBe('running');
-    expect(instance.runtime).toBe('native');
+    expect(instance.runtime).toBe('docker');
     expect(instance.joinAddress).toContain(':7777');
 
     // 5. Send a console command

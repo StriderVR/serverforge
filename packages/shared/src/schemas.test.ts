@@ -47,7 +47,9 @@ describe('Shared Zod Schemas', () => {
     expect(settings.dailyRebootFinalMessage).toBe('RESTARTING IN 1 MINUTE.');
     expect(settings.dailyRebootNowMessage).toBe("RESTARTING NOW. We'll be back in a few minutes!");
     expect(settings.openBrowserOnLaunch).toBe(true);
+    expect(settings.defaultRuntime).toBe('docker');
     expect(SystemSettingsSchema.parse({ openBrowserOnLaunch: false }).openBrowserOnLaunch).toBe(false);
+    expect(SystemSettingsSchema.parse({ defaultRuntime: 'native' }).defaultRuntime).toBe('native');
   });
 
   it('deduplicates/sorts dailyRebootWarningMinutes and resets blank messages to defaults', () => {

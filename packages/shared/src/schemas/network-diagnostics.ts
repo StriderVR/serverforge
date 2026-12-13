@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PortProtocolSchema } from './game-template.js';
+import type { ConnectionModeKind } from './instance.js';
 
 export const PortExposureSchema = z.enum(['required', 'optional_query', 'internal_only']);
 export type PortExposure = z.infer<typeof PortExposureSchema>;
@@ -25,6 +26,13 @@ export interface NetworkPrerequisiteItem {
   detail: string;
 }
 
+export interface InstanceSecurityNotice {
+  id: string;
+  severity: 'info' | 'warn';
+  title: string;
+  detail: string;
+}
+
 export interface InstanceNetworkGuide {
   instanceId: string;
   instanceName: string;
@@ -32,6 +40,11 @@ export interface InstanceNetworkGuide {
   lanIp: string | null;
   publicIp: string | null;
   effectiveHost: string;
+  connectionMode?: ConnectionModeKind;
+  liveJoinCode?: string | null;
+  joinCodeLabel?: string | null;
+  requiresRouterForwarding?: boolean;
+  securityNotices?: InstanceSecurityNotice[];
   ports: InstancePortGuideEntry[];
   routerNotes: string[];
   portOffsetNotices?: string[];
@@ -107,6 +120,8 @@ export type WanProbePortState =
   | 'closed'
   | 'timeout'
   | 'udp_unverifiable'
+  | 'udp_local_verified'
+  | 'relay_active'
   | 'probe_unavailable';
 
 export interface WanPortProbeResult {

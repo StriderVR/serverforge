@@ -1,19 +1,47 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Clock, ExternalLink, Moon, Send, Shield } from 'lucide-react';
-import type { SleepGuardStatus, SystemSettings } from '@serverforge/shared';
+import { Bell, Box, Clock, ExternalLink, Moon, Send, Shield } from 'lucide-react';
+import type { DockerReadinessStatus, RuntimeKind, SleepGuardStatus, SystemSettings } from '@serverforge/shared';
 import { api } from '../../api';
+import { DockerSetupCard } from '../DockerSetupCard';
 import type { PushToastFn } from '../ToastStack';
 import { ToggleSwitch } from '../ToggleSwitch';
 
 interface GeneralGuardrailsTabProps {
   settings: SystemSettings;
   onChange: (patch: Partial<SystemSettings>) => void;
+  onSaved?: () => void;
+  onStartReconnecting?: (label: string, expectedVersion?: string) => void;
   onToast?: PushToastFn;
 }
 
-export function GeneralGuardrailsTab({ settings, onChange, onToast }: GeneralGuardrailsTabProps) {
+export function GeneralGuardrailsTab({
+  settings,
+  onChange,
+  onSaved,
+  onStartReconnecting,
+  onToast,
+}: GeneralGuardrailsTabProps) {
   const [sleepGuard, setSleepGuard] = useState<SleepGuardStatus | null>(null);
   const [testingToast, setTestingToast] = useState(false);
+  const [dockerStatus, setDockerStatus] = useState<DockerReadinessStatus | null>(null);
+  const [dockerLoading, setDockerLoading] = useState(false);
+  const [dockerRebootBusy, setDockerRebootBusy] = useState(false);
+
+  const loadDockerStatus = useCallback(async () => {
+    setDockerLoading(true);
+    try {
+      const status = await api.getDockerStatus();
+      setDockerStatus(status);
+    } catch {
+      // ignore if unavailable
+    } finally {
+      setDockerLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDockerStatus();
+  }, [loadDockerStatus]);
 
   const loadSleepGuard = useCallback(async () => {
     try {
@@ -312,6 +340,53 @@ export function GeneralGuardrailsTab({ settings, onChange, onToast }: GeneralGua
             onChange={(checked) => onChange({ openBrowserOnLaunch: checked })}
             label="Auto-open dashboard in browser on launch"
             description="Opens the web dashboard automatically when ServerForge.exe starts. Turn off for quiet system-tray startup (you can also pass --no-browser or set SERVERFORGE_NO_BROWSER=1)."
+          />
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Box size={16} /> Container Runtime &amp; Docker Auto-Setup
+          </h2>
+        </div>
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <p className="settings-card-desc" style={{ marginBottom: 0 }}>
+            Choose the default runtime used when deploying new game servers. Existing servers keep their current runtime,
+            and Windrose always uses Native Windows until a Linux container image exists.
+          </p>
+          <div className="field" style={{ maxWidth: 420 }}>
+            <label htmlFor="set-default-runtime">Default Runtime for New Deployments</label>
+            <select
+              id="set-default-runtime"
+              className="select"
+              value={settings.defaultRuntime ?? 'docker'}
+              onChange={(e) => onChange({ defaultRuntime: e.target.value as RuntimeKind })}
+            >
+              <option value="docker">Docker Container — Recommended (isolated sandbox &amp; loopback RCON)</option>
+              <option value="native">Local Native Process — Direct host execution</option>
+            </select>
+          </div>
+          <DockerSetupCard
+            mode="settings"
+            status={dockerStatus}
+            loading={dockerLoading}
+            busy={dockerRebootBusy}
+            onRefresh={loadDockerStatus}
+            onReady={() => onSaved?.()}
+            onRebootAndResume={async () => {
+              setDockerRebootBusy(true);
+              try {
+                await api.triggerPcReboot(true, 'Activating Docker & WSL2 on server PC');
+                onStartReconnecting?.(
+                  'Restarting server PC to activate Docker & WSL2 — ServerForge will reconnect automatically...'
+                );
+              } catch (err) {
+                onToast?.('error', err instanceof Error ? err.message : 'Failed to restart server PC');
+                setDockerRebootBusy(false);
+              }
+            }}
+            onToast={onToast}
           />
         </div>
       </section>

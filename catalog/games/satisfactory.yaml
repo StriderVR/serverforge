@@ -34,7 +34,7 @@ ports:
     alternatePortHint: 18888
     notes: "Required by Satisfactory 1.1+ for Reliable Messaging transport (TCP). External and internal port numbers must match 1:1."
 runtimes:
-  preferred: native
+  preferred: docker
   docker:
     image: "wolveix/satisfactory-server:latest"
     volumes:
@@ -43,6 +43,7 @@ runtimes:
     envTemplate:
       MAXPLAYERS: "{{MAX_PLAYERS}}"
       SERVERGAMEPORT: "{{PORT_GAME}}"
+      SERVERMESSAGINGPORT: "{{PORT_RELIABLE}}"
       AUTOPAUSE: "{{AUTO_PAUSE}}"
       AUTOSAVEONDISCONNECT: "{{AUTOSAVE_ON_DISCONNECT}}"
       AUTOSAVENUM: "{{AUTOSAVE_COUNT}}"

@@ -78,4 +78,67 @@ describe('Connect Guide Helpers (#60)', () => {
     expect(text).toContain('Password required');
     expect(text).toContain('Game Port: 34197/UDP');
   });
+
+  it('supports {joinCode}, Windrose invite_code mode, and Valheim crossplay mode', () => {
+    expect(
+      interpolateConnectStep('Paste code: {joinCode}', {
+        address: 'localhost:7777',
+        host: 'localhost',
+        port: 7777,
+        joinCode: 'Crew42Abc',
+      })
+    ).toBe('Paste code: Crew42Abc');
+
+    const inviteSteps = buildConnectStepsForDisplay({
+      gameName: 'Windrose',
+      address: 'play.example.duckdns.org:7777',
+      host: 'play.example.duckdns.org',
+      port: 7777,
+      hasPublicHost: true,
+      hasJoinPassword: true,
+      connectionMode: 'invite_code',
+      liveJoinCode: 'f1014dc1',
+    });
+    expect(inviteSteps[1]).toContain('f1014dc1');
+    expect(inviteSteps[2]).toContain('ask the host');
+
+    const inviteText = formatFriendConnectInstructions({
+      serverName: 'Pirate Ship',
+      gameName: 'Windrose',
+      address: 'play.example.duckdns.org:7777',
+      steps: inviteSteps,
+      requiredPorts: [{ label: 'Game Port', port: 7777, protocol: 'both' }],
+      connectionMode: 'invite_code',
+      liveJoinCode: 'f1014dc1',
+      joinCodeLabel: 'Invite Code',
+      hasJoinPassword: true,
+    });
+    expect(inviteText).toContain('Invite Code: `f1014dc1`');
+    expect(inviteText).not.toContain('Join Address:');
+    expect(inviteText).not.toContain('Ports:');
+
+    const crossplaySteps = buildConnectStepsForDisplay({
+      gameName: 'Valheim',
+      address: 'val.duckdns.org:2456',
+      host: 'val.duckdns.org',
+      port: 2456,
+      hasPublicHost: true,
+      connectionMode: 'crossplay',
+      liveJoinCode: '860226',
+    });
+    expect(crossplaySteps[1]).toContain('860226');
+    expect(crossplaySteps[1]).toContain('val.duckdns.org:2456');
+
+    const crossplayText = formatFriendConnectInstructions({
+      serverName: 'Midgard',
+      gameName: 'Valheim',
+      address: 'val.duckdns.org:2456',
+      steps: crossplaySteps,
+      connectionMode: 'crossplay',
+      liveJoinCode: '860226',
+      joinCodeLabel: 'Crossplay Join Code',
+    });
+    expect(crossplayText).toContain('Crossplay Join Code: `860226`');
+    expect(crossplayText).toContain('PC Direct Address: `val.duckdns.org:2456`');
+  });
 });

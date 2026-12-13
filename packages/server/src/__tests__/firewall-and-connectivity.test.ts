@@ -80,16 +80,21 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       profileName: "Network 3'; Start-Process calc",
     });
 
-    // Strictly Private profile — NEVER Any or Public
-    expect(psScript).toContain('-Profile Private -Action Allow');
-    expect(psScript).not.toContain('-Profile Any');
-    expect(psScript).not.toContain('-Profile Public');
+    const psLines = psScript.split(/\r?\n/);
+    const allowLines = psLines.filter((l) => l.includes('-Action Allow'));
+    const blockLines = psLines.filter((l) => l.includes('-Action Block'));
+
+    // Strictly Private profile — NEVER Any or Public on Allow rules
+    expect(allowLines.length).toBeGreaterThan(0);
+    expect(allowLines.every((l) => l.includes('-Profile Private'))).toBe(true);
+    expect(allowLines.some((l) => l.includes('-Profile Any') || l.includes('-Profile Public'))).toBe(false);
     // Required external ports included
-    expect(psScript).toContain('-Protocol UDP -LocalPort 8211');
-    expect(psScript).toContain('-Protocol UDP -LocalPort 27015');
-    // Internal-only management ports NEVER opened
-    expect(psScript).not.toContain('8212');
-    expect(psScript).not.toContain('25575');
+    expect(allowLines.some((l) => l.includes('-Protocol UDP -LocalPort 8211'))).toBe(true);
+    expect(allowLines.some((l) => l.includes('-Protocol UDP -LocalPort 27015'))).toBe(true);
+    // Internal-only management ports NEVER opened and explicitly Blocked inbound
+    expect(allowLines.some((l) => l.includes('8212') || l.includes('25575'))).toBe(false);
+    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 8212') && l.includes('-Profile Any'))).toBe(true);
+    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 25575') && l.includes('-Profile Any'))).toBe(true);
     // Command injection characters stripped from all executable lines
     const executableLines = psScript
       .split(/\r?\n/)
@@ -116,10 +121,13 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       ports: { game: 34197, rcon: 27015 },
     });
     const facScript = buildWindowsFirewallScript(facInst, facTpl);
+    const facAllow = facScript.split(/\r?\n/).filter((l) => l.includes('-Action Allow'));
+    const facBlock = facScript.split(/\r?\n/).filter((l) => l.includes('-Action Block'));
     expect(facScript).toContain('-Protocol UDP -LocalPort 34197 -Profile Private -Action Allow');
     expect(facScript).toContain("New-NetFirewallHyperVRule -Name 'ServerForge-WSL-factorio-main-34197-UDP'");
     expect(facScript).toContain("-VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'");
-    expect(facScript).not.toContain('27015');
+    expect(facAllow.some((l) => l.includes('27015'))).toBe(false);
+    expect(facBlock.some((l) => l.includes('-Protocol TCP -LocalPort 27015') && l.includes('-Profile Any'))).toBe(true);
     const facExecLines = facScript
       .split(/\r?\n/)
       .filter((line) => line.trim() && !line.trim().startsWith('#'))
@@ -127,12 +135,16 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(facExecLines).not.toContain(';');
     expect(facExecLines).not.toContain('$(');
 
-    // Linux UFW commands also exclude internalOnly ports
+    // Linux UFW commands also exclude internalOnly ports from allow and deny them explicitly
     const ufw = buildLinuxUfwScript(palInst, palTpl);
-    expect(ufw).toContain('sudo ufw allow 8211/udp');
-    expect(ufw).toContain('sudo ufw allow 27015/udp');
-    expect(ufw).not.toContain('8212');
-    expect(ufw).not.toContain('25575');
+    const ufwLines = ufw.split('\n');
+    const ufwAllow = ufwLines.filter((l) => l.startsWith('sudo ufw allow '));
+    const ufwDeny = ufwLines.filter((l) => l.startsWith('sudo ufw deny '));
+    expect(ufwAllow.some((l) => l.includes('8211/udp'))).toBe(true);
+    expect(ufwAllow.some((l) => l.includes('27015/udp'))).toBe(true);
+    expect(ufwAllow.some((l) => l.includes('8212') || l.includes('25575'))).toBe(false);
+    expect(ufwDeny.some((l) => l.includes('8212/tcp'))).toBe(true);
+    expect(ufwDeny.some((l) => l.includes('25575/tcp'))).toBe(true);
   });
 
   it('detects Public network profile, hidden executable Block rules, and exposed internalOnly ports in Windows Firewall inspection', async () => {
@@ -476,11 +488,14 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       suppressPopups: true,
     });
 
+    const scriptLines = script.split(/\r?\n/);
+    const allowLines = scriptLines.filter((l) => l.includes('-Action Allow'));
+    const blockLines = scriptLines.filter((l) => l.includes('-Action Block'));
+
     // Strictly Private profile, exact -Program + -LocalPort, popups silenced without disabling Firewall
     expect(script).toContain('Set-NetFirewallProfile -Profile Private -NotifyOnListen False');
     expect(script).not.toContain('-Enabled False');
-    expect(script).not.toContain('-Profile Public');
-    expect(script).not.toContain('-Profile Any');
+    expect(allowLines.some((l) => l.includes('-Profile Public') || l.includes('-Profile Any'))).toBe(false);
     expect(script).toContain(
       `-Program '${exePath}' -Protocol UDP -LocalPort 8211 -Profile Private -Action Allow`
     );
@@ -493,9 +508,10 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       `ForEach-Object { Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $_ -ErrorAction SilentlyContinue }`
     );
     expect(script).toContain(`$_.Direction -eq 'Inbound' -and $_.Action -eq 'Block'`);
-    // Internal RCON & REST ports are STILL never opened
-    expect(script).not.toContain('8212');
-    expect(script).not.toContain('25575');
+    // Internal RCON & REST ports are STILL never opened and explicitly Blocked inbound
+    expect(allowLines.some((l) => l.includes('8212') || l.includes('25575'))).toBe(false);
+    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 8212') && l.includes('-Profile Any'))).toBe(true);
+    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 25575') && l.includes('-Profile Any'))).toBe(true);
     // Command-injection safety preserved on all executable lines
     const execLines = script
       .split(/\r?\n/)
