@@ -58,6 +58,8 @@ export interface RamRecommendation {
   currentLimitMb: number;
   recommendedLimitMb: number;
   needsIncrease: boolean;
+  canLower?: boolean;
+  suggestedLowerLimitMb?: number | null;
   severity: 'ok' | 'advisory' | 'high' | 'critical';
   headline: string;
   reasons: string[];

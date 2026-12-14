@@ -133,6 +133,24 @@ export function estimateServerRam(input: RamEstimatorInput): RamRecommendation {
     severity = 'advisory';
   }
 
+  let canLower = false;
+  let suggestedLowerLimitMb: number | null = null;
+  let lowerTargetGb = currentLimitGb;
+  let savingsGb = 0;
+
+  if (!needsIncrease && severity === 'ok' && !input.oomDetected && input.overloadWarningsRecent === 0) {
+    const staticFloorGb = roundUpToEvenGb(Math.max(input.minRamGb, input.recommendedRamGb, baselineGb));
+    const peakFloorGb =
+      peakMemMb > 0 ? roundUpToEvenGb(Math.max(input.minRamGb, (peakMemMb / 1024) * 1.45)) : 0;
+    lowerTargetGb = Math.max(staticFloorGb, peakFloorGb);
+    savingsGb = currentLimitGb - lowerTargetGb;
+
+    if ((peakMemMb > 0 && peakPercent < 70 && savingsGb >= 2) || (peakMemMb === 0 && input.isMinecraft && savingsGb >= 4)) {
+      canLower = true;
+      suggestedLowerLimitMb = lowerTargetGb * 1024;
+    }
+  }
+
   const javaGcWarning = input.isMinecraft && targetGb > 16;
   if (javaGcWarning) {
     reasons.push('Note: Java heaps above 16 GB can occasionally increase garbage-collection pause times.');
@@ -147,6 +165,17 @@ export function estimateServerRam(input: RamEstimatorInput): RamRecommendation {
     } else {
       headline = `Estimated ${targetGb} GB recommended for this workload (currently ${currentLimitGb} GB).`;
     }
+  } else if (canLower) {
+    headline = `Current ${currentLimitGb} GB cap has plenty of headroom — ${lowerTargetGb} GB should be plenty.`;
+    if (peakMemMb > 0) {
+      reasons.push(
+        `Peak working-set RAM is ${(peakMemMb / 1024).toFixed(1)} GB (${peakPercent}% of ${currentLimitGb} GB cap); lowering to ${lowerTargetGb} GB frees ${savingsGb} GB of host RAM while keeping headroom.`
+      );
+    } else {
+      reasons.push(
+        `Configured ${currentLimitGb} GB cap is well above estimated workload baseline (${lowerTargetGb} GB); lowering frees ${savingsGb} GB of host RAM.`
+      );
+    }
   } else if (clampedByHost && severity !== 'ok') {
     headline = `Already at maximum safe host RAM (${currentLimitGb} GB).`;
   }
@@ -155,6 +184,8 @@ export function estimateServerRam(input: RamEstimatorInput): RamRecommendation {
     currentLimitMb: input.currentLimitMb,
     recommendedLimitMb,
     needsIncrease,
+    canLower,
+    suggestedLowerLimitMb,
     severity,
     headline,
     reasons,
