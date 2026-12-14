@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { GameTemplate, InstanceRuntimeStats, ServerInstance } from '@serverforge/shared';
+import {
+  CPU_PRIORITY_SHARES,
+  formatCpuLimitSummary,
+  type GameTemplate,
+  type InstanceRuntimeStats,
+  type ServerInstance,
+} from '@serverforge/shared';
 import type { RuntimeAdapter, RuntimeStartResult } from './runtime-adapter.js';
 
 interface MockServerState {
@@ -89,6 +95,12 @@ export class MockRuntimeAdapter implements RuntimeAdapter {
 
     onLog(`[Mock:${instance.runtime}] Initializing ${template.name} (${instance.name})...`);
     onLog(`[Mock:${instance.runtime}] Allocating memory limit: ${instance.memoryLimitMb} MB`);
+    if (instance.runtime === 'docker') {
+      const priority = instance.cpuPriority ?? 'normal';
+      onLog(
+        `[Mock:${instance.runtime}] CPU policy: ${formatCpuLimitSummary(instance.cpuLimitCores, priority)} (${CPU_PRIORITY_SHARES[priority]} shares)`
+      );
+    }
     onLog(
       `[Mock:${instance.runtime}] Bound ports: ${Object.entries(instance.ports)
         .map(([k, p]) => `${k}=${p}`)
@@ -111,6 +123,19 @@ export class MockRuntimeAdapter implements RuntimeAdapter {
 
     this.running.set(instance.id, state);
     return { externalId: `mock-${instance.id.slice(0, 8)}` };
+  }
+
+  async updateCpuResources(
+    instance: ServerInstance,
+    onLog?: (line: string) => void
+  ): Promise<{ appliedLive: boolean; warnings?: string[] }> {
+    const state = this.running.get(instance.id);
+    if (!state) return { appliedLive: false };
+    const priority = instance.cpuPriority ?? 'normal';
+    const msg = `[Mock:${instance.runtime}] Applied live CPU update: ${formatCpuLimitSummary(instance.cpuLimitCores, priority)} (${CPU_PRIORITY_SHARES[priority]} shares)`;
+    state.onLog(msg);
+    onLog?.(msg);
+    return { appliedLive: true };
   }
 
   async stop(instance: ServerInstance, template: GameTemplate, onLog: (line: string) => void): Promise<void> {
@@ -171,8 +196,18 @@ export class MockRuntimeAdapter implements RuntimeAdapter {
       state.playerCountOverride !== undefined ? state.playerCountOverride : state.players.length;
     const countForLoad = effectiveCount ?? 0;
 
+    let cpuPercent = Number((4.5 + countForLoad * 2.1).toFixed(1));
+    if (instance.runtime === 'docker') {
+      const simulatedDockerCpu = Number((35 + countForLoad * 28).toFixed(1));
+      const capPct =
+        typeof instance.cpuLimitCores === 'number' && instance.cpuLimitCores > 0
+          ? instance.cpuLimitCores * 100
+          : null;
+      cpuPercent = capPct !== null ? Math.min(simulatedDockerCpu, capPct) : simulatedDockerCpu;
+    }
+
     return {
-      cpuPercent: Number((4.5 + countForLoad * 2.1).toFixed(1)),
+      cpuPercent,
       memoryMb: baseMem + countForLoad * 140,
       playerCount: effectiveCount,
       maxPlayers,

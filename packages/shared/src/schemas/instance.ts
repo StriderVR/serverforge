@@ -160,6 +160,41 @@ export const ServerFlagInfoSchema = z.object({
 });
 export type ServerFlagInfo = z.infer<typeof ServerFlagInfoSchema>;
 
+export const CpuPrioritySchema = z.enum(['low', 'normal', 'high']);
+export type CpuPriority = z.infer<typeof CpuPrioritySchema>;
+
+export const CPU_PRIORITY_SHARES: Record<CpuPriority, number> = {
+  low: 512,
+  normal: 1024,
+  high: 2048,
+};
+
+export const CPU_PRIORITY_LABELS: Record<CpuPriority, string> = {
+  low: 'Low',
+  normal: 'Normal',
+  high: 'High',
+};
+
+export const DOCKER_CPU_PERIOD_US = 100_000;
+
+export const CpuLimitCoresSchema = z
+  .number()
+  .finite()
+  .min(0.25)
+  .max(128)
+  .transform((v) => Math.round(v * 100) / 100);
+
+export const UpdateInstanceCpuInputSchema = z
+  .object({
+    cpuLimitCores: CpuLimitCoresSchema.nullable().optional(),
+    cpuPriority: CpuPrioritySchema.optional(),
+  })
+  .refine(
+    (data) => data.cpuLimitCores !== undefined || data.cpuPriority !== undefined,
+    { message: 'At least one of cpuLimitCores or cpuPriority must be provided' }
+  );
+export type UpdateInstanceCpuInput = z.input<typeof UpdateInstanceCpuInputSchema>;
+
 export const ServerInstanceSchema = z.object({
   id: z.string(),
   slug: z.string(),
@@ -170,6 +205,8 @@ export const ServerInstanceSchema = z.object({
   ports: z.record(z.string(), z.number().int()),
   config: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
   memoryLimitMb: z.number().int().positive(),
+  cpuLimitCores: CpuLimitCoresSchema.nullable().optional(),
+  cpuPriority: CpuPrioritySchema.optional(),
   autoStart: z.boolean().default(false),
   autoRestartOnCrash: z.boolean().optional().default(true),
   discordEnabled: z.boolean().default(true),
@@ -194,6 +231,8 @@ export const CreateInstanceInputSchema = z.object({
   gameId: z.string().min(1),
   runtime: RuntimeKindSchema.optional(),
   memoryLimitMb: z.number().int().min(512).max(131072).optional(),
+  cpuLimitCores: CpuLimitCoresSchema.nullable().optional(),
+  cpuPriority: CpuPrioritySchema.optional(),
   ports: z.record(z.string(), z.number().int().min(1024).max(65535)).optional(),
   config: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
   autoStart: z.boolean().optional().default(false),
@@ -207,6 +246,8 @@ export type CreateInstanceInput = z.input<typeof CreateInstanceInputSchema>;
 export const UpdateInstanceConfigInputSchema = z.object({
   name: z.string().min(2).max(60).optional(),
   memoryLimitMb: z.number().int().min(512).max(131072).optional(),
+  cpuLimitCores: CpuLimitCoresSchema.nullable().optional(),
+  cpuPriority: CpuPrioritySchema.optional(),
   ports: z.record(z.string(), z.number().int().min(1024).max(65535)).optional(),
   runtime: RuntimeKindSchema.optional(),
   autoStart: z.boolean().optional(),
@@ -370,6 +411,10 @@ export const SystemSettingsSchema = z.object({
   maxModpackUploadMb: z.number().int().min(100).max(16384).default(2048),
   discordRequestCooldownMinutes: z.number().int().min(0).max(1440).default(5),
   defaultRuntime: RuntimeKindSchema.default('docker'),
+  hostCpuReserveCores: z.number().min(0).max(64).default(1),
+  defaultCpuLimitCores: CpuLimitCoresSchema.nullable().default(null),
+  defaultCpuPriority: CpuPrioritySchema.default('normal'),
+  enforceCpuReserveGuardrail: z.boolean().default(false),
 });
 export type SystemSettings = z.infer<typeof SystemSettingsSchema>;
 
@@ -625,6 +670,11 @@ export const HostMetricsSchema = z.object({
   usableRamBudgetGb: z.number().optional(),
   smartMaxConcurrentServers: z.number().int().optional(),
   capacityBottleneck: z.enum(['ok', 'ram', 'limit']).optional(),
+  dockerCpuCores: z.number().int().nullable().optional(),
+  cpuReservedForOsCores: z.number().optional(),
+  committedCpuCores: z.number().optional(),
+  usableCpuBudgetCores: z.number().optional(),
+  cpuOvercommitted: z.boolean().optional(),
   runtimesAvailable: z.object({
     docker: z.boolean(),
     native: z.boolean(),
@@ -852,6 +902,8 @@ export const ImportServerInputSchema = z.object({
   launchScript: z.string().nullable().optional(),
   ports: z.record(z.string(), z.number().int().min(1024).max(65535)).optional(),
   memoryLimitMb: z.number().int().min(512).max(131072).optional(),
+  cpuLimitCores: CpuLimitCoresSchema.nullable().optional(),
+  cpuPriority: CpuPrioritySchema.optional(),
   config: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
   enableRcon: z.boolean().optional().default(true),
   autoStart: z.boolean().optional().default(false),
@@ -1817,4 +1869,93 @@ export interface DockerSetupActionResult {
   message: string;
   details?: string;
   status?: DockerReadinessStatus;
+}
+
+export interface CpuUsageMetrics {
+  usedCores: number | null;
+  capCores: number | null;
+  barPercent: number;
+  headline: string;
+  subtitle: string;
+  tone: 'good' | 'warn' | 'danger';
+  throttled: boolean;
+}
+
+export function formatCpuCoresValue(cores: number): string {
+  const rounded = Math.round(cores * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0$/, '');
+}
+
+export function formatCpuLimitSummary(
+  cpuLimitCores: number | null | undefined,
+  cpuPriority?: CpuPriority
+): string {
+  const capLabel =
+    typeof cpuLimitCores === 'number' && Number.isFinite(cpuLimitCores) && cpuLimitCores > 0
+      ? `${formatCpuCoresValue(cpuLimitCores)} ${cpuLimitCores === 1 ? 'core' : 'cores'}`
+      : 'Unlimited';
+  if (cpuPriority && cpuPriority !== 'normal') {
+    return `${capLabel} (${CPU_PRIORITY_LABELS[cpuPriority]})`;
+  }
+  return capLabel;
+}
+
+export function computeCpuUsageMetrics(params: {
+  cpuPercent: number;
+  cpuLimitCores?: number | null;
+  effectiveHostCores: number;
+  runtime: RuntimeKind;
+}): CpuUsageMetrics {
+  const safeCpuPercent = Number.isFinite(params.cpuPercent) ? Math.max(0, params.cpuPercent) : 0;
+
+  if (params.runtime === 'docker') {
+    const usedCores = Math.max(0, Number((safeCpuPercent / 100).toFixed(2)));
+    const cap =
+      typeof params.cpuLimitCores === 'number' && Number.isFinite(params.cpuLimitCores) && params.cpuLimitCores > 0
+        ? params.cpuLimitCores
+        : null;
+
+    if (cap !== null) {
+      const barPercent = Math.min(100, Math.round((usedCores / cap) * 100));
+      const throttled = barPercent >= 95;
+      const tone: CpuUsageMetrics['tone'] =
+        barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
+      return {
+        usedCores,
+        capCores: cap,
+        barPercent,
+        headline: `${formatCpuCoresValue(usedCores)} / ${formatCpuCoresValue(cap)} ${cap === 1 ? 'core' : 'cores'}`,
+        subtitle: `${barPercent}% of cap${throttled ? ' • Near/at cap' : ''}`,
+        tone,
+        throttled,
+      };
+    }
+
+    const safeHost = Math.max(1, Math.floor(params.effectiveHostCores) || 1);
+    const barPercent = Math.min(100, Math.round((usedCores / safeHost) * 100));
+    const tone: CpuUsageMetrics['tone'] =
+      barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
+    return {
+      usedCores,
+      capCores: null,
+      barPercent,
+      headline: `${formatCpuCoresValue(usedCores)} ${usedCores === 1 ? 'core' : 'cores'}`,
+      subtitle: `${barPercent}% of ${safeHost} cores • Unlimited`,
+      tone,
+      throttled: false,
+    };
+  }
+
+  const barPercent = Math.min(100, Math.round(safeCpuPercent));
+  const tone: CpuUsageMetrics['tone'] =
+    barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
+  return {
+    usedCores: null,
+    capCores: null,
+    barPercent,
+    headline: `${safeCpuPercent.toFixed(1)}%`,
+    subtitle: 'Live process-tree usage (Native)',
+    tone,
+    throttled: false,
+  };
 }

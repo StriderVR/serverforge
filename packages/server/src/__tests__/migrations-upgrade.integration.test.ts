@@ -123,6 +123,14 @@ describe('Database & Catalog Upgrade Migrations', () => {
       expect(inst!.config.MOTD).toBe('Custom Legacy World');
       expect(inst!.config.RCON_PASSWORD).toBe('plaintext-rcon-secret');
       expect(inst!.backupPolicy?.enabled).toBe(false);
+      expect(inst!.cpuLimitCores ?? null).toBeNull();
+      expect(inst!.cpuPriority ?? 'normal').toBe('normal');
+
+      // Updating CPU allocation on a migrated instance persists cleanly
+      sf.db.updateInstance(inst!.id, { cpuLimitCores: 2.5, cpuPriority: 'high' });
+      const updatedInst = sf.db.getInstanceById(inst!.id);
+      expect(updatedInst?.cpuLimitCores).toBe(2.5);
+      expect(updatedInst?.cpuPriority).toBe('high');
 
       // 3. Settings decrypted cleanly in memory
       const settings = sf.db.getSettings();

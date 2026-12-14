@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Bell, Box, Clock, ExternalLink, Moon, Send, Shield } from 'lucide-react';
-import type { DockerReadinessStatus, RuntimeKind, SleepGuardStatus, SystemSettings } from '@serverforge/shared';
+import {
+  formatCpuCoresValue,
+  type CpuPriority,
+  type DockerReadinessStatus,
+  type HostMetrics,
+  type RuntimeKind,
+  type SleepGuardStatus,
+  type SystemSettings,
+} from '@serverforge/shared';
 import { api } from '../../api';
 import { DockerSetupCard } from '../DockerSetupCard';
 import type { PushToastFn } from '../ToastStack';
@@ -8,6 +16,7 @@ import { ToggleSwitch } from '../ToggleSwitch';
 
 interface GeneralGuardrailsTabProps {
   settings: SystemSettings;
+  metrics?: HostMetrics | null;
   onChange: (patch: Partial<SystemSettings>) => void;
   onSaved?: () => void;
   onStartReconnecting?: (label: string, expectedVersion?: string) => void;
@@ -16,6 +25,7 @@ interface GeneralGuardrailsTabProps {
 
 export function GeneralGuardrailsTab({
   settings,
+  metrics,
   onChange,
   onSaved,
   onStartReconnecting,
@@ -68,6 +78,13 @@ export function GeneralGuardrailsTab({
     }
   };
 
+  const hostCores = Math.max(1, metrics?.cpuCores ?? 8);
+  const dockerCores = metrics?.dockerCpuCores ?? null;
+  const effectiveCores = dockerCores && dockerCores > 0 ? Math.min(hostCores, dockerCores) : hostCores;
+  const cpuReserve = settings.hostCpuReserveCores ?? 1;
+  const usableCpuBudget = Math.max(0.5, Number((effectiveCores - cpuReserve).toFixed(2)));
+  const cpuCapPresets = [null, 1, 2, 4, 6].filter((v) => v === null || v <= effectiveCores);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="settings-grid-two">
@@ -79,7 +96,7 @@ export function GeneralGuardrailsTab({
           </div>
           <div className="panel-body">
             <p className="settings-card-desc">
-              Protect your server PC from RAM exhaustion when friends boot multiple game servers simultaneously.
+              Protect your server PC from RAM and CPU starvation when friends boot multiple game servers simultaneously.
             </p>
             <div className="form-grid">
               <div className="field">
@@ -107,7 +124,101 @@ export function GeneralGuardrailsTab({
                   value={settings.hostRamReserveGb}
                   onChange={(e) => onChange({ hostRamReserveGb: Number(e.target.value) })}
                 />
-                <span className="field-hint">Always kept free so Windows 11 stays responsive.</span>
+                <span className="field-hint">Always kept free so the host OS stays responsive.</span>
+              </div>
+
+              <div className="field">
+                <label htmlFor="set-cpu-reserve">Host OS CPU Reserve (Cores)</label>
+                <input
+                  id="set-cpu-reserve"
+                  type="number"
+                  min={0}
+                  max={Math.max(0, effectiveCores - 1)}
+                  step={0.5}
+                  className="input tabular"
+                  value={cpuReserve}
+                  onChange={(e) =>
+                    onChange({
+                      hostCpuReserveCores: Math.max(0, Math.min(Math.max(0, effectiveCores - 1), Number(e.target.value) || 0)),
+                    })
+                  }
+                />
+                <span className="field-hint tabular">
+                  Detected {hostCores} host cores
+                  {dockerCores && dockerCores < hostCores ? ` (${effectiveCores} Docker/WSL2 vCPUs)` : ''} →{' '}
+                  <strong>{formatCpuCoresValue(usableCpuBudget)} cores</strong> usable server budget.
+                </span>
+              </div>
+
+              <div className="field">
+                <label htmlFor="set-default-cpu-priority">Default CPU Priority (Docker)</label>
+                <select
+                  id="set-default-cpu-priority"
+                  className="select"
+                  value={settings.defaultCpuPriority ?? 'normal'}
+                  onChange={(e) => onChange({ defaultCpuPriority: e.target.value as CpuPriority })}
+                >
+                  <option value="low">Low — 512 shares (yields under contention)</option>
+                  <option value="normal">Normal — 1024 shares (balanced default)</option>
+                  <option value="high">High — 2048 shares (2× contention weight)</option>
+                </select>
+                <span className="field-hint">Used as the default priority for new Docker deployments.</span>
+              </div>
+
+              <div className="field full">
+                <label htmlFor="set-default-cpu-cap">Default CPU Cap for New Docker Servers (Cores)</label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div className="btn-row">
+                    {cpuCapPresets.map((preset) => {
+                      const active = (settings.defaultCpuLimitCores ?? null) === preset;
+                      return (
+                        <button
+                          key={preset === null ? 'unlimited' : preset}
+                          type="button"
+                          className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                          onClick={() => onChange({ defaultCpuLimitCores: preset })}
+                        >
+                          {preset === null ? 'Unlimited' : `${preset} ${preset === 1 ? 'core' : 'cores'}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    id="set-default-cpu-cap"
+                    type="number"
+                    min={0.25}
+                    max={effectiveCores}
+                    step={0.25}
+                    placeholder="Unlimited"
+                    className="input tabular"
+                    style={{ maxWidth: 140 }}
+                    value={settings.defaultCpuLimitCores ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      if (!raw) {
+                        onChange({ defaultCpuLimitCores: null });
+                        return;
+                      }
+                      const num = Number(raw);
+                      if (Number.isFinite(num) && num >= 0.25) {
+                        onChange({ defaultCpuLimitCores: Math.min(effectiveCores, Math.round(num * 100) / 100) });
+                      }
+                    }}
+                  />
+                </div>
+                <span className="field-hint">
+                  Leave blank for Unlimited (best burst speed) or set a default per-server CFS core cap. Can be tuned live later without restarting.
+                </span>
+              </div>
+
+              <div className="field full">
+                <ToggleSwitch
+                  id="set-enforce-cpu-guardrail"
+                  checked={Boolean(settings.enforceCpuReserveGuardrail)}
+                  onChange={(checked) => onChange({ enforceCpuReserveGuardrail: checked })}
+                  label="Enforce Host OS CPU Reserve Guardrail (Hard Block)"
+                  description={`Off (default): warns when active Docker CPU caps exceed ${formatCpuCoresValue(usableCpuBudget)} usable cores. On: blocks server starts and live CPU increases above your usable CPU budget.`}
+                />
               </div>
 
               <div className="field full">

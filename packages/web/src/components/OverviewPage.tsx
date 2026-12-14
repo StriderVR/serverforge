@@ -16,10 +16,20 @@ import {
   Timer,
   Trash2,
 } from 'lucide-react';
-import type { DockerReadinessStatus, GameTemplate, HostMetrics, InstanceUpdateCheckResult, RuntimeKind } from '@serverforge/shared';
+import {
+  computeCpuUsageMetrics,
+  CPU_PRIORITY_LABELS,
+  formatCpuLimitSummary,
+  type DockerReadinessStatus,
+  type GameTemplate,
+  type HostMetrics,
+  type InstanceUpdateCheckResult,
+  type RuntimeKind,
+} from '@serverforge/shared';
 import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ConfirmDialogOptions } from './ConfirmModal';
+import { CpuBudgetBar } from './CpuBudgetBar';
 import { DockerSetupCard } from './DockerSetupCard';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import type { PushToastFn } from './ToastStack';
@@ -279,7 +289,14 @@ export function OverviewPage({
       <section className="metrics-strip" aria-label="Host machine telemetry">
         <div className="metric-card">
           <div className="metric-label">
-            <span>Host CPU</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              Host CPU
+              {metrics?.cpuOvercommitted && (
+                <span className="badge badge-starting" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                  Overcommitted
+                </span>
+              )}
+            </span>
             <Cpu size={14} />
           </div>
           <div className="metric-value tabular">{metrics ? `${metrics.cpuLoadPercent}%` : '--'}</div>
@@ -289,7 +306,29 @@ export function OverviewPage({
               style={{ width: `${Math.min(100, metrics?.cpuLoadPercent ?? 0)}%` }}
             />
           </div>
-          <div className="metric-meta">{metrics ? `${metrics.cpuCores} logical cores` : 'Measuring...'}</div>
+          <div className="metric-meta">
+            {metrics
+              ? `${metrics.cpuCores} logical cores${
+                  metrics.dockerCpuCores && metrics.dockerCpuCores < metrics.cpuCores
+                    ? ` • Docker: ${metrics.dockerCpuCores} vCPUs`
+                    : ''
+                }`
+              : 'Measuring...'}
+          </div>
+          {metrics && (
+            <div style={{ marginTop: 2 }}>
+              <CpuBudgetBar
+                compact
+                instances={instances}
+                effectiveCores={
+                  metrics.dockerCpuCores && metrics.dockerCpuCores > 0
+                    ? Math.min(metrics.cpuCores, metrics.dockerCpuCores)
+                    : metrics.cpuCores
+                }
+                osReserveCores={metrics.cpuReservedForOsCores ?? 1}
+              />
+            </div>
+          )}
         </div>
 
         <div className="metric-card">
@@ -659,12 +698,91 @@ export function OverviewPage({
                           </div>
                         )}
                       </div>
-                      <div>
-                        <div className="meta-cell-label">CPU</div>
-                        <div className="meta-cell-val">
-                          {isRunning && inst.stats ? `${inst.stats.cpuPercent.toFixed(1)}%` : '—'}
-                        </div>
-                      </div>
+                      {(() => {
+                        const effectiveCores =
+                          metrics?.dockerCpuCores && metrics.dockerCpuCores > 0
+                            ? Math.min(metrics.cpuCores, metrics.dockerCpuCores)
+                            : Math.max(1, metrics?.cpuCores ?? 8);
+                        const cpuInfo =
+                          isRunning && inst.stats
+                            ? computeCpuUsageMetrics({
+                                cpuPercent: inst.stats.cpuPercent,
+                                cpuLimitCores: inst.cpuLimitCores,
+                                effectiveHostCores: effectiveCores,
+                                runtime: inst.runtime,
+                              })
+                            : null;
+                        const cpuBarColor =
+                          cpuInfo?.tone === 'danger'
+                            ? '#f87171'
+                            : cpuInfo?.tone === 'warn'
+                              ? '#fbbf24'
+                              : 'var(--status-online)';
+                        const priorityBadge =
+                          inst.runtime === 'docker' && inst.cpuPriority && inst.cpuPriority !== 'normal'
+                            ? CPU_PRIORITY_LABELS[inst.cpuPriority]
+                            : null;
+                        return (
+                          <div title={cpuInfo ? cpuInfo.subtitle : 'Configured Docker CPU limit'}>
+                            <div className="meta-cell-label">
+                              {isRunning ? 'CPU Usage' : 'CPU Limit'}
+                            </div>
+                            <div
+                              className="meta-cell-val"
+                              style={{
+                                color: cpuInfo?.tone === 'danger' ? '#fca5a5' : undefined,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <span>
+                                {isRunning && cpuInfo
+                                  ? cpuInfo.headline
+                                  : inst.runtime === 'docker'
+                                    ? formatCpuLimitSummary(inst.cpuLimitCores, inst.cpuPriority)
+                                    : 'Native'}
+                              </span>
+                              {isRunning && priorityBadge && (
+                                <span
+                                  style={{
+                                    fontSize: 10.5,
+                                    padding: '0 5px',
+                                    borderRadius: 999,
+                                    background: 'var(--bg-elevated)',
+                                    border: '1px solid var(--border-subtle)',
+                                    color: 'var(--text-secondary)',
+                                  }}
+                                >
+                                  {priorityBadge}
+                                </span>
+                              )}
+                            </div>
+                            {isRunning && cpuInfo && (
+                              <div
+                                style={{
+                                  marginTop: 4,
+                                  height: 4,
+                                  borderRadius: 999,
+                                  background: 'rgba(148, 163, 184, 0.2)',
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: `${cpuInfo.barPercent}%`,
+                                    height: '100%',
+                                    background: cpuBarColor,
+                                    borderRadius: 999,
+                                    transition: 'width 0.3s ease',
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <div>
                         <div className="meta-cell-label">Discord</div>
                         <div className="meta-cell-val">{inst.discordEnabled ? 'Enabled' : 'Admin Only'}</div>

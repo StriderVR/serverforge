@@ -13,7 +13,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  formatCpuCoresValue,
   groupCatalogTemplates,
+  type CpuPriority,
   type CustomModpackLayout,
   type DockerReadinessStatus,
   type FactorioEdition,
@@ -150,6 +152,10 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [dockerStatus, setDockerStatus] = useState<DockerReadinessStatus | null>(null);
   const [dockerLoading, setDockerLoading] = useState(false);
   const [memoryGb, setMemoryGb] = useState<number>(4);
+  const [cpuLimitCores, setCpuLimitCores] = useState<number | null>(null);
+  const [cpuPriority, setCpuPriority] = useState<CpuPriority>('normal');
+  const [hostCpuReserveCores, setHostCpuReserveCores] = useState<number>(1);
+  const [cpuInheritedFromSettings, setCpuInheritedFromSettings] = useState<boolean>(true);
   const [autoStart, setAutoStart] = useState(false);
   const [discordEnabled, setDiscordEnabled] = useState(true);
   const [config, setConfig] = useState<Record<string, string | number | boolean>>({});
@@ -169,6 +175,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [modpackError, setModpackError] = useState<string | null>(null);
   const customPackInputRef = useRef<HTMLInputElement | null>(null);
   const runtimeTouchedRef = useRef<boolean>(false);
+  const cpuTouchedRef = useRef<boolean>(false);
 
   const loadDockerStatus = useCallback(async () => {
     if (metrics?.runtimesAvailable?.mock) return;
@@ -194,6 +201,14 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
       .then((s) => {
         if (typeof s.maxModpackUploadMb === 'number' && s.maxModpackUploadMb >= 100) {
           setMaxModpackUploadMb(s.maxModpackUploadMb);
+        }
+        if (typeof s.hostCpuReserveCores === 'number') {
+          setHostCpuReserveCores(s.hostCpuReserveCores);
+        }
+        if (!cpuTouchedRef.current) {
+          setCpuLimitCores(s.defaultCpuLimitCores ?? null);
+          setCpuPriority(s.defaultCpuPriority ?? 'normal');
+          setCpuInheritedFromSettings(true);
         }
         if (s.defaultRuntime === 'native' || s.defaultRuntime === 'docker') {
           setDefaultRuntimeSetting(s.defaultRuntime);
@@ -500,6 +515,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
         gameId: selected.id,
         runtime,
         memoryLimitMb: Math.round(memoryGb * 1024),
+        ...(runtime === 'docker' ? { cpuLimitCores, cpuPriority } : {}),
         ports,
         config,
         autoStart,
@@ -1270,6 +1286,118 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                   Minimum {selected.resources.minRamGb} GB • Recommended {selected.resources.recommendedRamGb} GB
                 </span>
               </div>
+
+              {runtime === 'docker' ? (
+                <>
+                  <div className="field">
+                    <label htmlFor="deploy-cpu-priority">CPU Contention Priority</label>
+                    <select
+                      id="deploy-cpu-priority"
+                      className="select"
+                      value={cpuPriority}
+                      onChange={(e) => {
+                        cpuTouchedRef.current = true;
+                        setCpuInheritedFromSettings(false);
+                        setCpuPriority(e.target.value as CpuPriority);
+                      }}
+                    >
+                      <option value="low">Low — 512 shares (yields under contention)</option>
+                      <option value="normal">Normal — 1024 shares (balanced default)</option>
+                      <option value="high">High — 2048 shares (2× contention weight)</option>
+                    </select>
+                    <span className="field-hint">
+                      Idle CPU can still be used up to the core cap below.
+                    </span>
+                  </div>
+
+                  <div className="field full">
+                    <label
+                      htmlFor="deploy-cpu-cap"
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}
+                    >
+                      <span>CPU Core Cap (Docker CFS Limit)</span>
+                      {cpuInheritedFromSettings && (
+                        <span className="badge badge-running" style={{ fontSize: 11 }}>
+                          Inherited from Settings default
+                        </span>
+                      )}
+                    </label>
+                    {(() => {
+                      const hostCores = Math.max(1, metrics?.cpuCores ?? 8);
+                      const dockerCores = metrics?.dockerCpuCores ?? null;
+                      const effectiveCores =
+                        dockerCores && dockerCores > 0 ? Math.min(hostCores, dockerCores) : hostCores;
+                      const usableBudget = Math.max(0.5, Number((effectiveCores - hostCpuReserveCores).toFixed(2)));
+                      const presets = [null, 1, 2, 4, 6].filter((v) => v === null || v <= effectiveCores);
+                      const exceedsUsable = cpuLimitCores !== null && cpuLimitCores > usableBudget + 0.001;
+                      return (
+                        <>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <div className="btn-row">
+                              {presets.map((preset) => {
+                                const active = cpuLimitCores === preset;
+                                return (
+                                  <button
+                                    key={preset === null ? 'unlimited' : preset}
+                                    type="button"
+                                    className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                                    onClick={() => {
+                                      cpuTouchedRef.current = true;
+                                      setCpuInheritedFromSettings(false);
+                                      setCpuLimitCores(preset);
+                                    }}
+                                  >
+                                    {preset === null ? 'Unlimited' : `${preset} ${preset === 1 ? 'core' : 'cores'}`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <input
+                              id="deploy-cpu-cap"
+                              type="number"
+                              min={0.25}
+                              max={effectiveCores}
+                              step={0.25}
+                              placeholder="Unlimited"
+                              className="input tabular"
+                              style={{ maxWidth: 140 }}
+                              value={cpuLimitCores ?? ''}
+                              onChange={(e) => {
+                                cpuTouchedRef.current = true;
+                                setCpuInheritedFromSettings(false);
+                                const raw = e.target.value.trim();
+                                if (!raw) {
+                                  setCpuLimitCores(null);
+                                  return;
+                                }
+                                const num = Number(raw);
+                                if (Number.isFinite(num) && num >= 0.25) {
+                                  setCpuLimitCores(Math.min(effectiveCores, Math.round(num * 100) / 100));
+                                }
+                              }}
+                            />
+                          </div>
+                          <span
+                            className="field-hint"
+                            style={{ color: exceedsUsable ? 'var(--status-warn)' : undefined }}
+                          >
+                            {exceedsUsable
+                              ? `Note: ${formatCpuCoresValue(cpuLimitCores!)} cores exceeds your ${formatCpuCoresValue(usableBudget)} core usable budget (${effectiveCores} available minus ${formatCpuCoresValue(hostCpuReserveCores)} OS reserve).`
+                              : `${cpuLimitCores === null ? 'Unlimited' : `${formatCpuCoresValue(cpuLimitCores)} ${cpuLimitCores === 1 ? 'core' : 'cores'}`} of ${effectiveCores} available cores • Can be tuned live later without restarting.`}
+                          </span>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </>
+              ) : (
+                <div className="field">
+                  <label>CPU Limits</label>
+                  <span className="field-hint" style={{ paddingTop: 6 }}>
+                    CPU core caps and priority weights require the Docker Container runtime.
+                  </span>
+                </div>
+              )}
 
               <div className="field" style={{ justifyContent: 'center' }}>
                 <label className="checkbox-row">

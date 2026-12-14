@@ -26,19 +26,26 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import type {
-  BackupPolicy,
-  DockerReadinessStatus,
-  FactorioReadinessResult,
-  GameTemplate,
-  HostMetrics,
-  InstanceUpdateCheckResult,
-  RamRecommendation,
-  RuntimeKind,
+import {
+  computeCpuUsageMetrics,
+  CPU_PRIORITY_LABELS,
+  CPU_PRIORITY_SHARES,
+  formatCpuCoresValue,
+  formatCpuLimitSummary,
+  type BackupPolicy,
+  type CpuPriority,
+  type DockerReadinessStatus,
+  type FactorioReadinessResult,
+  type GameTemplate,
+  type HostMetrics,
+  type InstanceUpdateCheckResult,
+  type RamRecommendation,
+  type RuntimeKind,
 } from '@serverforge/shared';
 import { api, formatHostSourceLabel, formatIdleLeaseBadge, type InstanceDetail, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ConfirmDialogOptions } from './ConfirmModal';
+import { CpuBudgetBar } from './CpuBudgetBar';
 import { DockerSetupCard } from './DockerSetupCard';
 import { FactorioSetupCard, type FactorioConfigValues } from './FactorioSetupCard';
 import { ArkModsTab } from './instance/ArkModsTab';
@@ -85,6 +92,7 @@ export type InstanceTabId =
 interface InstanceDetailPageProps {
   instanceId: string;
   instanceSummary?: InstanceWithJoin | null;
+  allInstances?: InstanceWithJoin[];
   catalog: GameTemplate[];
   metrics: HostMetrics | null;
   liveLogs: Array<{ timestamp: string; line: string }>;
@@ -146,6 +154,7 @@ const DEFAULT_BACKUP_POLICY: BackupPolicy = {
 export function InstanceDetailPage({
   instanceId,
   instanceSummary,
+  allInstances = [],
   catalog,
   metrics,
   liveLogs,
@@ -174,6 +183,11 @@ export function InstanceDetailPage({
   const [editPorts, setEditPorts] = useState<Record<string, number>>({});
   const [editMemoryGb, setEditMemoryGb] = useState(4);
   const [editRuntime, setEditRuntime] = useState<RuntimeKind>('native');
+  const [editCpuLimitCores, setEditCpuLimitCores] = useState<number | null>(null);
+  const [editCpuPriority, setEditCpuPriority] = useState<CpuPriority>('normal');
+  const [showLiveCpuTuner, setShowLiveCpuTuner] = useState(false);
+  const [savingCpuLive, setSavingCpuLive] = useState(false);
+  const [cpuLiveWarning, setCpuLiveWarning] = useState<string | null>(null);
   const [editAutoStart, setEditAutoStart] = useState(false);
   const [editAutoRestartOnCrash, setEditAutoRestartOnCrash] = useState(true);
   const [editDiscord, setEditDiscord] = useState(true);
@@ -240,6 +254,9 @@ export function InstanceDetailPage({
         setEditPorts(mergedPorts);
         setEditMemoryGb(Math.round(data.memoryLimitMb / 1024));
         setEditRuntime(data.runtime);
+        setEditCpuLimitCores(data.cpuLimitCores ?? null);
+        setEditCpuPriority(data.cpuPriority ?? 'normal');
+        setCpuLiveWarning(null);
         setEditAutoStart(data.autoStart);
         setEditAutoRestartOnCrash(data.autoRestartOnCrash !== false);
         setEditDiscord(data.discordEnabled);
@@ -256,6 +273,8 @@ export function InstanceDetailPage({
   useEffect(() => {
     autoBootTriggeredRef.current = false;
     setShowUpdatePanel(false);
+    setShowLiveCpuTuner(false);
+    setCpuLiveWarning(null);
     setUpdateCheck(null);
     setFactorioReadiness(null);
     setFactorioError(null);
@@ -271,7 +290,7 @@ export function InstanceDetailPage({
     void loadDetail(true);
   }, [instanceId]);
 
-  // Keep status, lastError, lastCrash, activeLease, and stats live as WebSocket broadcasts instance updates
+  // Keep status, lastError, lastCrash, activeLease, CPU policy, and stats live as WebSocket broadcasts instance updates
   useEffect(() => {
     if (!instanceSummary) return;
     setDetail((prev) =>
@@ -283,6 +302,8 @@ export function InstanceDetailPage({
             lastCrash: instanceSummary.lastCrash ?? null,
             activeLease: instanceSummary.activeLease,
             stats: instanceSummary.stats,
+            cpuLimitCores: instanceSummary.cpuLimitCores,
+            cpuPriority: instanceSummary.cpuPriority,
             joinAddress: instanceSummary.joinAddress,
             localJoinAddress: instanceSummary.localJoinAddress,
             publicHostSource: instanceSummary.publicHostSource,
@@ -308,6 +329,8 @@ export function InstanceDetailPage({
     instanceSummary?.stats?.playerCount,
     instanceSummary?.stats?.uptimeSeconds,
     instanceSummary?.stats?.players?.join(','),
+    instanceSummary?.cpuLimitCores,
+    instanceSummary?.cpuPriority,
     instanceSummary?.joinAddress,
     instanceSummary?.localJoinAddress,
     instanceSummary?.publicHostSource,
@@ -315,6 +338,12 @@ export function InstanceDetailPage({
     instanceSummary?.liveJoinCode,
     instanceSummary?.joinCodeLabel,
   ]);
+
+  useEffect(() => {
+    if (!instanceSummary || instanceSummary.id !== instanceId) return;
+    setEditCpuLimitCores(instanceSummary.cpuLimitCores ?? null);
+    setEditCpuPriority(instanceSummary.cpuPriority ?? 'normal');
+  }, [instanceSummary?.id, instanceSummary?.cpuLimitCores, instanceSummary?.cpuPriority, instanceId]);
 
   useEffect(() => {
     setRamAdvisor(null);
@@ -503,6 +532,361 @@ export function InstanceDetailPage({
     } finally {
       setIncreasingRam(false);
     }
+  };
+
+  const handleApplyCpu = async (
+    limitOverride: number | null = editCpuLimitCores,
+    priorityOverride: CpuPriority = editCpuPriority
+  ) => {
+    if (!detail || savingCpuLive || busy) return;
+    setMessage(null);
+    setCpuLiveWarning(null);
+    setSavingCpuLive(true);
+    try {
+      const result = await api.updateInstanceCpu(detail.id, {
+        cpuLimitCores: limitOverride,
+        cpuPriority: priorityOverride,
+      });
+      await loadDetail(true);
+      setEditCpuLimitCores(result.instance.cpuLimitCores ?? null);
+      setEditCpuPriority(result.instance.cpuPriority ?? 'normal');
+      if (result.warning) {
+        setCpuLiveWarning(result.warning);
+      }
+      const successText = result.appliedLive
+        ? `CPU policy applied live (${formatCpuLimitSummary(result.instance.cpuLimitCores, result.instance.cpuPriority)}) without restarting.`
+        : `CPU policy saved (${formatCpuLimitSummary(result.instance.cpuLimitCores, result.instance.cpuPriority)}).`;
+      setMessage({ kind: 'success', text: successText });
+      onToast?.('success', successText);
+      onGlobalRefresh();
+    } catch (err) {
+      const errText = err instanceof Error ? err.message : 'Failed to update Docker CPU settings';
+      setMessage({ kind: 'error', text: errText });
+      onToast?.('error', errText);
+    } finally {
+      setSavingCpuLive(false);
+    }
+  };
+
+  const renderDockerCpuAllocationPanel = (mode: 'live' | 'config') => {
+    if (!detail) return null;
+    const effectiveCores = Math.max(1, metrics?.dockerCpuCores ?? metrics?.cpuCores ?? 4);
+    const osReserveCores = Math.min(effectiveCores, metrics?.cpuReservedForOsCores ?? 1);
+    const usableBudget = Math.max(0.5, metrics?.usableCpuBudgetCores ?? Number((effectiveCores - osReserveCores).toFixed(2)));
+    const isRunningNow = detail.status === 'running' || detail.status === 'starting';
+    const budgetInstances = allInstances.length > 0 ? allInstances : [detail];
+    const currentLimit = detail.cpuLimitCores ?? null;
+    const currentPriority = detail.cpuPriority ?? 'normal';
+    const isCpuDirty = editCpuLimitCores !== currentLimit || editCpuPriority !== currentPriority;
+    const exceedsHost = typeof editCpuLimitCores === 'number' && editCpuLimitCores > effectiveCores + 0.001;
+    const belowMin = typeof editCpuLimitCores === 'number' && editCpuLimitCores < 0.25;
+
+    const halfHost = Math.max(0.5, Math.round((effectiveCores / 2) * 4) / 4);
+    const rawPresets: Array<{ label: string; value: number | null }> = [
+      { label: 'Unlimited', value: null },
+      ...(1 <= effectiveCores ? [{ label: '1 vCPU', value: 1 }] : []),
+      ...(2 <= effectiveCores ? [{ label: '2 vCPU', value: 2 }] : []),
+      ...(halfHost >= 0.5 && halfHost <= effectiveCores && halfHost !== 1 && halfHost !== 2
+        ? [{ label: `Half host (${formatCpuCoresValue(halfHost)})`, value: halfHost }]
+        : []),
+      ...(usableBudget < effectiveCores && usableBudget !== 1 && usableBudget !== 2 && usableBudget !== halfHost
+        ? [{ label: `Max safe (${formatCpuCoresValue(usableBudget)})`, value: usableBudget }]
+        : []),
+    ];
+
+    const otherActiveDocker = budgetInstances.filter(
+      (inst) =>
+        inst.id !== detail.id &&
+        inst.runtime === 'docker' &&
+        (inst.status === 'running' || inst.status === 'starting')
+    );
+
+    const priorityOptions: Array<{ value: CpuPriority; label: string; desc: string }> = [
+      {
+        value: 'low',
+        label: 'Low',
+        desc: 'Yields spare CPU cycles to higher-priority containers',
+      },
+      {
+        value: 'normal',
+        label: 'Normal',
+        desc: 'Standard balanced Linux CFS scheduler weight',
+      },
+      {
+        value: 'high',
+        label: 'High',
+        desc: 'Favored when multiple containers contend for busy cores',
+      },
+    ];
+
+    const activeSharesList =
+      otherActiveDocker.length >= 1
+        ? [
+            {
+              id: detail.id,
+              name: `${detail.name} (this)`,
+              shares: CPU_PRIORITY_SHARES[editCpuPriority],
+              color: 'var(--accent)',
+            },
+            ...otherActiveDocker.map((inst, idx) => ({
+              id: inst.id,
+              name: inst.name,
+              shares: CPU_PRIORITY_SHARES[inst.cpuPriority ?? 'normal'],
+              color: ['hsl(152, 66%, 45%)', 'hsl(268, 72%, 62%)', 'hsl(34, 92%, 54%)'][idx % 3],
+            })),
+          ]
+        : [];
+    const totalShares = activeSharesList.reduce((sum, item) => sum + item.shares, 0);
+
+    return (
+      <div className="cpu-tuner-panel" style={mode === 'live' ? { marginBottom: 18 } : undefined}>
+        <div className="cpu-tuner-head">
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Cpu size={15} color="var(--accent)" />
+              <strong style={{ fontSize: 13.5 }}>Docker CPU Allocation &amp; Priority</strong>
+              <span
+                style={{
+                  fontSize: 11,
+                  padding: '2px 7px',
+                  borderRadius: 999,
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  fontWeight: 600,
+                }}
+              >
+                {isRunningNow ? 'Applies live · no restart' : 'Saved to container config'}
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
+              Hard cap enforces CFS bandwidth quota (<span className="mono">{formatCpuLimitSummary(editCpuLimitCores, editCpuPriority)}</span>); priority sets contention weight out of {effectiveCores} usable host vCPUs.
+            </div>
+          </div>
+
+          {mode === 'live' && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowLiveCpuTuner(false)}
+            >
+              Close
+            </button>
+          )}
+        </div>
+
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+            Quick Presets
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {rawPresets.map((preset) => {
+              const selected = editCpuLimitCores === preset.value;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  disabled={savingCpuLive || busy}
+                  className={`btn btn-sm ${selected ? 'btn-primary' : 'btn-ghost'}`}
+                  style={
+                    selected
+                      ? undefined
+                      : { border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }
+                  }
+                  onClick={() => setEditCpuLimitCores(preset.value)}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <label htmlFor={`cpu-limit-input-${mode}`} style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Hard CPU Core Cap
+            </label>
+            <span className="mono" style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+              {editCpuLimitCores !== null ? `${formatCpuCoresValue(editCpuLimitCores)} max` : `Unlimited (up to ${effectiveCores} vCPUs)`}
+            </span>
+          </div>
+          <div className="cpu-slider-row">
+            <input
+              type="range"
+              min={0.25}
+              max={effectiveCores}
+              step={0.25}
+              disabled={savingCpuLive || busy}
+              value={editCpuLimitCores ?? effectiveCores}
+              onChange={(e) => setEditCpuLimitCores(Number(e.target.value))}
+              style={{ accentColor: 'var(--accent)', width: '100%' }}
+            />
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input
+                id={`cpu-limit-input-${mode}`}
+                type="number"
+                className="input tabular"
+                min={0.25}
+                max={128}
+                step={0.25}
+                disabled={savingCpuLive || busy}
+                placeholder="Unlimited"
+                value={editCpuLimitCores ?? ''}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (!raw) {
+                    setEditCpuLimitCores(null);
+                  } else {
+                    const parsed = Number(raw);
+                    setEditCpuLimitCores(Number.isFinite(parsed) ? parsed : null);
+                  }
+                }}
+              />
+            </div>
+          </div>
+          {(exceedsHost || belowMin) && (
+            <div className="alert alert-error" style={{ marginTop: 8, padding: '8px 10px', fontSize: 12 }}>
+              {exceedsHost
+                ? `CPU cap cannot exceed the ${effectiveCores} Docker host CPU cores available.`
+                : 'Minimum Docker CPU cap is 0.25 vCPU (or leave blank for Unlimited).'}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+            Scheduler Priority (Docker CPU Shares)
+          </div>
+          <div className="cpu-priority-grid">
+            {priorityOptions.map((opt) => {
+              const selected = editCpuPriority === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  disabled={savingCpuLive || busy}
+                  className={`cpu-priority-card ${selected ? 'selected' : ''}`}
+                  onClick={() => setEditCpuPriority(opt.value)}
+                >
+                  <div className="cpu-priority-card-top">
+                    <span>{opt.label}</span>
+                    <span className="cpu-priority-shares">{CPU_PRIORITY_SHARES[opt.value]} shares</span>
+                  </div>
+                  <div className="cpu-priority-desc">{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+            Host CPU Allocation Preview
+          </div>
+          <CpuBudgetBar
+            instances={budgetInstances}
+            effectiveCores={effectiveCores}
+            osReserveCores={osReserveCores}
+            excludeInstanceId={detail.id}
+            proposedInstance={{ id: detail.id, name: detail.name }}
+            proposedCores={editCpuLimitCores}
+          />
+        </div>
+
+        {activeSharesList.length >= 2 && totalShares > 0 && (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-surface)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Active Multi-Server Contention Split ({activeSharesList.length} running Docker servers)
+            </div>
+            <div className="cpu-budget-bar compact">
+              {activeSharesList.map((slice) => {
+                const pct = (slice.shares / totalShares) * 100;
+                return (
+                  <div
+                    key={slice.id}
+                    className="cpu-budget-seg"
+                    style={{ width: `${pct.toFixed(1)}%`, background: slice.color }}
+                    title={`${slice.name}: ${Math.round(pct)}% (${slice.shares} shares)`}
+                  />
+                );
+              })}
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              {activeSharesList
+                .map((s) => `${s.name}: ${Math.round((s.shares / totalShares) * 100)}%`)
+                .join(' · ')}
+            </div>
+          </div>
+        )}
+
+        {cpuLiveWarning && (
+          <div className="alert alert-info" style={{ padding: '8px 10px', fontSize: 12 }}>
+            {cpuLiveWarning}
+          </div>
+        )}
+
+        <div className="btn-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          {detail.runtime === 'docker' ? (
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!isCpuDirty || savingCpuLive || busy || exceedsHost || belowMin}
+                onClick={() => void handleApplyCpu()}
+              >
+                {savingCpuLive ? (
+                  <>
+                    <Loader2 size={13} className="spin" /> Applying...
+                  </>
+                ) : isRunningNow ? (
+                  'Apply Live (No Restart)'
+                ) : (
+                  'Apply CPU Settings'
+                )}
+              </button>
+              {isCpuDirty && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={savingCpuLive || busy}
+                  onClick={() => {
+                    setEditCpuLimitCores(currentLimit);
+                    setEditCpuPriority(currentPriority);
+                    setCpuLiveWarning(null);
+                  }}
+                >
+                  Revert
+                </button>
+              )}
+            </div>
+          ) : (
+            <span className="muted" style={{ fontSize: 12 }}>
+              Click <strong>Save Changes</strong> below to switch runtime to Docker and apply this CPU allocation.
+            </span>
+          )}
+          {editCpuLimitCores !== null && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={savingCpuLive || busy}
+              onClick={() => setEditCpuLimitCores(null)}
+            >
+              Clear Cap (Unlimited)
+            </button>
+          )}
+        </div>
+      </div>
+    );
   };
 
   useEffect(() => {
@@ -1264,17 +1648,118 @@ export function InstanceDetailPage({
               )}
             </div>
 
-            <div>
-              <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Cpu size={12} /> Server CPU
-              </div>
-              <div className="meta-cell-val" style={{ marginTop: 2 }}>
-                {stats ? `${stats.cpuPercent.toFixed(1)}%` : '—'}
-              </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                Live process-tree usage
-              </div>
-            </div>
+            {(() => {
+              const effectiveHostCores = Math.max(1, metrics?.dockerCpuCores ?? metrics?.cpuCores ?? 4);
+              const cpuMetrics = stats
+                ? computeCpuUsageMetrics({
+                    cpuPercent: stats.cpuPercent,
+                    cpuLimitCores: detail.cpuLimitCores,
+                    effectiveHostCores,
+                    runtime: detail.runtime,
+                  })
+                : null;
+              const cpuColor =
+                cpuMetrics?.tone === 'danger'
+                  ? '#f87171'
+                  : cpuMetrics?.tone === 'warn'
+                    ? '#fbbf24'
+                    : 'var(--status-online)';
+              const priority = detail.cpuPriority ?? 'normal';
+              return (
+                <div>
+                  <div
+                    className="meta-cell-label"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Cpu size={12} /> Server CPU
+                    </span>
+                    {detail.runtime === 'docker' && (
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          padding: '1px 6px',
+                          borderRadius: 999,
+                          background:
+                            priority === 'high'
+                              ? 'var(--accent-soft)'
+                              : priority === 'low'
+                                ? 'rgba(251, 191, 36, 0.14)'
+                                : 'rgba(148, 163, 184, 0.14)',
+                          color:
+                            priority === 'high'
+                              ? 'var(--accent)'
+                              : priority === 'low'
+                                ? '#fbbf24'
+                                : 'var(--text-secondary)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {CPU_PRIORITY_LABELS[priority]} Priority
+                      </span>
+                    )}
+                  </div>
+                  <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                    {cpuMetrics
+                      ? cpuMetrics.headline
+                      : detail.runtime === 'docker'
+                        ? `Measuring... (${formatCpuLimitSummary(detail.cpuLimitCores)})`
+                        : '—'}
+                  </div>
+                  {cpuMetrics && (
+                    <div
+                      style={{
+                        marginTop: 6,
+                        height: 5,
+                        borderRadius: 999,
+                        background: 'rgba(148, 163, 184, 0.2)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${cpuMetrics.barPercent}%`,
+                          height: '100%',
+                          background: cpuColor,
+                          borderRadius: 999,
+                          transition: 'width 0.3s ease',
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: cpuMetrics?.throttled ? '#f87171' : 'var(--text-muted)',
+                      marginTop: 4,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span>
+                      {cpuMetrics
+                        ? cpuMetrics.subtitle
+                        : detail.runtime === 'docker'
+                          ? formatCpuLimitSummary(detail.cpuLimitCores, priority)
+                          : 'Live process-tree usage'}
+                    </span>
+                    {detail.runtime === 'docker' && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '2px 7px', fontSize: 11 }}
+                        onClick={() => setShowLiveCpuTuner((prev) => !prev)}
+                      >
+                        {showLiveCpuTuner ? 'Hide Tuner' : 'Tune CPU Live'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div>
               <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -1317,6 +1802,8 @@ export function InstanceDetailPage({
           </div>
         );
       })()}
+
+      {isRunning && showLiveCpuTuner && detail.runtime === 'docker' && renderDockerCpuAllocationPanel('live')}
 
       {!isRunning &&
         ramAdvisor?.needsIncrease &&
@@ -1947,7 +2434,11 @@ export function InstanceDetailPage({
       {tab === 'config' && (
         <div className="panel panel-body">
           {!isStopped && (
-            <div className="alert alert-info">Stop the server before editing configuration values.</div>
+            <div className="alert alert-info">
+              {detail.runtime === 'docker'
+                ? 'RAM, ports, and startup options require stopping the server. Docker CPU cap & priority below can be adjusted live without restarting.'
+                : 'Stop the server before editing configuration values.'}
+            </div>
           )}
 
           <div className="form-grid">
@@ -2025,6 +2516,25 @@ export function InstanceDetailPage({
                 />
                 <span>Auto-restart on unexpected crash (backoff + 3x/15m loop protection)</span>
               </label>
+            </div>
+
+            <div style={{ gridColumn: '1 / -1' }}>
+              {editRuntime === 'docker' ? (
+                renderDockerCpuAllocationPanel('config')
+              ) : (
+                <div
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '10px 12px',
+                    fontSize: 12.5,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  CPU core caps and priority weights apply to Docker containers. Switch Execution Runtime to Docker (when available) to control per-server CPU allocation.
+                </div>
+              )}
             </div>
 
             {detail.gameId === 'project-zomboid' && (
@@ -2166,6 +2676,9 @@ export function InstanceDetailPage({
                       discordEnabled: editDiscord,
                       launchScript: editLaunchScript.trim() || null,
                       config: editConfig,
+                      ...(editRuntime === 'docker'
+                        ? { cpuLimitCores: editCpuLimitCores, cpuPriority: editCpuPriority }
+                        : {}),
                     }),
                   'Configuration saved.'
                 )

@@ -4,9 +4,19 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GameTemplateSchema, type GameTemplate, type ServerInstance } from '@serverforge/shared';
+import {
+  CPU_PRIORITY_SHARES,
+  DOCKER_CPU_PERIOD_US,
+  GameTemplateSchema,
+  type GameTemplate,
+  type ServerInstance,
+} from '@serverforge/shared';
 import { QueryService } from '../query/query-service.js';
-import { buildDockerPortBindings, DockerRuntimeAdapter } from '../runtimes/docker-runtime.js';
+import {
+  buildDockerCpuHostConfig,
+  buildDockerPortBindings,
+  DockerRuntimeAdapter,
+} from '../runtimes/docker-runtime.js';
 
 function makeDockerTemplate(): GameTemplate {
   return GameTemplateSchema.parse({
@@ -92,6 +102,9 @@ interface FakeDockerState {
   existingContainerRunning: boolean;
   existingContainerPresent: boolean;
   createdPayload: Record<string, unknown> | null;
+  dockerNcpu?: number;
+  updatedPayloads?: Array<Record<string, unknown>>;
+  inspectHostConfig?: Record<string, unknown>;
   pulledImages: string[];
   startedIds: string[];
   stoppedIds: string[];
@@ -129,6 +142,12 @@ async function startFakeDockerDaemon(state: FakeDockerState): Promise<{
     if (method === 'GET' && pathname === '/_ping') {
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end('OK');
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/info') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ NCPU: state.dockerNcpu ?? 6 }));
       return;
     }
 
@@ -173,6 +192,7 @@ async function startFakeDockerDaemon(state: FakeDockerState): Promise<{
         return;
       }
       const isRunning = state.createdPayload ? state.running : state.existingContainerRunning;
+      const createdHostConfig = (state.createdPayload?.HostConfig as Record<string, unknown> | undefined) ?? {};
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -181,8 +201,21 @@ async function startFakeDockerDaemon(state: FakeDockerState): Promise<{
             Running: isRunning,
             StartedAt: new Date(Date.now() - 45_000).toISOString(),
           },
+          HostConfig: state.inspectHostConfig ?? createdHostConfig,
         })
       );
+      return;
+    }
+
+    const updateMatch = pathname.match(/^\/containers\/([^/]+)\/update$/);
+    if (method === 'POST' && updateMatch) {
+      void readBody().then((raw) => {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        state.updatedPayloads?.push(parsed);
+        state.inspectHostConfig = { ...(state.inspectHostConfig ?? {}), ...parsed };
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ Warnings: [] }));
+      });
       return;
     }
 
@@ -415,5 +448,93 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
       port: 1,
     });
     expect(await adapter.isAvailable()).toBe(false);
+  });
+
+  it('builds Docker CPU HostConfig and applies live container updates cleanly', async () => {
+    expect(buildDockerCpuHostConfig(null, 'normal')).toEqual({
+      CpuShares: CPU_PRIORITY_SHARES.normal,
+    });
+    expect(buildDockerCpuHostConfig(2.5, 'high')).toEqual({
+      CpuPeriod: DOCKER_CPU_PERIOD_US,
+      CpuQuota: 250_000,
+      CpuShares: CPU_PRIORITY_SHARES.high,
+    });
+
+    const state: FakeDockerState = {
+      imagePresent: true,
+      existingContainerPresent: false,
+      existingContainerRunning: false,
+      createdPayload: null,
+      dockerNcpu: 6,
+      updatedPayloads: [],
+      pulledImages: [],
+      startedIds: [],
+      stoppedIds: [],
+      removedIds: [],
+      running: false,
+      waitResolver: null,
+      logChunks: [],
+    };
+    const daemon = await startFakeDockerDaemon(state);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-docker-cpu-'));
+    cleanups.push(async () => {
+      await daemon.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    const adapter = new DockerRuntimeAdapter(new QueryService(), () => ({}), {
+      host: '127.0.0.1',
+      port: daemon.port,
+    });
+    const template = makeDockerTemplate();
+
+    expect(await adapter.getDockerCpuCount()).toBe(6);
+
+    const inst = makeInstance({ cpuLimitCores: 1.5, cpuPriority: 'high', containerId: null });
+    const logs: string[] = [];
+    const { externalId } = await adapter.start(inst, template, tmpDir, (line) => logs.push(line), () => {});
+    const runningInst: ServerInstance = { ...inst, containerId: externalId, status: 'running' };
+
+    const createdHostConfig = state.createdPayload?.HostConfig as Record<string, unknown>;
+    expect(createdHostConfig.CpuPeriod).toBe(DOCKER_CPU_PERIOD_US);
+    expect(createdHostConfig.CpuQuota).toBe(150_000);
+    expect(createdHostConfig.CpuShares).toBe(CPU_PRIORITY_SHARES.high);
+
+    const capUpdate = await adapter.updateCpuResources(
+      { ...runningInst, cpuLimitCores: 2.5, cpuPriority: 'normal' },
+      (line) => logs.push(line)
+    );
+    expect(capUpdate.appliedLive).toBe(true);
+    expect(state.updatedPayloads?.[0]).toEqual({
+      CpuPeriod: DOCKER_CPU_PERIOD_US,
+      CpuQuota: 250_000,
+      CpuShares: CPU_PRIORITY_SHARES.normal,
+    });
+
+    const clearCap = await adapter.updateCpuResources(
+      { ...runningInst, cpuLimitCores: null, cpuPriority: 'low' },
+      (line) => logs.push(line)
+    );
+    expect(clearCap.appliedLive).toBe(true);
+    expect(state.updatedPayloads?.[1]).toEqual({
+      CpuPeriod: DOCKER_CPU_PERIOD_US,
+      CpuQuota: -1,
+      CpuShares: CPU_PRIORITY_SHARES.low,
+    });
+
+    // Stopped/missing container skips live docker call cleanly
+    state.running = false;
+    const stoppedUpdate = await adapter.updateCpuResources(
+      { ...runningInst, status: 'stopped', cpuLimitCores: 2 },
+      (line) => logs.push(line)
+    );
+    expect(stoppedUpdate.appliedLive).toBe(false);
+
+    // Legacy NanoCpus container must fail clearly with restart guidance
+    state.running = true;
+    state.inspectHostConfig = { NanoCpus: 2_000_000_000 };
+    await expect(
+      adapter.updateCpuResources({ ...runningInst, cpuLimitCores: 3 }, (line) => logs.push(line))
+    ).rejects.toThrow(/NanoCpus|restart/i);
   });
 });

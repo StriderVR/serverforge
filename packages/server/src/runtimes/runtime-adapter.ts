@@ -23,6 +23,10 @@ export interface RuntimeAdapter {
   stop(instance: ServerInstance, template: GameTemplate, onLog: (line: string) => void): Promise<void>;
   sendCommand(instance: ServerInstance, template: GameTemplate, command: string): Promise<string | null>;
   getStats(instance: ServerInstance, template: GameTemplate): Promise<InstanceRuntimeStats | null>;
+  updateCpuResources?(
+    instance: ServerInstance,
+    onLog?: (line: string) => void
+  ): Promise<{ appliedLive: boolean; warnings?: string[] }>;
   remove(instance: ServerInstance): Promise<void>;
   isRunning(instance: ServerInstance): Promise<boolean>;
 }

@@ -3,7 +3,15 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import Docker from 'dockerode';
-import type { GameTemplate, InstanceRuntimeStats, ServerInstance } from '@serverforge/shared';
+import {
+  CPU_PRIORITY_SHARES,
+  DOCKER_CPU_PERIOD_US,
+  formatCpuLimitSummary,
+  type CpuPriority,
+  type GameTemplate,
+  type InstanceRuntimeStats,
+  type ServerInstance,
+} from '@serverforge/shared';
 import { buildTemplateVariables, renderTemplateString } from '../catalog/catalog-service.js';
 import type { QueryService } from '../query/query-service.js';
 import {
@@ -17,6 +25,21 @@ import {
 } from '../services/custom-modpack-service.js';
 import type { RuntimeAdapter, RuntimeStartResult } from './runtime-adapter.js';
 import { validateValheimPassword, writeVRisingSettingsJson } from './steamcmd-helper.js';
+
+export function buildDockerCpuHostConfig(
+  cpuLimitCores: number | null | undefined,
+  cpuPriority: CpuPriority | undefined
+): { CpuPeriod?: number; CpuQuota?: number; CpuShares: number } {
+  const priority: CpuPriority = cpuPriority ?? 'normal';
+  const config: { CpuPeriod?: number; CpuQuota?: number; CpuShares: number } = {
+    CpuShares: CPU_PRIORITY_SHARES[priority],
+  };
+  if (typeof cpuLimitCores === 'number' && Number.isFinite(cpuLimitCores) && cpuLimitCores > 0) {
+    config.CpuPeriod = DOCKER_CPU_PERIOD_US;
+    config.CpuQuota = Math.max(1000, Math.round(cpuLimitCores * DOCKER_CPU_PERIOD_US));
+  }
+  return config;
+}
 
 export function buildDockerPortBindings(
   instance: Pick<ServerInstance, 'ports'> & Partial<Pick<ServerInstance, 'gameId' | 'config'>>,
@@ -119,6 +142,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
   public readonly kind = 'docker' as const;
   private readonly docker: Docker;
   private readonly activeLogStreams = new Map<string, NodeJS.ReadableStream>();
+  private dockerCpuCache: { ncpu: number | null; fetchedAt: number } | null = null;
   private beforeStartHook?: (
     instance: ServerInstance,
     template: GameTemplate,
@@ -161,6 +185,31 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 3500)),
       ])) as { Version?: string } | undefined;
       return typeof info?.Version === 'string' && info.Version.trim() ? info.Version.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  getCachedDockerCpuCount(): number | null {
+    return this.dockerCpuCache?.ncpu ?? null;
+  }
+
+  async getDockerCpuCount(): Promise<number | null> {
+    const now = Date.now();
+    if (this.dockerCpuCache && now - this.dockerCpuCache.fetchedAt < 30_000) {
+      return this.dockerCpuCache.ncpu;
+    }
+    try {
+      const info = (await Promise.race([
+        this.docker.info(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2500)),
+      ])) as { NCPU?: number } | undefined;
+      const ncpu =
+        typeof info?.NCPU === 'number' && Number.isFinite(info.NCPU) && info.NCPU >= 1
+          ? Math.floor(info.NCPU)
+          : null;
+      this.dockerCpuCache = { ncpu, fetchedAt: now };
+      return ncpu;
     } catch {
       return null;
     }
@@ -456,7 +505,11 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       // Container doesn't exist yet
     }
 
-    onLog(`[Docker] Creating container ${name} (${image})...`);
+    const cpuHostConfig = buildDockerCpuHostConfig(instance.cpuLimitCores, instance.cpuPriority);
+    const priority = instance.cpuPriority ?? 'normal';
+    onLog(
+      `[Docker] Creating container ${name} (${image}) — CPU: ${formatCpuLimitSummary(instance.cpuLimitCores, priority)} (${CPU_PRIORITY_SHARES[priority]} shares)...`
+    );
     const container = await this.docker.createContainer({
       name,
       Image: image,
@@ -474,6 +527,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         Binds: binds,
         PortBindings: portBindings,
         Memory: instance.memoryLimitMb * 1024 * 1024,
+        ...cpuHostConfig,
         RestartPolicy: { Name: 'no' },
       },
     });
@@ -496,6 +550,60 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       });
 
     return { externalId: container.id };
+  }
+
+  async updateCpuResources(
+    instance: ServerInstance,
+    onLog?: (line: string) => void
+  ): Promise<{ appliedLive: boolean; warnings?: string[] }> {
+    const id = instance.containerId || this.containerName(instance);
+    let container: Docker.Container;
+    let info: Docker.ContainerInspectInfo;
+    try {
+      container = this.docker.getContainer(id);
+      info = await container.inspect();
+    } catch {
+      return { appliedLive: false };
+    }
+
+    if (!info.State?.Running) {
+      return { appliedLive: false };
+    }
+
+    const priority: CpuPriority = instance.cpuPriority ?? 'normal';
+    const payload: Record<string, number> = {
+      CpuShares: CPU_PRIORITY_SHARES[priority],
+    };
+
+    const existingNanoCpus = info.HostConfig?.NanoCpus ?? 0;
+    const existingCpuQuota = info.HostConfig?.CpuQuota ?? 0;
+
+    if (typeof instance.cpuLimitCores === 'number' && Number.isFinite(instance.cpuLimitCores) && instance.cpuLimitCores > 0) {
+      if (existingNanoCpus > 0) {
+        throw new Error(
+          'This running container was created with a legacy NanoCpus limit. Restart the server once to enable live CPU quota resizing.'
+        );
+      }
+      payload.CpuPeriod = DOCKER_CPU_PERIOD_US;
+      payload.CpuQuota = Math.max(1000, Math.round(instance.cpuLimitCores * DOCKER_CPU_PERIOD_US));
+    } else {
+      if (existingNanoCpus > 0) {
+        throw new Error(
+          'This running container was created with a legacy NanoCpus limit. Restart the server once to remove the CPU cap.'
+        );
+      }
+      if (existingCpuQuota > 0) {
+        payload.CpuPeriod = DOCKER_CPU_PERIOD_US;
+        payload.CpuQuota = -1;
+      }
+    }
+
+    const res = (await container.update(payload)) as { Warnings?: string[] } | undefined;
+    onLog?.(
+      `[Docker] Applied live CPU update: ${formatCpuLimitSummary(instance.cpuLimitCores, priority)} (${CPU_PRIORITY_SHARES[priority]} shares)`
+    );
+    const warnings = Array.isArray(res?.Warnings) && res.Warnings.length > 0 ? res.Warnings : undefined;
+    return { appliedLive: true, warnings };
   }
 
   private attachLogs(instanceId: string, container: Docker.Container, onLog: (line: string) => void): void {

@@ -2,17 +2,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type {
-  AppDiagnosticEvent,
-  BugReportCategory,
-  BugReportInput,
-  BugReportPreviewResult,
-  BugReportSubmitResult,
-  DiagnosticLevel,
-  DiagnosticSource,
-  InstanceDebugReport,
-  ServerInstance,
-  SystemDiagnosticsReport,
+import {
+  formatCpuLimitSummary,
+  type AppDiagnosticEvent,
+  type BugReportCategory,
+  type BugReportInput,
+  type BugReportPreviewResult,
+  type BugReportSubmitResult,
+  type DiagnosticLevel,
+  type DiagnosticSource,
+  type InstanceDebugReport,
+  type ServerInstance,
+  type SystemDiagnosticsReport,
 } from '@serverforge/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
@@ -306,6 +307,7 @@ export class DiagnosticsService {
       `- **Runtime:** \`${instance.runtime}\``,
       `- **Status:** \`${instance.status}\``,
       `- **RAM Limit:** ${instance.memoryLimitMb} MB`,
+      `- **CPU Limit / Priority:** ${instance.runtime === 'docker' ? formatCpuLimitSummary(instance.cpuLimitCores, instance.cpuPriority) : 'N/A (Native runtime)'}`,
       `- **Ports:** \`${JSON.stringify(instance.ports)}\``,
       `- **Auto-Restart on Crash:** ${instance.autoRestartOnCrash !== false}`,
       `- **Linked External Folder:** ${instance.externalDir ? 'yes (external)' : 'no (managed)'}`,
