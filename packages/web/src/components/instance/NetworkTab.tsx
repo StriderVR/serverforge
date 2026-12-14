@@ -65,6 +65,7 @@ export function NetworkTab({
   const [checking, setChecking] = useState(false);
   const [applyingFw, setApplyingFw] = useState(false);
   const [removingFw, setRemovingFw] = useState(false);
+  const [fixingDockerNet, setFixingDockerNet] = useState(false);
   const [busyUpnp, setBusyUpnp] = useState(false);
   const [switchPrivate, setSwitchPrivate] = useState(true);
   const [suppressPopups, setSuppressPopups] = useState(true);
@@ -118,6 +119,21 @@ export function NetworkTab({
       onToast?.('error', err instanceof Error ? err.message : 'Connectivity check failed');
     } finally {
       setChecking(false);
+    }
+  };
+
+  const handleFixDockerNetworking = async () => {
+    setFixingDockerNet(true);
+    try {
+      const res = await api.fixDockerNetworking();
+      onToast?.(res.ok ? 'success' : 'error', res.message);
+      if (res.ok) {
+        await handleRunCheck();
+      }
+    } catch (err) {
+      onToast?.('error', err instanceof Error ? err.message : 'Failed to repair Docker networking');
+    } finally {
+      setFixingDockerNet(false);
     }
   };
 
@@ -361,6 +377,19 @@ export function NetworkTab({
                           onClick={() => void handleApplyFirewall(true)}
                         >
                           <ShieldCheck size={13} /> Switch to Private &amp; Apply Rules
+                        </button>
+                      )}
+                      {hop.actionId === 'fix_docker_networking' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={fixingDockerNet || checking}
+                          onClick={() => void handleFixDockerNetworking()}
+                        >
+                          <RefreshCw size={13} className={fixingDockerNet ? 'spin' : ''} />
+                          {fixingDockerNet
+                            ? 'Switching WSL2 to NAT & Restarting Docker...'
+                            : 'Fix Docker Networking (Switch WSL2 to NAT)'}
                         </button>
                       )}
                       {hop.actionId === 'start_server' && onStartServer && (

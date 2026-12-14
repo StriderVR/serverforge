@@ -71,6 +71,7 @@ import { QueryService } from '../query/query-service.js';
 import {
   installDockerRuntime,
   probeDockerReadiness,
+  repairDockerWslNetworking,
   startDockerDaemon,
   type DockerSetupOptions,
 } from '../runtimes/docker-setup-helper.js';
@@ -355,6 +356,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     probePollDelayMs,
     upnp,
     queryService,
+    wslConfigPath: dockerSetupOptions?.wslConfigPath,
   });
   const diagnostics = new DiagnosticsService(config, db, telemetry);
   const vaultStatus = secretVault.getStatus();
@@ -1628,6 +1630,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   // --- Docker Auto-Setup & Daemon Lifecycle ---
   let dockerRebootPending = false;
   let dockerInstallInFlight: Promise<DockerSetupActionResult> | null = null;
+  let dockerNetworkingRepairInFlight: Promise<DockerSetupActionResult> | null = null;
 
   const buildDockerSetupOpts = (): DockerSetupOptions => ({
     platform: platformOverride,
@@ -1692,6 +1695,66 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       source: 'web',
       action: 'docker:install_runtime',
       details: `ok=${result.ok}, needsReboot=${result.needsReboot}, state=${result.state}, method=${result.method}`,
+    });
+    return result;
+  });
+
+  app.post('/api/system/docker/fix-networking', { preHandler: requireAuth }, async (req) => {
+    const actor = req.authUser?.username || 'admin';
+    if (!dockerNetworkingRepairInFlight) {
+      dockerNetworkingRepairInFlight = (async () => {
+        const activeDockerIds = orchestrator
+          .listInstances()
+          .filter(
+            (inst) =>
+              inst.runtime === 'docker' && (inst.status === 'running' || inst.status === 'starting')
+          )
+          .map((inst) => inst.id);
+
+        for (const instId of activeDockerIds) {
+          try {
+            await orchestrator.stopInstance(instId, actor, 'web', 'Docker WSL2 networking repair');
+          } catch {
+            // Continue repair even if a container stop timed out
+          }
+        }
+
+        const result = await repairDockerWslNetworking(buildDockerSetupOpts());
+        if (result.ok && !result.needsReboot && dockerRebootPending) {
+          dockerRebootPending = false;
+          runtimeManager.setDockerSetupOptions(buildDockerSetupOpts());
+        }
+
+        let restarted = 0;
+        if (result.ok && activeDockerIds.length > 0) {
+          for (const instId of activeDockerIds) {
+            try {
+              await orchestrator.startInstance(instId, {
+                temporary: false,
+                requestedBy: actor,
+                source: 'web',
+              });
+              restarted += 1;
+            } catch {
+              // Leave instance stopped if restart fails
+            }
+          }
+          if (restarted > 0) {
+            result.message = `${result.message} Restarted ${restarted} active Docker server(s).`;
+          }
+        }
+        return result;
+      })().finally(() => {
+        dockerNetworkingRepairInFlight = null;
+      });
+    }
+
+    const result = await dockerNetworkingRepairInFlight;
+    db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'docker:fix_networking',
+      details: `ok=${result.ok}, state=${result.state}, method=${result.method}`,
     });
     return result;
   });

@@ -17,9 +17,12 @@ import { migrateLegacyEnvRuntimeMode, WORKSPACE_ROOT } from '../config.js';
 import { QueryService } from '../query/query-service.js';
 import { DockerRuntimeAdapter } from '../runtimes/docker-runtime.js';
 import {
+  disableWslMirroredNetworkingConfig,
   findWindowsDockerDesktopExe,
+  hasWslMirroredNetworkingConfig,
   installDockerRuntime,
   probeDockerReadiness,
+  repairDockerWslNetworking,
   startDockerDaemon,
 } from '../runtimes/docker-setup-helper.js';
 import { RuntimeManager } from '../runtimes/runtime-manager.js';
@@ -271,6 +274,7 @@ describe('Docker-First Deployment, Auto-Start, Auto-Setup, & Firewall Hardening 
     const toolsDir = path.join(tmpDir, 'tools');
     const workTmp = path.join(tmpDir, 'tmp');
     const wslCfg = path.join(tmpDir, '.wslconfig');
+    fs.writeFileSync(wslCfg, '[wsl2]\nmemory=8GB\nnetworkingMode=mirrored\n', 'utf8');
     const desktopPath = 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe';
 
     // 1. Windows 3010 reboot path downloads installer and runs single elevated script with DISM + --accept-license
@@ -311,7 +315,10 @@ describe('Docker-First Deployment, Auto-Start, Auto-Setup, & Firewall Hardening 
     expect(capturedScript).toContain('VirtualMachinePlatform');
     expect(capturedScript).toContain('--quiet --accept-license --backend=wsl-2');
     expect(fs.existsSync(wslCfg)).toBe(true);
-    expect(fs.readFileSync(wslCfg, 'utf8')).toContain('networkingMode=mirrored');
+    expect(hasWslMirroredNetworkingConfig(wslCfg)).toBe(false);
+    const updatedCfg = fs.readFileSync(wslCfg, 'utf8');
+    expect(updatedCfg).toContain('# networkingMode=mirrored');
+    expect(updatedCfg).toContain('memory=8GB');
     expect(rebootRes.ok).toBe(true);
     expect(rebootRes.needsReboot).toBe(true);
     expect(rebootRes.state).toBe('needs_reboot');
@@ -672,4 +679,182 @@ describe('Docker-First Deployment, Auto-Start, Auto-Setup, & Firewall Hardening 
     expect(status3.json().ready).toBe(true);
     expect(status3.json().dockerVersion).toBe('27.4.0');
   });
+
+  it('detects and repairs conflicting WSL2 networkingMode=mirrored across .wslconfig, probe, auto-start, and repairDockerWslNetworking', async () => {
+    const tmpDir = makeTempDir();
+    const wslCfg = path.join(tmpDir, '.wslconfig');
+    const desktopPath = 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe';
+
+    fs.writeFileSync(
+      wslCfg,
+      '[wsl2]\nmemory=12GB\nnetworkingMode=mirrored\nprocessors=4\n',
+      'utf8'
+    );
+    expect(hasWslMirroredNetworkingConfig(wslCfg)).toBe(true);
+
+    // 1. probeDockerReadiness flags wslMirroredConflict when Docker Engine is already running
+    const conflictProbe = await probeDockerReadiness({
+      platform: 'win32',
+      runtimeMode: 'auto',
+      wslConfigPath: wslCfg,
+      existsSync: (p) => p === desktopPath,
+      pingDocker: async () => ({ ok: true, version: '27.4.0' }),
+    });
+    expect(conflictProbe.ready).toBe(true);
+    expect(conflictProbe.wslMirroredConflict).toBe(true);
+    expect(conflictProbe.summary).toContain('networkingMode=mirrored');
+
+    // 2. startDockerDaemon auto-disables mirrored mode before starting stopped Docker Desktop
+    let startedOnce = false;
+    const autoStartLogs: string[] = [];
+    const autoStartRes = await startDockerDaemon({
+      platform: 'win32',
+      runtimeMode: 'auto',
+      wslConfigPath: wslCfg,
+      pollIntervalMs: 5,
+      waitTimeoutMs: 200,
+      existsSync: (p) => p === desktopPath,
+      execWsl: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+      spawnDetached: () => {
+        startedOnce = true;
+      },
+      pingDocker: async () => (startedOnce ? { ok: true, version: '27.4.0' } : { ok: false }),
+      onLog: (line) => autoStartLogs.push(line),
+    });
+    expect(autoStartRes.ok).toBe(true);
+    expect(autoStartRes.status?.wslMirroredConflict).toBe(false);
+    expect(hasWslMirroredNetworkingConfig(wslCfg)).toBe(false);
+    expect(fs.readFileSync(wslCfg, 'utf8')).toContain('memory=12GB');
+    expect(fs.readFileSync(wslCfg, 'utf8')).toContain('processors=4');
+    expect(autoStartLogs.some((l) => l.includes('default NAT mode'))).toBe(true);
+
+    // Already commented mirrored line must remain untouched (updated: false)
+    const noopDisable = disableWslMirroredNetworkingConfig(wslCfg);
+    expect(noopDisable.updated).toBe(false);
+
+    // 3. repairDockerWslNetworking stops Docker Desktop, shuts down WSL2, and restarts Docker cleanly
+    fs.writeFileSync(wslCfg, '[wsl2]\nnetworkingMode=mirrored\n', 'utf8');
+    const events: string[] = [];
+    let runningAfterRestart = false;
+    const repairRes = await repairDockerWslNetworking({
+      platform: 'win32',
+      runtimeMode: 'auto',
+      wslConfigPath: wslCfg,
+      pollIntervalMs: 5,
+      waitTimeoutMs: 200,
+      existsSync: (p) => p === desktopPath,
+      execCmd: async (_cmd, args) => {
+        if (args.join(' ').includes('Stop-Process')) {
+          events.push('stop_docker');
+          runningAfterRestart = false;
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+      execWsl: async (_cmd, args) => {
+        if (args[0] === '--shutdown') {
+          events.push('wsl_shutdown');
+          return { exitCode: 0, stdout: '', stderr: '' };
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+      spawnDetached: () => {
+        events.push('spawn_docker');
+        runningAfterRestart = true;
+      },
+      pingDocker: async () => (runningAfterRestart ? { ok: true, version: '27.4.0' } : { ok: false }),
+    });
+    expect(repairRes.ok).toBe(true);
+    expect(repairRes.state).toBe('ready');
+    expect(repairRes.status?.wslMirroredConflict).toBe(false);
+    expect(hasWslMirroredNetworkingConfig(wslCfg)).toBe(false);
+    expect(events).toEqual(['stop_docker', 'wsl_shutdown', 'spawn_docker']);
+  });
+
+  it('POST /api/system/docker/fix-networking cleanly stops and restarts running Docker servers across repair', async () => {
+    const dataDir = makeTempDir();
+    const wslCfg = path.join(dataDir, '.wslconfig');
+    fs.writeFileSync(wslCfg, '[wsl2]\nnetworkingMode=mirrored\n', 'utf8');
+    const desktopPath = 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe';
+    let daemonAlive = true;
+
+    const sf = await createServerForgeApp({
+      dataDir,
+      runtimeMode: 'mock',
+      platformOverride: 'win32',
+      elevatedAdminOverride: true,
+      discordToken: '',
+      dockerSetupOptions: {
+        platform: 'win32',
+        runtimeMode: 'auto',
+        wslConfigPath: wslCfg,
+        pollIntervalMs: 5,
+        waitTimeoutMs: 200,
+        existsSync: (p) => p === desktopPath,
+        execCmd: async (_cmd, args) => {
+          if (args.join(' ').includes('Stop-Process')) {
+            daemonAlive = false;
+          }
+          return { exitCode: 0, stdout: '', stderr: '' };
+        },
+        execWsl: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+        spawnDetached: () => {
+          daemonAlive = true;
+        },
+        pingDocker: async () => (daemonAlive ? { ok: true, version: '27.4.0' } : { ok: false }),
+      },
+    });
+    apps.push(sf);
+    sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
+
+    const setupRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'super-secure-password' },
+    });
+    const { token } = setupRes.json() as { token: string };
+    const headers = { authorization: `Bearer ${token}` };
+
+    const fac = sf.orchestrator.createInstance({
+      name: 'Factorio Repair Test',
+      gameId: 'factorio',
+      runtime: 'docker',
+      startImmediately: false,
+    });
+    const startedFac = await sf.orchestrator.startInstance(fac.id, {
+      temporary: false,
+      requestedBy: 'admin',
+      source: 'web',
+    });
+    expect(startedFac.status).toBe('running');
+
+    const statusBefore = await sf.app.inject({ method: 'GET', url: '/api/system/docker/status', headers });
+    expect(statusBefore.statusCode).toBe(200);
+    expect(statusBefore.json().wslMirroredConflict).toBe(true);
+
+    const stopSpy = vi.spyOn(sf.orchestrator, 'stopInstance');
+    const startSpy = vi.spyOn(sf.orchestrator, 'startInstance');
+
+    const fixRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/system/docker/fix-networking',
+      headers,
+      payload: {},
+    });
+    expect(fixRes.statusCode).toBe(200);
+    expect(fixRes.json().ok).toBe(true);
+    expect(fixRes.json().message).toContain('Restarted 1 active Docker server(s)');
+    expect(stopSpy).toHaveBeenCalledWith(fac.id, 'admin', 'web', 'Docker WSL2 networking repair');
+    expect(startSpy).toHaveBeenCalledWith(fac.id, {
+      temporary: false,
+      requestedBy: 'admin',
+      source: 'web',
+    });
+    expect(hasWslMirroredNetworkingConfig(wslCfg)).toBe(false);
+    expect(sf.orchestrator.getInstance(fac.id)?.status).toBe('running');
+
+    const statusAfter = await sf.app.inject({ method: 'GET', url: '/api/system/docker/status', headers });
+    expect(statusAfter.statusCode).toBe(200);
+    expect(statusAfter.json().wslMirroredConflict).toBe(false);
+  });
 });
+

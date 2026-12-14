@@ -13,6 +13,7 @@ connectSteps:
 networkNotes:
   - "Factorio only requires its UDP Game Port (default 34197) forwarded externally."
   - "Keep the RCON port strictly local — never forward RCON on your router."
+  - "In Docker mode, Factorio's 'Browse LAN games' broadcast list won't auto-discover bridged containers — LAN players should click Multiplayer -> Connect to address and enter this PC's LAN IP and port (e.g. 192.168.x.x:34197)."
 resources:
   minRamGb: 1
   recommendedRamGb: 4

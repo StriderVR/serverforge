@@ -11,6 +11,7 @@ import {
   buildWindowsFirewallScript,
   FirewallService,
   parseWindowsFirewallProbeOutput,
+  ruleAppliesToInstanceProgram,
   sanitizeFirewallLabel,
   sanitizeWindowsExecutablePath,
 } from '../services/firewall-service.js';
@@ -851,4 +852,190 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(suppressRes.json().status.notifyOnListenEnabled).toBe(false);
     expect(appliedScripts[1]).toContain('Set-NetFirewallProfile -Profile Private -NotifyOnListen False');
   });
+
+  it('uses fast bulk PortFilter probe, scopes Allow rules by program, detects Docker backend blocks, and flags mirrored conflict in Hop 1', async () => {
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
+    const facTpl = catalog.getTemplate('factorio')!;
+    const facDocker = makeTestInstance({
+      slug: 'factorio-docker',
+      name: 'Factorio Docker',
+      gameId: 'factorio',
+      runtime: 'docker',
+      ports: { game: 34197, rcon: 27015 },
+    });
+
+    // Program-scoping helpers distinguish Docker Desktop backend vs stale Native binaries
+    expect(
+      ruleAppliesToInstanceProgram('C:\\Games\\Factorio\\bin\\x64\\factorio.exe', 'docker', null)
+    ).toBe(false);
+    expect(
+      ruleAppliesToInstanceProgram(
+        'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe',
+        'docker',
+        null
+      )
+    ).toBe(true);
+    expect(
+      ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\resources\\vpnkit.exe', 'docker', null)
+    ).toBe(true);
+    expect(
+      ruleAppliesToInstanceProgram(
+        'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe',
+        'native',
+        'C:\\Games\\Factorio\\bin\\x64\\factorio.exe'
+      )
+    ).toBe(false);
+    expect(ruleAppliesToInstanceProgram('Any', 'docker', null)).toBe(true);
+
+    // Build script cleans Docker backend Block rules, uses -Profiles Private on Hyper-V, and has zero ; or $(
+    const dockerFwScript = buildWindowsFirewallScript(facDocker, facTpl);
+    expect(dockerFwScript).toContain('com.docker.backend.exe');
+    expect(dockerFwScript).toContain('vpnkit.exe');
+    expect(dockerFwScript).toContain('-Profiles Private -Action Allow');
+    const dockerExecLines = dockerFwScript
+      .split(/\r?\n/)
+      .filter((line) => line.trim() && !line.trim().startsWith('#'))
+      .join('\n');
+    expect(dockerExecLines).not.toContain(';');
+    expect(dockerExecLines).not.toContain('$(');
+
+    // Fast bulk WMI inspect script + stale Native Allow ignored + com.docker.backend Block detected
+    let capturedInspectScript = '';
+    const fwStale = new FirewallService({
+      platform: 'win32',
+      execImpl: async (_file, args) => {
+        const encIdx = args.indexOf('-EncodedCommand');
+        capturedInspectScript = Buffer.from(args[encIdx + 1] ?? '', 'base64').toString('utf16le');
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: 'False',
+            allowRules: [
+              {
+                displayName: 'Old Native Factorio',
+                protocol: 'UDP',
+                localPort: '34197',
+                profile: 'Private',
+                program: 'C:\\Games\\Factorio\\bin\\x64\\factorio.exe',
+              },
+            ],
+            appBlockRules: [{ displayName: 'Docker Desktop Backend Block', profile: 'Private' }],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    });
+    const staleStatus = await fwStale.inspectInstance(facDocker, facTpl);
+    expect(capturedInspectScript).toContain('Get-NetFirewallPortFilter | Where-Object');
+    expect(capturedInspectScript).not.toContain('foreach ($rule in $inboundAllow)');
+    expect(capturedInspectScript).toContain("'com.docker.backend','vpnkit'");
+    expect(capturedInspectScript).toContain('LocalNetwork');
+    const staleGamePort = staleStatus.ports.find((p) => p.key === 'game')!;
+    expect(staleGamePort.udpAllowed).toBe(false);
+    expect(staleGamePort.blockedByAppRule).toBe(true);
+    expect(staleStatus.appBlockWarnings[0]).toContain('Docker Desktop Backend Block');
+
+    // Valid Docker backend Allow rule satisfies Docker inspection
+    const fwDockerAllowed = new FirewallService({
+      platform: 'win32',
+      execImpl: async () => ({
+        stdout: JSON.stringify({
+          isAdmin: true,
+          profileCategory: 'Private',
+          profileName: 'Home Ethernet',
+          notifyOnListen: 'False',
+          allowRules: [
+            {
+              displayName: 'Docker Desktop Backend',
+              protocol: 'UDP',
+              localPort: '34197',
+              profile: 'Private',
+              program: 'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe',
+            },
+          ],
+          appBlockRules: [],
+        }),
+        stderr: '',
+        exitCode: 0,
+      }),
+    });
+    const allowedStatus = await fwDockerAllowed.inspectInstance(facDocker, facTpl);
+    expect(allowedStatus.ports.find((p) => p.key === 'game')?.udpAllowed).toBe(true);
+
+    // Hop 1 fails with fix_docker_networking when Windows Docker sockets are missing and .wslconfig has mirrored mode
+    const dataDir = makeTempDir();
+    tempDirs.push(dataDir);
+    const wslCfg = path.join(dataDir, '.wslconfig');
+    fs.writeFileSync(wslCfg, '[wsl2]\nnetworkingMode=mirrored\n', 'utf8');
+
+    const sf = await createServerForgeApp({
+      dataDir,
+      runtimeMode: 'mock',
+      platformOverride: 'win32',
+      discordToken: '',
+      dockerSetupOptions: { wslConfigPath: wslCfg },
+      firewallExecImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        if (decoded.includes('Get-NetTCPConnection -State Listen')) {
+          return { stdout: '[]', stderr: '', exitCode: 0 };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: 'False',
+            allowRules: [
+              { displayName: 'ServerForge - fac (34197/UDP)', protocol: 'UDP', localPort: '34197', profile: 'Private' },
+            ],
+            appBlockRules: [],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+      fetchImpl: async () => new Response('86.169.37.0', { status: 200 }),
+    });
+    apps.push(sf);
+    sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
+
+    const setupRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'password1234' },
+    });
+    const headers = { cookie: setupRes.headers['set-cookie'] as string };
+
+    const facCreated = sf.orchestrator.createInstance({
+      name: 'Factorio Hop1 Test',
+      gameId: 'factorio',
+      runtime: 'docker',
+      ports: { game: 34197, rcon: 27015 },
+      config: {},
+      startImmediately: false,
+    });
+    const facRunning = await sf.orchestrator.startInstance(facCreated.id, {
+      temporary: false,
+      requestedBy: 'admin',
+      source: 'web',
+    });
+
+    const checkRes = await sf.app.inject({
+      method: 'POST',
+      url: `/api/instances/${facRunning.id}/network-check`,
+      headers,
+    });
+    expect(checkRes.statusCode).toBe(200);
+    const hop1 = (checkRes.json().hops as Array<{ id: string; status: string; actionId?: string; summary: string }>).find(
+      (h) => h.id === 'process_bind'
+    )!;
+    expect(hop1.status).toBe('fail');
+    expect(hop1.actionId).toBe('fix_docker_networking');
+    expect(hop1.summary).toContain('mirrored');
+    expect(hop1.summary).toContain('34197/UDP');
+  });
 });
+

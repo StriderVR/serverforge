@@ -1198,7 +1198,10 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               </>
             )}
 
-            {runtime === 'docker' && !metrics?.runtimesAvailable?.mock && dockerStatus && !dockerStatus.ready && (
+            {runtime === 'docker' &&
+              !metrics?.runtimesAvailable?.mock &&
+              dockerStatus &&
+              (!dockerStatus.ready || dockerStatus.wslMirroredConflict) && (
               <DockerSetupCard
                 mode="deploy"
                 status={dockerStatus}

@@ -14,6 +14,19 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.1',
+    title: 'Windows Docker LAN/WAN Port Forwarding Fix & Fast Firewall Inspection',
+    summary:
+      'Fixes Docker Desktop port forwarding on Windows 11 when WSL2 mirrored networking is present in .wslconfig, eliminates Windows Firewall WMI probe timeouts that caused Profile: Unknown / skipped rules, and adds Docker Desktop backend Block-rule cleanup.',
+    added: [
+      '1-Click Windows Docker Networking Repair: automatically detects conflicting WSL2 networkingMode=mirrored in .wslconfig on Windows, disables it when starting/installing Docker Desktop, and surfaces a 1-click "Fix Docker Networking & Restart Docker" action across ServerForge and Hop 1 diagnostics that cleanly stops and restarts running Docker servers.',
+      'Factorio Docker LAN Tip: documents that bridged Docker containers require Multiplayer -> Connect to address (LAN IP + Port) instead of Browse LAN games broadcast discovery.',
+    ],
+    changed: [
+      'Fast Windows Firewall Inspection & Docker Backend Auditing: rewrote the Windows Firewall PowerShell probe using bulk Get-NetFirewallPortFilter matching so inspection completes rapidly without 15s WMI timeouts, scopes Allow checks to matching programs (preventing old Native rules from masking missing Docker rules), audits and cleans stale Inbound Block rules on com.docker.backend.exe / vpnkit.exe, and uses the valid -Profiles Private parameter on Hyper-V firewall rules.',
+    ],
+  },
+  {
     version: '1.12.0',
     title: 'Docker-First Deployment, Automatic Docker/WSL2 Setup & WAN Security Hardening',
     summary:

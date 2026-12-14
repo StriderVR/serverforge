@@ -581,9 +581,7 @@ export function InstanceDetailPage({
   const needsDockerSetupCheck = Boolean(
     detail &&
       detail.runtime === 'docker' &&
-      !metrics?.runtimesAvailable?.docker &&
-      !metrics?.runtimesAvailable?.mock &&
-      (detail.status === 'stopped' || detail.status === 'error')
+      !metrics?.runtimesAvailable?.mock
   );
 
   useEffect(() => {
@@ -1373,10 +1371,9 @@ export function InstanceDetailPage({
         )}
 
       {detail.runtime === 'docker' &&
-        !metrics?.runtimesAvailable?.docker &&
         !metrics?.runtimesAvailable?.mock &&
         dockerStatus &&
-        !dockerStatus.ready && (
+        (!dockerStatus.ready || dockerStatus.wslMirroredConflict) && (
           <DockerSetupCard
             mode="instance"
             status={dockerStatus}

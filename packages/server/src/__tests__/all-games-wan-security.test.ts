@@ -237,7 +237,11 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
 
       expect(allowLines.length, `${gameId} has Allow lines`).toBeGreaterThan(0);
       for (const allowLine of allowLines) {
-        expect(allowLine, `${gameId} Private only`).toContain('-Profile Private');
+        if (allowLine.includes('New-NetFirewallHyperVRule')) {
+          expect(allowLine, `${gameId} Private only`).toContain('-Profiles Private');
+        } else {
+          expect(allowLine, `${gameId} Private only`).toContain('-Profile Private');
+        }
         expect(allowLine).not.toContain('-Profile Any');
         expect(allowLine).not.toContain('-Profile Public');
         for (const intPort of internalPorts) {

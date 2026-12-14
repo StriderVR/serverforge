@@ -1238,6 +1238,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+  fixDockerNetworking: () =>
+    request<DockerSetupActionResult>('/api/system/docker/fix-networking', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 
   deleteInstance: (id: string) =>
     request<{ ok: boolean }>(`/api/instances/${id}`, { method: 'DELETE' }),

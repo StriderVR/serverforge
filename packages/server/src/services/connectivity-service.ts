@@ -19,6 +19,7 @@ import type { CatalogService } from '../catalog/catalog-service.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
 import type { QueryService } from '../query/query-service.js';
+import { hasWslMirroredNetworkingConfig } from '../runtimes/docker-setup-helper.js';
 import {
   FirewallService,
   getActiveExternalPortSpecs,
@@ -45,6 +46,7 @@ export interface ConnectivityServiceOptions {
   probeMaxPolls?: number;
   upnp?: UpnpService;
   queryService?: QueryService;
+  wslConfigPath?: string;
 }
 
 /**
@@ -184,6 +186,7 @@ export class ConnectivityService {
   private readonly probeMaxPolls: number;
   private readonly upnp?: UpnpService;
   private readonly queryService?: QueryService;
+  private readonly wslConfigPath?: string;
 
   constructor(
     private readonly config: AppConfig,
@@ -200,6 +203,7 @@ export class ConnectivityService {
     this.probeMaxPolls = options.probeMaxPolls ?? 4;
     this.upnp = options.upnp;
     this.queryService = options.queryService;
+    this.wslConfigPath = options.wslConfigPath;
   }
 
   private buildSecurityNotices(
@@ -805,17 +809,41 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
           fixHint: 'External friends cannot reach a server bound to 127.0.0.1. Ensure the server binds to 0.0.0.0.',
         });
       } else if (missingPorts.length > 0) {
-        hops.push({
-          id: 'process_bind',
-          label: '1. Server Process & Socket Bind',
-          status: 'warn',
-          summary: `Expected port(s) not yet listening: ${missingPorts.join(', ')}.`,
-          detail: boundSummary.length > 0 ? `Listening: ${boundSummary.join(', ')}` : undefined,
-          fixHint:
-            instance.gameId === 'satisfactory'
-              ? 'If Satisfactory shifted its Reliable Messaging port (e.g. +1 because another app used it), check the live console or update the port in Configuration.'
-              : 'Wait a few seconds if the server is still finishing startup, or check the Live Console for bind errors.',
-        });
+        const wslMirroredConflict =
+          this.platform === 'win32' &&
+          instance.runtime === 'docker' &&
+          (this.wslConfigPath !== undefined
+            ? hasWslMirroredNetworkingConfig(this.wslConfigPath)
+            : process.platform === 'win32'
+              ? hasWslMirroredNetworkingConfig()
+              : false);
+
+        if (wslMirroredConflict) {
+          hops.push({
+            id: 'process_bind',
+            label: '1. Server Process & Socket Bind',
+            status: 'fail',
+            summary: `WSL2 mirrored networking (.wslconfig) is preventing Docker Desktop from binding ${missingPorts.join(', ')} on Windows.`,
+            detail: boundSummary.length > 0 ? `Listening: ${boundSummary.join(', ')}` : undefined,
+            fixHint:
+              'Click "Fix Docker Networking (Switch WSL2 to NAT)" below to remove networkingMode=mirrored from .wslconfig and restart Docker Desktop cleanly.',
+            actionId: 'fix_docker_networking',
+          });
+        } else {
+          hops.push({
+            id: 'process_bind',
+            label: '1. Server Process & Socket Bind',
+            status: 'warn',
+            summary: `Expected port(s) not yet listening: ${missingPorts.join(', ')}.`,
+            detail: boundSummary.length > 0 ? `Listening: ${boundSummary.join(', ')}` : undefined,
+            fixHint:
+              instance.gameId === 'satisfactory'
+                ? 'If Satisfactory shifted its Reliable Messaging port (e.g. +1 because another app used it), check the live console or update the port in Configuration.'
+                : this.platform === 'win32' && instance.runtime === 'docker'
+                  ? `Docker Desktop did not expose ${missingPorts.join(', ')} on Windows yet. Wait a few seconds or click Restart on this server to recreate the Windows port listener.`
+                  : 'Wait a few seconds if the server is still finishing startup, or check the Live Console for bind errors.',
+          });
+        }
       } else {
         hops.push({
           id: 'process_bind',

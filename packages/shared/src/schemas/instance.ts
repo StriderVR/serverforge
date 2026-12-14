@@ -1754,6 +1754,7 @@ export interface DockerReadinessStatus {
   daemonRunning: boolean;
   dockerVersion: string | null;
   wslState?: 'ready' | 'engine_ready_no_distro' | 'needs_enable' | 'needs_reboot' | 'unsupported';
+  wslMirroredConflict?: boolean;
   desktopExePath?: string | null;
   canAutoInstall: boolean;
   canAutoStart: boolean;

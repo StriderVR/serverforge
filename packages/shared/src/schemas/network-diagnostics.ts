@@ -112,7 +112,7 @@ export interface ConnectivityHop {
   summary: string;
   detail?: string;
   fixHint?: string;
-  actionId?: 'open_firewall' | 'switch_private' | 'start_server' | 'configure_public_host';
+  actionId?: 'open_firewall' | 'switch_private' | 'start_server' | 'configure_public_host' | 'fix_docker_networking';
 }
 
 export type WanProbePortState =

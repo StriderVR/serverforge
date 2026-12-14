@@ -9,7 +9,6 @@ import type { DockerReadinessStatus, DockerSetupActionResult } from '@serverforg
 import type { RuntimeMode } from '../config.js';
 import {
   cleanWslOutput,
-  ensureWslMirroredNetworkingConfig,
   probeWslStatus,
   type WslExecFn,
   type WslExecResult,
@@ -201,6 +200,62 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export function hasWslMirroredNetworkingConfig(wslConfigPath?: string): boolean {
+  const targetPath = wslConfigPath ?? path.join(os.homedir(), '.wslconfig');
+  try {
+    if (!fs.existsSync(targetPath)) return false;
+    const raw = fs.readFileSync(targetPath, 'utf8');
+    return /^\s*networkingMode\s*=\s*mirrored\b/im.test(raw);
+  } catch {
+    return false;
+  }
+}
+
+export function disableWslMirroredNetworkingConfig(wslConfigPath?: string): {
+  path: string;
+  updated: boolean;
+} {
+  const targetPath = wslConfigPath ?? path.join(os.homedir(), '.wslconfig');
+  let existing = '';
+  try {
+    if (!fs.existsSync(targetPath)) {
+      return { path: targetPath, updated: false };
+    }
+    existing = fs.readFileSync(targetPath, 'utf8');
+  } catch {
+    return { path: targetPath, updated: false };
+  }
+
+  if (!/^\s*networkingMode\s*=\s*mirrored\b/im.test(existing)) {
+    return { path: targetPath, updated: false };
+  }
+
+  const nextContent = existing.replace(
+    /^([ \t]*)networkingMode[ \t]*=[ \t]*mirrored\b[^\r\n]*/gim,
+    '$1# networkingMode=mirrored (disabled by ServerForge for Docker Desktop LAN/WAN port forwarding)'
+  );
+  if (nextContent === existing) {
+    return { path: targetPath, updated: false };
+  }
+
+  try {
+    fs.writeFileSync(targetPath, nextContent, 'utf8');
+    return { path: targetPath, updated: true };
+  } catch {
+    return { path: targetPath, updated: false };
+  }
+}
+
+function detectMirroredConflict(options: DockerSetupOptions): boolean {
+  if (options.wslConfigPath !== undefined) {
+    return hasWslMirroredNetworkingConfig(options.wslConfigPath);
+  }
+  if (process.platform === 'win32') {
+    return hasWslMirroredNetworkingConfig();
+  }
+  return false;
+}
+
 export async function probeDockerReadiness(
   options: DockerSetupOptions = {}
 ): Promise<DockerReadinessStatus> {
@@ -226,10 +281,15 @@ export async function probeDockerReadiness(
     };
   }
 
+  const wslMirroredConflict = platform === 'win32' ? detectMirroredConflict(options) : false;
+
   const ping = await pingDocker();
   if (ping.ok) {
     const desktopExePath =
       platform === 'win32' ? findWindowsDockerDesktopExe({ existsSync: options.existsSync }) : null;
+    const summary = wslMirroredConflict
+      ? `Docker Engine is running${ping.version ? ` (v${ping.version})` : ''}, but WSL2 networkingMode=mirrored in .wslconfig is blocking Docker Desktop LAN/WAN port forwarding on Windows.`
+      : `Docker Engine is running${ping.version ? ` (v${ping.version})` : ''} and ready to launch servers.`;
     return {
       platform,
       runtimeMode,
@@ -239,11 +299,12 @@ export async function probeDockerReadiness(
       daemonRunning: true,
       dockerVersion: ping.version ?? null,
       wslState: platform === 'win32' ? 'ready' : 'unsupported',
+      wslMirroredConflict,
       desktopExePath,
       canAutoInstall: false,
       canAutoStart: false,
       isAdmin,
-      summary: `Docker Engine is running${ping.version ? ` (v${ping.version})` : ''} and ready to launch servers.`,
+      summary,
     };
   }
 
@@ -274,6 +335,7 @@ export async function probeDockerReadiness(
         daemonRunning: false,
         dockerVersion: null,
         wslState: effectiveWslState,
+        wslMirroredConflict,
         desktopExePath,
         canAutoInstall: false,
         canAutoStart: false,
@@ -295,6 +357,7 @@ export async function probeDockerReadiness(
         daemonRunning: false,
         dockerVersion: null,
         wslState: wslStatus.state,
+        wslMirroredConflict,
         desktopExePath,
         canAutoInstall: true,
         canAutoStart: false,
@@ -316,6 +379,7 @@ export async function probeDockerReadiness(
         daemonRunning: false,
         dockerVersion: null,
         wslState: wslStatus.state,
+        wslMirroredConflict,
         desktopExePath,
         canAutoInstall: false,
         canAutoStart: Boolean(desktopExePath),
@@ -335,6 +399,7 @@ export async function probeDockerReadiness(
         daemonRunning: false,
         dockerVersion: null,
         wslState: wslStatus.state,
+        wslMirroredConflict,
         desktopExePath: null,
         canAutoInstall: true,
         canAutoStart: false,
@@ -355,6 +420,7 @@ export async function probeDockerReadiness(
       daemonRunning: false,
       dockerVersion: null,
       wslState: wslStatus.state,
+      wslMirroredConflict,
       desktopExePath: null,
       canAutoInstall: true,
       canAutoStart: false,
@@ -471,6 +537,15 @@ export async function startDockerDaemon(
           'Docker Desktop executable was not found. Click "Install & Set Up Docker" to install Docker Desktop automatically.',
         status: initial,
       };
+    }
+
+    if (detectMirroredConflict(options)) {
+      const cfg = disableWslMirroredNetworkingConfig(options.wslConfigPath);
+      if (cfg.updated) {
+        options.onLog?.(
+          '[Docker] Switched WSL2 .wslconfig from mirrored to default NAT mode for reliable Docker Desktop LAN/WAN port forwarding.'
+        );
+      }
     }
 
     options.onLog?.(`[Docker] Starting Docker Desktop automatically (${desktopExe})...`);
@@ -618,7 +693,14 @@ export async function installDockerRuntime(
   }
 
   if (platform === 'win32') {
-    ensureWslMirroredNetworkingConfig(options.wslConfigPath);
+    if (detectMirroredConflict(options)) {
+      const cfg = disableWslMirroredNetworkingConfig(options.wslConfigPath);
+      if (cfg.updated) {
+        options.onLog?.(
+          '[Docker] Disabled conflicting WSL2 networkingMode=mirrored in .wslconfig so Docker Desktop port forwarding works reliably.'
+        );
+      }
+    }
 
     const toolsDir = options.toolsDir ?? path.join(os.tmpdir(), 'serverforge-tools');
     const tmpDir = options.tmpDir ?? path.join(os.tmpdir(), 'serverforge-tmp');
@@ -914,3 +996,60 @@ exit $proc.ExitCode
     status: initial,
   };
 }
+
+export async function repairDockerWslNetworking(
+  options: DockerSetupOptions = {}
+): Promise<DockerSetupActionResult> {
+  const platform = options.platform ?? process.platform;
+  const execCmd = options.execCmd ?? defaultExecCmd;
+  const execWsl = options.execWsl ?? execCmd;
+
+  if (platform !== 'win32') {
+    const status = await probeDockerReadiness(options);
+    return {
+      ok: true,
+      state: status.state,
+      needsReboot: false,
+      method: 'already_ready',
+      message: 'WSL2 mirrored networking repair is only needed on Windows.',
+      status,
+    };
+  }
+
+  const cfgRes = disableWslMirroredNetworkingConfig(options.wslConfigPath);
+  if (cfgRes.updated) {
+    options.onLog?.(
+      '[Docker] Switched WSL2 .wslconfig from mirrored to default NAT mode for reliable Docker Desktop LAN/WAN port forwarding.'
+    );
+  }
+
+  options.onLog?.('[Docker] Restarting WSL2 & Docker Desktop to activate LAN/WAN port forwarding...');
+  await execCmd(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "Get-Process -Name 'Docker Desktop','com.docker.backend','com.docker.build','vpnkit' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue",
+    ],
+    15_000
+  );
+  await execWsl('wsl.exe', ['--shutdown'], 30_000);
+  await sleep(Math.min(2500, Math.max(10, options.pollIntervalMs ?? 2000)));
+
+  const startRes = await startDockerDaemon({ ...options, rebootPending: false });
+  if (startRes.ok) {
+    return {
+      ok: true,
+      state: 'ready',
+      needsReboot: false,
+      method: 'auto_start',
+      message:
+        'Switched WSL2 to NAT mode and restarted Docker Desktop — Windows LAN & WAN port forwarding is now active!',
+      status: startRes.status,
+    };
+  }
+
+  return startRes;
+}
+

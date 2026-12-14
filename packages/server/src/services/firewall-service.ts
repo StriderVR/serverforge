@@ -344,6 +344,12 @@ export function buildWindowsFirewallScript(
       `Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -eq '${escapedProgram}' } | ForEach-Object { Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule -ErrorAction SilentlyContinue`,
       ``
     );
+  } else if (instance.runtime === 'docker') {
+    lines.push(
+      `# Remove any stale Windows auto-generated Inbound Block rules blocking Docker Desktop Backend`,
+      `Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -and ($_.Program -ilike '*\\com.docker.backend.exe' -or $_.Program -ilike '*\\vpnkit.exe') } | ForEach-Object { Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule -ErrorAction SilentlyContinue`,
+      ``
+    );
   }
 
   if (externalPorts.length > 0) {
@@ -404,7 +410,7 @@ export function buildWindowsFirewallScript(
         const hvName = `${hvPrefix}-${validPort}-${proto}`;
         const ruleName = `${prefix} WSL (${validPort}/${proto})`;
         lines.push(
-          `  New-NetFirewallHyperVRule -Name '${escapePsSingleQuoted(hvName)}' -DisplayName '${escapePsSingleQuoted(ruleName)}' -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol ${proto} -LocalPorts ${validPort} -Profile Private -Action Allow -ErrorAction SilentlyContinue | Out-Null`
+          `  New-NetFirewallHyperVRule -Name '${escapePsSingleQuoted(hvName)}' -DisplayName '${escapePsSingleQuoted(ruleName)}' -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol ${proto} -LocalPorts ${validPort} -Profiles Private -Action Allow -ErrorAction SilentlyContinue | Out-Null`
         );
       }
     }
@@ -478,6 +484,52 @@ function getGameExecutableHint(gameId: string, template: GameTemplate | null): s
   return sanitizeFirewallLabel(base);
 }
 
+function getExecutableBlockHints(instance: ServerInstance, template: GameTemplate | null): string[] {
+  if (instance.runtime === 'docker') {
+    return ['com.docker.backend', 'vpnkit'];
+  }
+  const single = getGameExecutableHint(instance.gameId, template);
+  return single ? [single] : [];
+}
+
+/**
+ * Checks whether a Windows Firewall Allow rule's ApplicationFilter program permits traffic for
+ * the target instance runtime and binary (preventing stale Native rules from masking Docker rules
+ * or vice versa).
+ */
+export function ruleAppliesToInstanceProgram(
+  ruleProgram: string | undefined,
+  runtime: 'docker' | 'native',
+  expectedProgramPath: string | null
+): boolean {
+  const raw = (ruleProgram ?? '').trim();
+  const lower = raw.toLowerCase();
+  if (!lower || lower === 'any' || lower === '*') {
+    return true;
+  }
+
+  const norm = raw.replace(/\//g, '\\').toLowerCase();
+  const isDockerBackend = /(?:^|\\)(?:com\.docker\.backend|vpnkit)\.exe$/i.test(norm);
+
+  if (runtime === 'docker') {
+    return isDockerBackend;
+  }
+
+  if (isDockerBackend) {
+    return false;
+  }
+
+  if (expectedProgramPath) {
+    const expectedNorm = expectedProgramPath.replace(/\//g, '\\').toLowerCase();
+    return (
+      norm === expectedNorm ||
+      (norm.includes('%') && path.win32.basename(norm) === path.win32.basename(expectedNorm))
+    );
+  }
+
+  return true;
+}
+
 export interface ParsedWindowsFirewallProbe {
   isAdmin: boolean;
   networkProfile: WindowsNetworkProfileKind;
@@ -488,6 +540,7 @@ export interface ParsedWindowsFirewallProbe {
     protocol: string;
     localPorts: string[];
     profile: string;
+    program: string;
   }>;
   appBlockRules: Array<{
     displayName: string;
@@ -516,7 +569,13 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
     profileCategory?: string;
     profileName?: string;
     notifyOnListen?: boolean | string | null;
-    allowRules?: Array<{ displayName?: string; protocol?: string; localPort?: string | string[]; profile?: string }>;
+    allowRules?: Array<{
+      displayName?: string;
+      protocol?: string;
+      localPort?: string | string[];
+      profile?: string;
+      program?: string;
+    }>;
     appBlockRules?: Array<{ displayName?: string; profile?: string }>;
   };
 
@@ -552,6 +611,7 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
       protocol: String(r.protocol ?? 'Any').toUpperCase(),
       localPorts: ports,
       profile: String(r.profile ?? 'Any'),
+      program: r.program ? String(r.program) : 'Any',
     };
   });
 
@@ -638,13 +698,18 @@ export class FirewallService {
 
   /**
    * Builds the read-only PowerShell probe script for inspecting Windows network profile,
-   * active inbound Allow rules on the instance's configured ports, and any inbound Block rules
-   * targeting the server executable.
+   * active inbound Allow rules on the instance's configured ports (via single-pass bulk PortFilter
+   * matching), and any inbound Block rules targeting the server executable or Docker backend.
    */
-  private buildWindowsInspectScript(ports: ResolvedInstancePort[], exeHint: string): string {
+  private buildWindowsInspectScript(ports: ResolvedInstancePort[], exeHints: string[]): string {
     const portNums = ports.map((p) => validatePortNumber(p.port));
     const portListLiteral = portNums.length > 0 ? portNums.join(',') : '0';
-    const safeExe = escapePsSingleQuoted(sanitizeFirewallLabel(exeHint));
+    const cleanHints = exeHints
+      .map((h) => h.replace(/[^a-zA-Z0-9 _().-]/g, '').trim())
+      .filter(Boolean);
+    const exeHintListLiteral = cleanHints
+      .map((h) => `'${escapePsSingleQuoted(h)}'`)
+      .join(',');
 
     return `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -653,43 +718,57 @@ $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administ
 
 $profiles = @(Get-NetConnectionProfile)
 $activeProfile = $profiles | Where-Object { $_.IPv4Connectivity -eq 'Internet' } | Select-Object -First 1
+if (-not $activeProfile) { $activeProfile = $profiles | Where-Object { $_.IPv4Connectivity -eq 'LocalNetwork' } | Select-Object -First 1 }
 if (-not $activeProfile) { $activeProfile = $profiles | Select-Object -First 1 }
 
 $targetPorts = @(${portListLiteral})
 $allowRules = @()
-$inboundAllow = Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True
-foreach ($rule in $inboundAllow) {
-  $pf = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule
-  if (-not $pf) { continue }
-  $lp = @($pf.LocalPort)
-  $matched = $false
+$matchingPf = @(Get-NetFirewallPortFilter | Where-Object {
+  $lp = @($_.LocalPort)
+  $hit = $false
   foreach ($item in $lp) {
     $s = [string]$item
-    if ($s -match '^\\d+$' -and ($targetPorts -contains [int]$s)) { $matched = $true; break }
+    if ($s -match '^\\d+$' -and ($targetPorts -contains [int]$s)) { $hit = $true; break }
     if ($s -match '^(\\d+)-(\\d+)$') {
       $lo = [int]$Matches[1]; $hi = [int]$Matches[2]
       foreach ($tp in $targetPorts) {
-        if ($tp -ge $lo -and $tp -le $hi) { $matched = $true; break }
+        if ($tp -ge $lo -and $tp -le $hi) { $hit = $true; break }
       }
-      if ($matched) { break }
+      if ($hit) { break }
     }
   }
-  if ($matched) {
+  $hit
+})
+foreach ($pf in $matchingPf) {
+  $rules = @(Get-NetFirewallRule -AssociatedNetFirewallPortFilter $pf | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' })
+  foreach ($rule in $rules) {
+    $af = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule) | Select-Object -First 1
     $allowRules += [PSCustomObject]@{
       displayName = [string]$rule.DisplayName
       protocol    = [string]$pf.Protocol
-      localPort   = $lp
+      localPort   = @($pf.LocalPort)
       profile     = [string]$rule.Profile
+      program     = if ($af -and $af.Program) { [string]$af.Program } else { 'Any' }
     }
   }
 }
 
 $appBlockRules = @()
-if ('${safeExe}' -ne '') {
-  $appFilters = Get-NetFirewallApplicationFilter | Where-Object { $_.Program -and $_.Program -match '${safeExe}' }
+$exeHints = @(${exeHintListLiteral})
+if ($exeHints.Count -gt 0) {
+  $appFilters = @(Get-NetFirewallApplicationFilter | Where-Object {
+    $prog = [string]$_.Program
+    $matchedHint = $false
+    if ($prog) {
+      foreach ($h in $exeHints) {
+        if ($h -and $prog.IndexOf($h, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $matchedHint = $true; break }
+      }
+    }
+    $matchedHint
+  })
   foreach ($af in $appFilters) {
-    $r = Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $af
-    if ($r -and $r.Direction -eq 'Inbound' -and $r.Action -eq 'Block' -and $r.Enabled -eq 'True') {
+    $rList = @(Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $af | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' })
+    foreach ($r in $rList) {
       $appBlockRules += [PSCustomObject]@{
         displayName = [string]$r.DisplayName
         profile     = [string]$r.Profile
@@ -761,13 +840,13 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
       };
     }
 
-    const exeHint = getGameExecutableHint(instance.gameId, template);
-    const probeScript = this.buildWindowsInspectScript(resolvedPorts, exeHint);
+    const exeHints = getExecutableBlockHints(instance, template);
+    const probeScript = this.buildWindowsInspectScript(resolvedPorts, exeHints);
     const encoded = encodePowerShellCommand(probeScript);
     const res = await this.execImpl(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
-      15_000
+      25_000
     );
 
     let parsed: ParsedWindowsFirewallProbe;
@@ -795,12 +874,14 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
       (r) => `Windows Firewall has an active Inbound BLOCK rule "${r.displayName}" (${r.profile}) that overrides Allow rules.`
     );
 
+    const runtimeKind: 'docker' | 'native' = instance.runtime === 'docker' ? 'docker' : 'native';
     const internalExposureWarnings: string[] = [];
     const ports: FirewallPortStatus[] = resolvedPorts.map((p) => {
       const matching = parsed.allowRules.filter(
         (r) =>
           ruleMatchesPort(r.localPorts, p.port) &&
-          ruleAppliesToProfile(r.profile, parsed.networkProfile)
+          ruleAppliesToProfile(r.profile, parsed.networkProfile) &&
+          (p.internalOnly || ruleAppliesToInstanceProgram(r.program, runtimeKind, resolvedProgramPath))
       );
       const tcpAllowed = matching.some((r) => r.protocol === 'TCP' || r.protocol === 'ANY');
       const udpAllowed = matching.some((r) => r.protocol === 'UDP' || r.protocol === 'ANY');

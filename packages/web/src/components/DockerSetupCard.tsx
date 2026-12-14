@@ -45,7 +45,7 @@ export function DockerSetupCard({
   onSwitchToNative,
   onToast,
 }: DockerSetupCardProps) {
-  const [acting, setActing] = useState<'start' | 'install' | null>(null);
+  const [acting, setActing] = useState<'start' | 'install' | 'fix_networking' | null>(null);
   const [actionResult, setActionResult] = useState<DockerSetupActionResult | null>(null);
   const [showManual, setShowManual] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
@@ -67,7 +67,121 @@ export function DockerSetupCard({
     return null;
   }
 
+  const handleFixDockerNetworking = async () => {
+    setActing('fix_networking');
+    setActionResult(null);
+    try {
+      const res = await api.fixDockerNetworking();
+      setActionResult(res);
+      await onRefresh();
+      if (res.ok) {
+        onToast?.('success', res.message);
+        await onReady?.();
+      } else {
+        onToast?.('error', res.message);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to repair Docker networking.';
+      setActionResult({
+        ok: false,
+        state: status.state,
+        needsReboot: false,
+        method: 'manual',
+        message: msg,
+      });
+      onToast?.('error', msg);
+    } finally {
+      setActing(null);
+    }
+  };
+
   if (status.ready) {
+    if (status.wslMirroredConflict) {
+      return (
+        <section
+          className="panel"
+          style={{
+            marginBottom: mode === 'settings' ? 0 : 16,
+            borderColor: 'hsla(38, 92%, 56%, 0.55)',
+            background: 'var(--bg-surface)',
+          }}
+        >
+          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+              <AlertTriangle size={18} style={{ color: 'var(--status-warn)', marginTop: 2, flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 14, fontWeight: 600, color: 'hsl(38, 95%, 74%)' }}>
+                  Windows WSL2 Networking Conflict Blocking Docker Ports
+                </div>
+                <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                  Your <span className="mono">.wslconfig</span> uses <span className="mono">networkingMode=mirrored</span>,
+                  which conflicts with Docker Desktop port forwarding on Windows so players on your LAN and internet cannot reach Docker servers.
+                  Click below to switch WSL2 back to default NAT mode and restart Docker Desktop (running Docker servers will be stopped and restarted automatically).
+                </p>
+              </div>
+            </div>
+
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={acting !== null || busy}
+                onClick={() => void handleFixDockerNetworking()}
+              >
+                {acting === 'fix_networking' ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <RotateCw size={14} />
+                )}
+                {acting === 'fix_networking'
+                  ? 'Switching WSL2 to NAT & restarting Docker (~30–60s)...'
+                  : 'Fix Docker Networking & Restart Docker'}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={loading || acting !== null || busy}
+                onClick={() => void onRefresh()}
+              >
+                <RefreshCw size={12} className={loading ? 'spin' : ''} />
+                Re-check
+              </button>
+
+              {onSwitchToNative && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={acting !== null || busy}
+                  onClick={() => void onSwitchToNative()}
+                >
+                  Switch to Local Native
+                </button>
+              )}
+            </div>
+
+            {actionResult && !actionResult.ok && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: 12.5,
+                  background: 'var(--status-danger-soft)',
+                  color: 'hsl(0, 86%, 78%)',
+                }}
+              >
+                <XCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>{actionResult.message}</span>
+              </div>
+            )}
+          </div>
+        </section>
+      );
+    }
+
     if (mode !== 'settings') {
       return null;
     }
