@@ -2432,6 +2432,7 @@ export function InstanceDetailPage({
         <MinecraftPropertiesTab
           instanceId={detail.id}
           isRunning={detail.status === 'running'}
+          instanceStatus={detail.status}
           onSaved={() => {
             void loadDetail(false);
             onGlobalRefresh();

@@ -25,6 +25,7 @@ import {
   PalworldModeratePlayerInputSchema,
   PalworldSettingsUpdateInputSchema,
   PalworldShutdownInputSchema,
+  RegenerateMinecraftWorldInputSchema,
   SatisfactoryBranchSwitchInputSchema,
   SatisfactoryCreateSaveInputSchema,
   SatisfactoryLoadSaveInputSchema,
@@ -135,6 +136,7 @@ import {
   parseMinecraftLoaderKind,
 } from '../services/minecraft-loader-service.js';
 import {
+  inspectMinecraftWorld,
   isMinecraftInstance,
   MinecraftPropertiesService,
 } from '../services/minecraft-properties-service.js';
@@ -2301,6 +2303,44 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       return { ...updated, restarted: false };
     } catch (err) {
       return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save server.properties' });
+    }
+  });
+
+  app.get('/api/instances/:id/minecraft/world', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (!isMinecraftInstance(inst)) {
+      return reply.status(400).send({ error: 'World inspection is only available for Minecraft instances.' });
+    }
+    const serverDir = orchestrator.getServerContentDir(inst);
+    return inspectMinecraftWorld(serverDir, inst);
+  });
+
+  app.post('/api/instances/:id/minecraft/world/regenerate', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const inst = orchestrator.getInstance(id);
+    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+    if (!isMinecraftInstance(inst)) {
+      return reply.status(400).send({ error: 'World regeneration is only available for Minecraft instances.' });
+    }
+    const parsed = RegenerateMinecraftWorldInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid world regeneration options.' });
+    }
+    try {
+      return await orchestrator.regenerateMinecraftWorld(
+        inst.id,
+        parsed.data,
+        req.authUser?.username || 'admin'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to regenerate Minecraft world.';
+      const isConflict =
+        msg.includes('currently starting') ||
+        msg.includes('currently stopping') ||
+        msg.includes('currently installing');
+      return reply.status(isConflict ? 409 : 400).send({ error: msg });
     }
   });
 

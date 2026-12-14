@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.3',
+    title: 'Minecraft World & Dimension Regeneration',
+    summary:
+      'Adds an easy World & Dimension Regeneration tool inside the Minecraft Server Properties tab so you can wipe and regenerate the Full World, Nether only, or The End only with optional new-seed control while keeping mods, plugins, configs, whitelists, ops, and datapacks intact.',
+    added: [
+      'World & Dimension Regeneration UI: new card and confirmation modal inside the Minecraft Server Properties tab displaying detected world name, dimension folder sizes, current seed, scope selection (Full World, Nether Only, The End Only), optional new/cleared World Seed input, and auto-restart toggle.',
+      'Vanilla, Modded & Paper/Spigot Layout Support: safely inspects and wipes both Vanilla/NeoForge/Fabric/Forge (world/DIM-1, world/DIM1) and Paper/Spigot/Purpur (world_nether, world_the_end) layouts using sandboxed level-name resolution while preserving non-empty world/datapacks/ on full resets.',
+      'Safe Lifecycle & Lease Preservation: new GET /api/instances/:id/minecraft/world and POST /api/instances/:id/minecraft/world/regenerate endpoints stop running servers cleanly before wiping, preserve active temporary Discord/UI leases on restart, and log actions in both the console and audit log.',
+    ],
+  },
+  {
     version: '1.12.2',
     title: 'Windows Docker Firewall Popup Silence, ActiveStore Auditing & Hop 2 Actionability',
     summary:

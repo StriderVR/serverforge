@@ -926,6 +926,49 @@ export interface MinecraftPropertiesResponse {
   restartRequired: boolean;
 }
 
+export const MinecraftWorldRegenScopeSchema = z.enum(['full', 'nether', 'end']);
+export type MinecraftWorldRegenScope = z.infer<typeof MinecraftWorldRegenScopeSchema>;
+
+export const RegenerateMinecraftWorldInputSchema = z.object({
+  scope: MinecraftWorldRegenScopeSchema.default('full'),
+  seed: z.string().max(256).optional(),
+  autoStart: z.boolean().default(true),
+});
+export type RegenerateMinecraftWorldInput = z.infer<typeof RegenerateMinecraftWorldInputSchema>;
+
+export interface MinecraftWorldDimensionInfo {
+  exists: boolean;
+  paths: string[];
+  sizeBytes: number;
+}
+
+export interface MinecraftWorldInfoResponse {
+  worldName: string;
+  currentSeed: string;
+  exists: boolean;
+  totalSizeBytes: number;
+  dimensions: {
+    overworld: MinecraftWorldDimensionInfo;
+    nether: MinecraftWorldDimensionInfo;
+    end: MinecraftWorldDimensionInfo;
+  };
+  isRunning: boolean;
+}
+
+export interface RegenerateMinecraftWorldResponse {
+  ok: boolean;
+  scope: MinecraftWorldRegenScope;
+  worldName: string;
+  removedPaths: string[];
+  preservedDatapacks: boolean;
+  seedUpdated: boolean;
+  seedValue: string;
+  stoppedServer: boolean;
+  startedServer: boolean;
+  message: string;
+  worldInfo: MinecraftWorldInfoResponse;
+}
+
 export type ModrinthProjectType = 'modpack' | 'mod' | 'plugin' | 'datapack';
 export type AddonFolder = 'mods' | 'plugins' | 'datapacks';
 

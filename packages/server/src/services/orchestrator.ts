@@ -20,9 +20,11 @@ import type {
   InstanceUpdateCheckResult,
   InstanceUpdateResult,
   MinecraftCrashAnalysis,
+  MinecraftWorldRegenScope,
   PlayerActivityEvent,
   PublicHostSource,
   RamRecommendation,
+  RegenerateMinecraftWorldResponse,
   RuntimeKind,
   ServerFlagInfo,
   ServerInstance,
@@ -77,7 +79,12 @@ import {
   MinecraftLoaderService,
   parseMinecraftLoaderKind,
 } from './minecraft-loader-service.js';
-import { isMinecraftInstance } from './minecraft-properties-service.js';
+import {
+  inspectMinecraftWorld,
+  isMinecraftInstance,
+  MinecraftPropertiesService,
+  wipeMinecraftWorldFiles,
+} from './minecraft-properties-service.js';
 import type { ModrinthService } from './modrinth-service.js';
 import type { NetworkAddressService } from './network-service.js';
 import { estimateServerRam, isMinecraftGameId, scanMinecraftDiskSignals } from './ram-advisor.js';
@@ -2911,6 +2918,154 @@ export class ServerOrchestrator extends EventEmitter {
       onLog(`[Loader] Switch failed: ${msg}`);
       throw err;
     }
+  }
+
+  async regenerateMinecraftWorld(
+    instanceId: string,
+    input: {
+      scope?: MinecraftWorldRegenScope;
+      seed?: string;
+      autoStart?: boolean;
+    },
+    actor = 'admin'
+  ): Promise<RegenerateMinecraftWorldResponse> {
+    const instance = this.db.getInstanceById(instanceId);
+    if (!instance) throw new Error('Server instance not found.');
+    if (!isMinecraftInstance(instance)) {
+      throw new Error('World regeneration is only available for Minecraft instances.');
+    }
+
+    if (
+      instance.status === 'starting' ||
+      instance.status === 'stopping' ||
+      instance.status === 'installing'
+    ) {
+      throw new Error(
+        `Cannot regenerate world while server is currently ${instance.status}. Wait until the current operation completes.`
+      );
+    }
+
+    const scope: MinecraftWorldRegenScope = input.scope ?? 'full';
+    const autoStart = input.autoStart !== false;
+    const scopeLabel =
+      scope === 'nether' ? 'The Nether' : scope === 'end' ? 'The End' : 'full world';
+
+    const wasRunning = instance.status === 'running';
+    const activeLease = this.db.getActiveLeaseForInstance(instance.id);
+    let stoppedServer = false;
+
+    if (wasRunning) {
+      this.appendLog(
+        instance.id,
+        `[World] Stopping ${instance.name} gracefully before regenerating ${scopeLabel}...`
+      );
+      await this.stopInstance(
+        instance.id,
+        actor,
+        'web',
+        `Pre-world-regeneration stop (${scope})`
+      );
+      stoppedServer = true;
+    }
+
+    const serverDir = this.getServerContentDir(instance);
+    const wiped = wipeMinecraftWorldFiles(serverDir, scope);
+
+    const propsService = new MinecraftPropertiesService();
+    const existingProps = propsService.read(serverDir, instance);
+    let seedUpdated = false;
+    let seedValue = existingProps.properties['level-seed'] ?? '';
+
+    if (scope === 'full' && input.seed !== undefined) {
+      const cleanSeed = input.seed.replace(/[\r\n]+/g, ' ').trim();
+      if (existingProps.exists || cleanSeed.length > 0) {
+        const updatedProps = propsService.write(serverDir, instance, {
+          properties: { 'level-seed': cleanSeed },
+          createIfMissing: cleanSeed.length > 0,
+        });
+        seedUpdated = true;
+        seedValue = updatedProps.properties['level-seed'] ?? cleanSeed;
+      }
+    }
+
+    const removedSummary =
+      wiped.removedPaths.length > 0
+        ? `Removed ${wiped.removedPaths.join(', ')}`
+        : 'No existing world files needed removal';
+
+    this.appendLog(
+      instance.id,
+      `[World] Regenerated ${scopeLabel} for "${wiped.worldName}". ${removedSummary}.${wiped.preservedDatapacks ? ' Datapacks preserved.' : ''}${seedUpdated ? ` Seed set to ${seedValue ? `"${seedValue}"` : 'random'}.` : ''}`
+    );
+
+    this.db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'instance.minecraft_world_regenerate',
+      instanceId: instance.id,
+      details: `Regenerated ${scope} world "${wiped.worldName}" (${wiped.removedPaths.join(', ') || 'no existing files'})${seedUpdated ? `; seed=${seedValue || '<random>'}` : ''}${wiped.preservedDatapacks ? '; datapacks preserved' : ''}`,
+    });
+
+    let startedServer = false;
+    let startErrorMessage = '';
+    if (autoStart) {
+      this.appendLog(
+        instance.id,
+        `[World] Starting ${instance.name} to generate the new ${scopeLabel}...`
+      );
+      try {
+        await this.startInstance(instance.id, {
+          temporary: Boolean(activeLease),
+          durationMinutes: activeLease
+            ? Math.max(15, Math.ceil((new Date(activeLease.expiresAt).getTime() - Date.now()) / 60_000))
+            : undefined,
+          idleTimeoutMinutes: activeLease?.idleTimeoutMinutes,
+          requestedBy: activeLease?.requestedBy ?? actor,
+          requestedById: activeLease?.requestedById ?? undefined,
+          source: activeLease?.source ?? 'web',
+        });
+        startedServer = true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        startErrorMessage = msg;
+        this.appendLog(instance.id, `[World] World wiped, but auto-start failed: ${msg}`);
+      }
+    }
+
+    const latest = this.db.getInstanceById(instance.id) ?? instance;
+    const worldInfo = inspectMinecraftWorld(serverDir, latest);
+
+    let message =
+      scope === 'nether'
+        ? `Nether dimension cleared for "${wiped.worldName}".`
+        : scope === 'end'
+          ? `The End dimension cleared for "${wiped.worldName}".`
+          : `World "${wiped.worldName}" cleared for regeneration${wiped.preservedDatapacks ? ' (datapacks preserved)' : ''}.`;
+
+    if (seedUpdated) {
+      message += seedValue ? ` Seed set to "${seedValue}".` : ' Seed cleared for a random world.';
+    }
+    if (startedServer) {
+      message += ' Server is booting to generate the new world.';
+    } else if (autoStart && startErrorMessage) {
+      message += ` Auto-start failed: ${startErrorMessage}`;
+    } else {
+      message += ' Start the server to generate the new world.';
+    }
+
+    return {
+      ok: true,
+      scope,
+      worldName: wiped.worldName,
+      removedPaths: wiped.removedPaths,
+      preservedDatapacks: wiped.preservedDatapacks,
+      seedUpdated,
+      seedValue,
+      stoppedServer,
+      startedServer,
+      message,
+      worldInfo,
+    };
   }
 
   async updateInstance(

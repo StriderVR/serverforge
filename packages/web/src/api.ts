@@ -64,6 +64,8 @@ import type {
   MinecraftLoaderKind,
   MinecraftLoaderVersionsResponse,
   MinecraftPropertiesResponse,
+  MinecraftWorldInfoResponse,
+  MinecraftWorldRegenScope,
   ModrinthProjectSummary,
   ModrinthVersionSummary,
   NetworkStatus,
@@ -76,6 +78,7 @@ import type {
   PendingUpdateCountdown,
   PublicHostSource,
   RamRecommendation,
+  RegenerateMinecraftWorldResponse,
   SatisfactoryApiStatusResponse,
   SatisfactoryBranchSwitchInput,
   SatisfactoryBranchSwitchResult,
@@ -666,6 +669,23 @@ export const api = {
       `/api/instances/${encodeURIComponent(id)}/minecraft/properties`,
       {
         method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
+  getMinecraftWorldInfo: (id: string) =>
+    request<MinecraftWorldInfoResponse>(`/api/instances/${encodeURIComponent(id)}/minecraft/world`),
+  regenerateMinecraftWorld: (
+    id: string,
+    payload: {
+      scope: MinecraftWorldRegenScope;
+      seed?: string;
+      autoStart?: boolean;
+    }
+  ) =>
+    request<RegenerateMinecraftWorldResponse>(
+      `/api/instances/${encodeURIComponent(id)}/minecraft/world/regenerate`,
+      {
+        method: 'POST',
         body: JSON.stringify(payload),
       }
     ),
