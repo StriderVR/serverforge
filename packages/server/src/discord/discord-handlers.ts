@@ -5,6 +5,7 @@ import {
   computeCpuUsageMetrics,
   CPU_PRIORITY_LABELS,
   formatCpuLimitSummary,
+  isMinecraftGameId,
   type ConnectionModeKind,
   type CurseForgeModpackSummary,
   type DiscordCreateRequest,
@@ -3663,7 +3664,11 @@ export class DiscordCommandHandler {
     const accessBadge = isRestricted ? '🔒 Admin-Only' : !inst.discordEnabled ? '🌐 Web-Only' : 'Public';
     const ramUsedStr =
       inst.status === 'running' && inst.stats
-        ? `${(inst.stats.memoryMb / 1024).toFixed(1)}/${(inst.memoryLimitMb / 1024).toFixed(1)} GB (${health.usagePercent}%)`
+        ? `${(inst.stats.memoryMb / 1024).toFixed(1)}/${(inst.memoryLimitMb / 1024).toFixed(1)} GB (${health.usagePercent}%)${
+            inst.runtime === 'docker' && (inst.stats.memoryCacheMb ?? 0) > 0
+              ? ` (+${((inst.stats.memoryCacheMb ?? 0) / 1024).toFixed(1)} GB cache excl.)`
+              : ''
+          }`
         : `${Math.round(inst.memoryLimitMb / 1024)} GB cap`;
     const cpuStr =
       inst.runtime === 'docker'
@@ -3764,6 +3769,17 @@ export class DiscordCommandHandler {
       fields.push({
         name: `⚠️ RAM Advisor (${rec.severity.toUpperCase()})`,
         value: truncateDiscordText(`${rec.headline} — recommended **${recGb} GB**.`, 350),
+        inline: false,
+      });
+    } else if (options.ramRecommendation?.canLower && options.ramRecommendation.suggestedLowerLimitMb) {
+      const rec = options.ramRecommendation;
+      const savedGb = Math.max(0, (inst.memoryLimitMb - rec.suggestedLowerLimitMb!) / 1024);
+      fields.push({
+        name: '💡 RAM Tip',
+        value: truncateDiscordText(
+          `${rec.headline} (frees **${savedGb.toFixed(savedGb % 1 === 0 ? 0 : 1)} GB** host RAM)`,
+          350
+        ),
         inline: false,
       });
     }
@@ -3959,7 +3975,8 @@ export function getInstanceHealthFlags(inst: ServerInstance): InstanceHealthFlag
     inst.status === 'running' && inst.stats && inst.memoryLimitMb > 0
       ? Math.round((inst.stats.memoryMb / inst.memoryLimitMb) * 100)
       : 0;
-  const isOomOrHighRam = oomCrash || (inst.status === 'running' && usagePercent >= 85);
+  const highRamThreshold = isMinecraftGameId(inst.gameId) ? 95 : 85;
+  const isOomOrHighRam = oomCrash || (inst.status === 'running' && usagePercent >= highRamThreshold);
   const hasRecoveredCrash = Boolean(inst.lastCrash && !inst.lastCrash.halted);
 
   const priorityRank = isError

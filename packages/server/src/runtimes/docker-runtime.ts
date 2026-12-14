@@ -4,9 +4,11 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import Docker from 'dockerode';
 import {
+  computeDockerMinecraftHeapMb,
   CPU_PRIORITY_SHARES,
   DOCKER_CPU_PERIOD_US,
   formatCpuLimitSummary,
+  isMinecraftGameId,
   type CpuPriority,
   type GameTemplate,
   type InstanceRuntimeStats,
@@ -25,6 +27,51 @@ import {
 } from '../services/custom-modpack-service.js';
 import type { RuntimeAdapter, RuntimeStartResult } from './runtime-adapter.js';
 import { validateValheimPassword, writeVRisingSettingsJson } from './steamcmd-helper.js';
+
+export { computeDockerMinecraftHeapMb };
+
+export interface DockerMemoryStats {
+  usage?: number;
+  stats?: {
+    inactive_file?: number;
+    total_inactive_file?: number;
+    cache?: number;
+  };
+}
+
+/**
+ * Splits container memory usage into active working-set bytes and reclaimable Linux
+ * page cache bytes matching Docker CLI's `calculateMemUsageUnixNoCache`:
+ * prefers `total_inactive_file` (cgroup v1), then `inactive_file` (cgroup v2),
+ * then `cache` (legacy cgroup v1 fallback) when finite, non-negative, and `< usage`.
+ */
+export function calculateDockerMemoryBreakdown(
+  memoryStats?: DockerMemoryStats
+): { activeBytes: number; cacheBytes: number } {
+  const usage = memoryStats?.usage ?? 0;
+  if (!Number.isFinite(usage) || usage <= 0) {
+    return { activeBytes: 0, cacheBytes: 0 };
+  }
+  const stats = memoryStats?.stats;
+  if (!stats) {
+    return { activeBytes: usage, cacheBytes: 0 };
+  }
+
+  for (const candidate of [stats.total_inactive_file, stats.inactive_file, stats.cache]) {
+    if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0 && candidate < usage) {
+      return {
+        activeBytes: Math.max(0, usage - candidate),
+        cacheBytes: candidate,
+      };
+    }
+  }
+
+  return { activeBytes: usage, cacheBytes: 0 };
+}
+
+export function calculateDockerMemoryUsageBytes(memoryStats?: DockerMemoryStats): number {
+  return calculateDockerMemoryBreakdown(memoryStats).activeBytes;
+}
 
 export function buildDockerCpuHostConfig(
   cpuLimitCores: number | null | undefined,
@@ -454,6 +501,13 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
+    if (isMinecraftGameId(template.id)) {
+      const { initHeapMb, maxHeapMb } = computeDockerMinecraftHeapMb(instance.memoryLimitMb, template.id);
+      envMap.delete('MEMORY');
+      envMap.set('INIT_MEMORY', `${initHeapMb}M`);
+      envMap.set('MAX_MEMORY', `${maxHeapMb}M`);
+    }
+
     return Array.from(envMap.entries()).map(([k, v]) => `${k}=${v}`);
   }
 
@@ -507,8 +561,17 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
 
     const cpuHostConfig = buildDockerCpuHostConfig(instance.cpuLimitCores, instance.cpuPriority);
     const priority = instance.cpuPriority ?? 'normal';
+    const mcHeapSummary = isMinecraftGameId(template.id)
+      ? (() => {
+          const { initHeapMb, maxHeapMb, overheadMb } = computeDockerMinecraftHeapMb(
+            instance.memoryLimitMb,
+            template.id
+          );
+          return ` — JVM heap: ${initHeapMb}M–${maxHeapMb}M, ${overheadMb}M off-heap headroom`;
+        })()
+      : '';
     onLog(
-      `[Docker] Creating container ${name} (${image}) — CPU: ${formatCpuLimitSummary(instance.cpuLimitCores, priority)} (${CPU_PRIORITY_SHARES[priority]} shares)...`
+      `[Docker] Creating container ${name} (${image}) — CPU: ${formatCpuLimitSummary(instance.cpuLimitCores, priority)} (${CPU_PRIORITY_SHARES[priority]} shares)${mcHeapSummary}...`
     );
     const container = await this.docker.createContainer({
       name,
@@ -676,7 +739,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       const rawStats = (await container.stats({ stream: false })) as {
         cpu_stats?: { cpu_usage?: { total_usage?: number }; system_cpu_usage?: number; online_cpus?: number };
         precpu_stats?: { cpu_usage?: { total_usage?: number }; system_cpu_usage?: number };
-        memory_stats?: { usage?: number };
+        memory_stats?: DockerMemoryStats;
       };
 
       const cpuDelta =
@@ -686,7 +749,9 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         (rawStats.cpu_stats?.system_cpu_usage ?? 0) - (rawStats.precpu_stats?.system_cpu_usage ?? 0);
       const cpus = rawStats.cpu_stats?.online_cpus ?? 1;
       const cpuPercent = sysDelta > 0 ? Math.max(0, Number(((cpuDelta / sysDelta) * cpus * 100).toFixed(1))) : 0;
-      const memoryMb = Math.round((rawStats.memory_stats?.usage ?? 0) / (1024 * 1024));
+      const { activeBytes, cacheBytes } = calculateDockerMemoryBreakdown(rawStats.memory_stats);
+      const memoryMb = Math.round(activeBytes / (1024 * 1024));
+      const memoryCacheMb = Math.round(cacheBytes / (1024 * 1024));
 
       const startedAt = info.State.StartedAt ? new Date(info.State.StartedAt).getTime() : Date.now();
       const uptimeSeconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
@@ -695,6 +760,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       return {
         cpuPercent,
         memoryMb,
+        ...(memoryCacheMb > 0 ? { memoryCacheMb } : {}),
         playerCount: query.playerCount,
         maxPlayers: query.maxPlayers,
         players: query.players,

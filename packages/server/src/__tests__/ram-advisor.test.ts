@@ -149,6 +149,102 @@ describe('Smart RAM Advisor (pure estimator & disk scanners)', () => {
     expect(rec.signals.javaGcWarning).toBe(false);
   });
 
+  it('does not force a RAM increase for a healthy Minecraft server at >=90% peak RAM with no lag or OOM', () => {
+    const rec = estimateServerRam(
+      baseInput({
+        gameId: 'minecraft-curseforge',
+        currentLimitMb: 14 * 1024,
+        recommendedRamGb: 8,
+        currentMemoryMb: 13_200,
+        peakMemoryMb: 13_500, // 94%
+        modCount: 150,
+        activePlayers: 5,
+        peakPlayers: 5,
+        worldSizeMb: 1500,
+        overloadWarningsRecent: 0,
+        oomDetected: false,
+      })
+    );
+    expect(rec.needsIncrease).toBe(false);
+    expect(rec.severity).toBe('ok');
+    expect(rec.recommendedLimitMb).toBe(14 * 1024);
+    expect(rec.canLower).toBe(false);
+    expect(rec.suggestedLowerLimitMb).toBeNull();
+    expect(rec.reasons[0]).toMatch(/Java naturally expands toward -Xmx/i);
+  });
+
+  it('suggests lowering RAM when an over-allocated Minecraft server has large headroom above peak and baseline', () => {
+    const rec = estimateServerRam(
+      baseInput({
+        gameId: 'minecraft-curseforge',
+        currentLimitMb: 14 * 1024,
+        minRamGb: 2,
+        recommendedRamGb: 4,
+        currentMemoryMb: 3800,
+        peakMemoryMb: 4608, // 4.5 GB (32% of 14 GB) -> 4.5 * 1.45 = 6.53 -> rounds to 8 GB
+        modCount: 0,
+        activePlayers: 5,
+        peakPlayers: 5,
+        worldSizeMb: 400,
+      })
+    );
+    expect(rec.needsIncrease).toBe(false);
+    expect(rec.severity).toBe('ok');
+    expect(rec.recommendedLimitMb).toBe(14 * 1024);
+    expect(rec.canLower).toBe(true);
+    expect(rec.suggestedLowerLimitMb).toBe(8 * 1024);
+    expect(rec.headline).toMatch(/8 GB should be plenty/i);
+  });
+
+  it('does not suggest lowering RAM when Minecraft is already near its workload floor', () => {
+    const rec = estimateServerRam(
+      baseInput({
+        gameId: 'minecraft',
+        currentLimitMb: 4 * 1024,
+        minRamGb: 2,
+        recommendedRamGb: 4,
+        currentMemoryMb: 2048,
+        peakMemoryMb: 2200,
+      })
+    );
+    expect(rec.canLower).toBe(false);
+    expect(rec.suggestedLowerLimitMb).toBeNull();
+  });
+
+  it('suggests lowering over-allocated non-Minecraft servers only when low peak usage was observed', () => {
+    const runningOverAllocated = estimateServerRam(
+      baseInput({
+        gameId: 'palworld',
+        isMinecraft: false,
+        currentLimitMb: 24 * 1024,
+        minRamGb: 8,
+        recommendedRamGb: 16,
+        currentMemoryMb: 7800,
+        peakMemoryMb: 8192, // 8 GB (33% of 24 GB)
+        modCount: null,
+        worldSizeMb: null,
+      })
+    );
+    expect(runningOverAllocated.canLower).toBe(true);
+    expect(runningOverAllocated.suggestedLowerLimitMb).toBe(16 * 1024);
+
+    const stoppedUnobserved = estimateServerRam(
+      baseInput({
+        gameId: 'palworld',
+        isMinecraft: false,
+        currentLimitMb: 24 * 1024,
+        minRamGb: 8,
+        recommendedRamGb: 16,
+        currentMemoryMb: 0,
+        peakMemoryMb: 0,
+        modCount: null,
+        worldSizeMb: null,
+      })
+    );
+    expect(stoppedUnobserved.canLower).toBe(false);
+    expect(stoppedUnobserved.suggestedLowerLimitMb).toBeNull();
+  });
+
   it('counts .jar mods and sums world size on disk', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ram-scan-'));
     try {

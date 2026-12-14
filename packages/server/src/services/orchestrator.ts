@@ -2099,7 +2099,8 @@ export class ServerOrchestrator extends EventEmitter {
         const memChanged =
           !prevCached ||
           (prevCached.memoryMb === 0 && stats.memoryMb > 0) ||
-          Math.abs((prevCached.memoryMb ?? 0) - (stats.memoryMb ?? 0)) >= 16;
+          Math.abs((prevCached.memoryMb ?? 0) - (stats.memoryMb ?? 0)) >= 16 ||
+          Math.abs((prevCached.memoryCacheMb ?? 0) - (stats.memoryCacheMb ?? 0)) >= 64;
         const cpuChanged =
           !prevCached || Math.abs((prevCached.cpuPercent ?? 0) - (stats.cpuPercent ?? 0)) >= 0.5;
         if (

@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.6',
+    title: 'Accurate Docker RAM Monitoring, Dynamic Minecraft JVM Heap & Smart RAM Advisor',
+    summary:
+      'Fixes Docker Minecraft servers reporting 100% RAM usage at all times by excluding reclaimable Linux file page cache from container memory stats, switching Docker Minecraft containers to dynamic initial/max JVM heap sizing with off-heap headroom, surfacing page-cache & JVM heap breakdowns in the Web UI, aligning Discord Admin Hub alerts, and adding Safe-to-Lower RAM suggestions.',
+    added: [
+      'Web UI Page-Cache & JVM Heap Breakdown: Instance Detail, Overview, and Deploy & Config forms now display active working-set RAM alongside excluded Linux page cache and the computed Docker Minecraft INIT_MEMORY / MAX_MEMORY heap range with off-heap headroom.',
+      'Safe-to-Lower RAM Advisor & 1-Click Lower Action: when a server has ample headroom above its workload baseline and observed peak RAM, ServerForge surfaces a non-intrusive "Lower RAM" suggestion (plus a 💡 RAM Tip in Discord Admin Inspector) so you can reclaim unused host RAM.',
+    ],
+    changed: [
+      'Accurate Docker Container RAM Usage: subtracts reclaimable Linux page cache (total_inactive_file or cache on cgroup v1, inactive_file on cgroup v2) to match docker stats working-set memory instead of counting cached world files as active RAM.',
+      'Dynamic Docker Minecraft JVM Heap & OOM Headroom: replaces static MEMORY=100% (which pinned -Xms == -Xmx and pre-touched the full RAM cap at startup) with dynamic INIT_MEMORY (1–2 GB) and headroom-adjusted MAX_MEMORY (~12% / 512 MB–2 GB reserved inside the container cap for JVM Metaspace, Netty buffers, and OS overhead), matching the native runtime and allowing Java 17/21/25 G1GC to shrink unused heap when idle.',
+      'Smarter Minecraft RAM Advisor & Discord Consistency: stops triggering false +2 GB escalations on healthy Minecraft servers without OOM or overload warnings, aligns Discord #admin-logs High RAM flagging for Minecraft to 95% (matching Web UI), and shows excluded Linux page cache in the Admin Server Inspector CPU / RAM field.',
+    ],
+  },
+  {
     version: '1.12.5',
     title: 'Docker CPU Core Caps, Scheduler Priority, Live Tuning & Host OS Reserve Guardrails',
     summary:

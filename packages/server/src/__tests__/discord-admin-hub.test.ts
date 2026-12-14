@@ -3,9 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentBuilder, ButtonInteraction, ModalSubmitInteraction } from 'discord.js';
-import type { HostMetrics } from '@serverforge/shared';
+import type { HostMetrics, ServerInstance } from '@serverforge/shared';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
-import type { DiscordActorContext, StatusPanelButtonSpec } from '../discord/discord-handlers.js';
+import {
+  getInstanceHealthFlags,
+  type DiscordActorContext,
+  type StatusPanelButtonSpec,
+} from '../discord/discord-handlers.js';
 
 function makeActor(
   userId: string,
@@ -684,5 +688,128 @@ describe('Discord Admin Control Hub, 4-Tab Server Inspector & Post-Reset Re-Anch
     vi.useRealTimers();
 
     await sf.orchestrator.stopInstance(mc.id);
+  });
+
+  it('uses 95% high-RAM threshold for Minecraft vs 85% for other games and surfaces excluded cache & RAM Tip in Inspector', async () => {
+    const sf = await makeApp();
+
+    const baseInst: ServerInstance = {
+      id: 'inst-health-1',
+      slug: 'mc-test',
+      name: 'MC Test',
+      gameId: 'minecraft-curseforge',
+      runtime: 'docker',
+      status: 'running',
+      ports: { game: 25565, rcon: 25575 },
+      config: {},
+      memoryLimitMb: 10 * 1024,
+      cpuLimitCores: null,
+      cpuPriority: 'normal',
+      autoStart: false,
+      autoRestartOnCrash: true,
+      discordEnabled: true,
+      containerId: null,
+      externalDir: null,
+      launchScript: null,
+      lastError: null,
+      lastCrash: null,
+      backupPolicy: {
+        enabled: false,
+        scheduleMode: 'daily',
+        intervalHours: 6,
+        dailyTime: '03:00',
+        onlyWhenRunning: true,
+        maxCount: 10,
+        maxTotalGb: 0,
+        lastAutoBackupAt: null,
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastStartedAt: new Date().toISOString(),
+      stats: {
+        cpuPercent: 50,
+        memoryMb: Math.round(10 * 1024 * 0.9), // 90%
+        playerCount: 5,
+        maxPlayers: 10,
+        players: [],
+        uptimeSeconds: 120,
+      },
+    };
+
+    // Minecraft at 90% should NOT flag High RAM; at 95% it SHOULD flag High RAM
+    expect(getInstanceHealthFlags(baseInst).isOomOrHighRam).toBe(false);
+    expect(
+      getInstanceHealthFlags({
+        ...baseInst,
+        stats: { ...baseInst.stats!, memoryMb: Math.round(10 * 1024 * 0.95) },
+      }).isOomOrHighRam
+    ).toBe(true);
+
+    // Non-Minecraft (e.g., Palworld) still flags at 85%
+    expect(
+      getInstanceHealthFlags({
+        ...baseInst,
+        gameId: 'palworld',
+        stats: { ...baseInst.stats!, memoryMb: Math.round(10 * 1024 * 0.85) },
+      }).isOomOrHighRam
+    ).toBe(true);
+
+    // Verify Admin Inspector shows excluded page cache in CPU / RAM and 💡 RAM Tip for canLower
+    const created = sf.orchestrator.createInstance({
+      name: 'Overallocated MC',
+      gameId: 'minecraft-curseforge',
+      runtime: 'docker',
+      memoryLimitMb: 14 * 1024,
+      config: {},
+      discordEnabled: true,
+    });
+    const instWithStats: ServerInstance = {
+      ...created,
+      status: 'running',
+      stats: {
+        cpuPercent: 45,
+        memoryMb: 4096,
+        memoryCacheMb: 8192,
+        playerCount: 5,
+        maxPlayers: 10,
+        players: ['Alex'],
+        uptimeSeconds: 600,
+      },
+    };
+    vi.spyOn(sf.orchestrator, 'getInstance').mockReturnValue(instWithStats);
+
+    const payload = sf.discord.handler.buildAdminServerInspectorPayload(adminActor, created.id, {
+      tab: 'overview',
+      ramRecommendation: {
+        currentLimitMb: 14 * 1024,
+        recommendedLimitMb: 14 * 1024,
+        needsIncrease: false,
+        canLower: true,
+        suggestedLowerLimitMb: 8 * 1024,
+        severity: 'ok',
+        headline: 'Current 14 GB cap has plenty of headroom — 8 GB should be plenty.',
+        reasons: ['Peak working-set RAM is 4.0 GB.'],
+        signals: {
+          currentMemoryMb: 4096,
+          peakMemoryMb: 4096,
+          usagePercent: 29,
+          modCount: 0,
+          worldSizeMb: 200,
+          activePlayers: 5,
+          peakPlayers: 5,
+          overloadWarningsRecent: 0,
+          oomDetected: false,
+          hostMaxSafeMb: 60 * 1024,
+          javaGcWarning: false,
+        },
+      },
+    });
+
+    const cpuRamField = payload.fields.find((f) => f.name === 'CPU / RAM');
+    expect(cpuRamField?.value).toContain('8.0 GB cache excl.');
+
+    const tipField = payload.fields.find((f) => f.name === '💡 RAM Tip');
+    expect(tipField?.value).toContain('8 GB should be plenty');
+    expect(tipField?.value).toContain('frees **6 GB** host RAM');
   });
 });

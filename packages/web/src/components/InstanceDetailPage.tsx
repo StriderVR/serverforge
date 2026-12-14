@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
+  ArrowDownCircle,
   ArrowLeft,
   ArrowUpCircle,
   Bug,
@@ -28,10 +29,12 @@ import {
 } from 'lucide-react';
 import {
   computeCpuUsageMetrics,
+  computeDockerMinecraftHeapMb,
   CPU_PRIORITY_LABELS,
   CPU_PRIORITY_SHARES,
   formatCpuCoresValue,
   formatCpuLimitSummary,
+  isMinecraftGameId,
   type BackupPolicy,
   type CpuPriority,
   type DockerReadinessStatus,
@@ -497,14 +500,15 @@ export function InstanceDetailPage({
   const handleIncreaseRam = async (targetMb: number) => {
     if (!detail || increasingRam || busy) return;
     const runningNow = detail.status === 'running' || detail.status === 'starting';
+    const isLowering = targetMb < detail.memoryLimitMb;
     const targetGb = Math.round((targetMb / 1024) * 10) / 10;
     const onlinePlayers = detail.stats?.playerCount ?? 0;
 
     if (runningNow && onlinePlayers > 0 && onConfirm) {
       const ok = await onConfirm({
-        title: `Increase RAM to ${targetGb} GB & Restart?`,
-        message: `${onlinePlayers} player${onlinePlayers === 1 ? ' is' : 's are'} currently online on ${detail.name}. ServerForge will save the world, stop the server, raise the RAM cap to ${targetGb} GB, and restart it automatically.`,
-        confirmLabel: `Increase to ${targetGb} GB & Restart`,
+        title: `${isLowering ? 'Lower' : 'Increase'} RAM to ${targetGb} GB & Restart?`,
+        message: `${onlinePlayers} player${onlinePlayers === 1 ? ' is' : 's are'} currently online on ${detail.name}. ServerForge will save the world, stop the server, ${isLowering ? 'lower' : 'raise'} the RAM cap to ${targetGb} GB, and restart it automatically.`,
+        confirmLabel: `${isLowering ? 'Lower' : 'Increase'} to ${targetGb} GB & Restart`,
         tone: 'primary',
       });
       if (!ok) return;
@@ -515,7 +519,7 @@ export function InstanceDetailPage({
     try {
       const result = await api.increaseInstanceRam(detail.id, targetMb, runningNow);
       const successText = result.restarted
-        ? `RAM limit increased to ${targetGb} GB and server restarted.`
+        ? `RAM limit ${isLowering ? 'lowered' : 'increased'} to ${targetGb} GB and server restarted.`
         : `RAM limit updated to ${targetGb} GB.`;
       setMessage({ kind: 'success', text: successText });
       onToast?.('success', successText);
@@ -526,7 +530,7 @@ export function InstanceDetailPage({
         .then((rec) => setRamAdvisor(rec))
         .catch(() => {});
     } catch (err) {
-      const errText = err instanceof Error ? err.message : 'Failed to increase RAM limit';
+      const errText = err instanceof Error ? err.message : 'Failed to update RAM limit';
       setMessage({ kind: 'error', text: errText });
       onToast?.('error', errText);
     } finally {
@@ -1522,9 +1526,23 @@ export function InstanceDetailPage({
       {isRunning && (() => {
         const stats = detail.stats;
         const usedMb = stats?.memoryMb ?? 0;
+        const cacheMb = stats?.memoryCacheMb ?? 0;
         const limitMb = Math.max(1, detail.memoryLimitMb);
         const ramPct = usedMb > 0 ? Math.min(100, Math.round((usedMb / limitMb) * 100)) : 0;
+        const cachePct =
+          cacheMb > 0 ? Math.min(Math.max(0, 100 - ramPct), Math.round((cacheMb / limitMb) * 100)) : 0;
         const ramColor = ramPct >= 90 ? '#f87171' : ramPct >= 75 ? '#fbbf24' : 'var(--status-online)';
+        const isMc = isMinecraftGameId(detail.gameId);
+        const mcHeap =
+          detail.runtime === 'docker' && isMc
+            ? computeDockerMinecraftHeapMb(detail.memoryLimitMb, detail.gameId)
+            : null;
+        const ramBarTitle =
+          usedMb > 0
+            ? `Active RAM: ${(usedMb / 1024).toFixed(2)} GB (${ramPct}%)${
+                cacheMb > 0 ? ` • Linux page cache: ${(cacheMb / 1024).toFixed(2)} GB (excluded from usage)` : ''
+              }`
+            : 'Measuring live container RAM usage';
         const uptimeSec = stats?.uptimeSeconds ?? 0;
         const uptimeLabel =
           uptimeSec >= 3600
@@ -1565,12 +1583,14 @@ export function InstanceDetailPage({
                   : `Measuring... (cap ${(limitMb / 1024).toFixed(0)} GB)`}
               </div>
               <div
+                title={ramBarTitle}
                 style={{
                   marginTop: 6,
                   height: 5,
                   borderRadius: 999,
                   background: 'rgba(148, 163, 184, 0.2)',
                   overflow: 'hidden',
+                  display: 'flex',
                 }}
               >
                 <div
@@ -1578,11 +1598,36 @@ export function InstanceDetailPage({
                     width: `${ramPct}%`,
                     height: '100%',
                     background: ramColor,
-                    borderRadius: 999,
                     transition: 'width 0.3s ease',
                   }}
                 />
+                {cachePct > 0 && (
+                  <div
+                    style={{
+                      width: `${cachePct}%`,
+                      height: '100%',
+                      background: 'rgba(148, 163, 184, 0.35)',
+                      transition: 'width 0.3s ease',
+                    }}
+                  />
+                )}
               </div>
+              {detail.runtime === 'docker' && cacheMb > 0 && (
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 5 }}>
+                  Page cache: {(cacheMb / 1024).toFixed(2)} GB (excluded)
+                </div>
+              )}
+              {mcHeap && (
+                <div
+                  style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}
+                  title={`INIT_MEMORY=${mcHeap.initHeapMb}M • MAX_MEMORY=${mcHeap.maxHeapMb}M (${mcHeap.overheadMb}M container off-heap headroom; applied on container start/restart)`}
+                >
+                  JVM Heap:{' '}
+                  {(mcHeap.initHeapMb / 1024).toFixed(mcHeap.initHeapMb % 1024 === 0 ? 0 : 1)}–
+                  {(mcHeap.maxHeapMb / 1024).toFixed(1)} GB (
+                  {(mcHeap.overheadMb / 1024).toFixed(2).replace(/\.00$/, '')} GB off-heap headroom)
+                </div>
+              )}
               {ramAdvisor && (
                 <div
                   style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 5 }}
@@ -1590,7 +1635,14 @@ export function InstanceDetailPage({
                 >
                   Est. needed:{' '}
                   <strong style={{ color: ramAdvisor.needsIncrease ? '#fbbf24' : 'var(--text-secondary)' }}>
-                    {Math.round((ramAdvisor.recommendedLimitMb / 1024) * 10) / 10} GB
+                    {Math.round(
+                      (((ramAdvisor.canLower && ramAdvisor.suggestedLowerLimitMb
+                        ? ramAdvisor.suggestedLowerLimitMb
+                        : ramAdvisor.recommendedLimitMb) /
+                        1024) *
+                        10)
+                    ) / 10}{' '}
+                    GB
                   </strong>
                   {ramAdvisor.reasons[0] ? ` · ${ramAdvisor.reasons[0]}` : ''}
                 </div>
@@ -1623,8 +1675,38 @@ export function InstanceDetailPage({
                     )}
                   </button>
                 </div>
+              ) : ramAdvisor?.canLower && ramAdvisor.suggestedLowerLimitMb ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 7 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{
+                      padding: '3px 9px',
+                      fontSize: 11.5,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                    disabled={busy || increasingRam}
+                    onClick={() => void handleIncreaseRam(ramAdvisor.suggestedLowerLimitMb!)}
+                    title={ramAdvisor.reasons.join('\n')}
+                  >
+                    {increasingRam ? (
+                      <>
+                        <Loader2 size={12} className="spin" /> Updating &amp; restarting...
+                      </>
+                    ) : (
+                      <>
+                        <ArrowDownCircle size={12} /> Lower to{' '}
+                        {Math.round((ramAdvisor.suggestedLowerLimitMb / 1024) * 10) / 10} GB &amp; Restart
+                      </>
+                    )}
+                  </button>
+                </div>
               ) : (
-                ramPct >= 85 && (
+                (isMc ? ramPct >= 95 : ramPct >= 85) && (
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -1851,6 +1933,50 @@ export function InstanceDetailPage({
                 <>
                   <ArrowUpCircle size={13} /> Set RAM to{' '}
                   {Math.round((ramAdvisor.recommendedLimitMb / 1024) * 10) / 10} GB
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
+      {!isRunning &&
+        !ramAdvisor?.needsIncrease &&
+        ramAdvisor?.canLower &&
+        ramAdvisor.suggestedLowerLimitMb && (
+          <div
+            className="alert alert-info"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+              marginBottom: 16,
+            }}
+          >
+            <div>
+              <strong>Smart RAM Advisor: {ramAdvisor.headline}</strong>
+              {ramAdvisor.reasons.length > 0 && (
+                <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2 }}>
+                  {ramAdvisor.reasons.join(' • ')}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy || increasingRam}
+              onClick={() => void handleIncreaseRam(ramAdvisor.suggestedLowerLimitMb!)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              {increasingRam ? (
+                <>
+                  <Loader2 size={13} className="spin" /> Updating...
+                </>
+              ) : (
+                <>
+                  <ArrowDownCircle size={13} /> Lower RAM to{' '}
+                  {Math.round((ramAdvisor.suggestedLowerLimitMb / 1024) * 10) / 10} GB
                 </>
               )}
             </button>
@@ -2472,6 +2598,19 @@ export function InstanceDetailPage({
                 value={editMemoryGb}
                 onChange={(e) => setEditMemoryGb(Number(e.target.value))}
               />
+              {editRuntime === 'docker' && isMinecraftGameId(detail.gameId) && (() => {
+                const effectiveGb =
+                  Number.isFinite(editMemoryGb) && editMemoryGb > 0
+                    ? editMemoryGb
+                    : Math.max(1, Math.round(detail.memoryLimitMb / 1024));
+                const heap = computeDockerMinecraftHeapMb(Math.round(effectiveGb * 1024), detail.gameId);
+                return (
+                  <span className="field-hint">
+                    Docker JVM: INIT_MEMORY={heap.initHeapMb}M · MAX_MEMORY={heap.maxHeapMb}M ({heap.overheadMb}M
+                    off-heap headroom)
+                  </span>
+                );
+              })()}
             </div>
 
             {editRuntime === 'native' && (

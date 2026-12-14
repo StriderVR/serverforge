@@ -53,7 +53,7 @@ runtimes:
       EULA: "TRUE"
       TYPE: "{{SERVER_TYPE}}"
       VERSION: "{{MC_VERSION}}"
-      MEMORY: "{{MEMORY_MB}}M"
+      MAX_MEMORY: "{{MEMORY_MB}}M"
       USE_AIKAR_FLAGS: "{{USE_AIKAR_FLAGS}}"
       MOTD: "{{MOTD}}"
       MAX_PLAYERS: "{{MAX_PLAYERS}}"

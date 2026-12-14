@@ -54,7 +54,7 @@ runtimes:
       EULA: "TRUE"
       TYPE: "{{SERVER_TYPE}}"
       VERSION: "{{MC_VERSION}}"
-      MEMORY: "{{MEMORY_MB}}M"
+      MAX_MEMORY: "{{MEMORY_MB}}M"
       MOTD: "{{MOTD}}"
       MAX_PLAYERS: "{{MAX_PLAYERS}}"
       DIFFICULTY: "{{DIFFICULTY}}"

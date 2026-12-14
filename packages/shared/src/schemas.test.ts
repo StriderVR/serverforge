@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeCpuUsageMetrics,
+  computeDockerMinecraftHeapMb,
   CpuLimitCoresSchema,
   CreateInstanceInputSchema,
   formatCpuCoresValue,
   formatCpuLimitSummary,
   GameTemplateSchema,
+  InstanceRuntimeStatsSchema,
+  isMinecraftGameId,
   resolveTemplateBoxArtUrl,
   SystemSettingsSchema,
   UpdateInstanceCpuInputSchema,
@@ -303,5 +306,52 @@ describe('Shared Zod Schemas', () => {
     expect(nativeMetrics.capCores).toBeNull();
     expect(nativeMetrics.barPercent).toBe(42);
     expect(nativeMetrics.headline).toBe('42.3%');
+  });
+
+  it('computes dynamic Docker Minecraft JVM heap ranges and validates optional memoryCacheMb', () => {
+    expect(isMinecraftGameId('minecraft')).toBe(true);
+    expect(isMinecraftGameId('minecraft-curseforge')).toBe(true);
+    expect(isMinecraftGameId('minecraft-custom')).toBe(true);
+    expect(isMinecraftGameId('palworld')).toBe(false);
+
+    expect(computeDockerMinecraftHeapMb(14 * 1024, 'minecraft-curseforge')).toEqual({
+      initHeapMb: 2048,
+      maxHeapMb: 12544,
+      overheadMb: 1792,
+    });
+    expect(computeDockerMinecraftHeapMb(8 * 1024, 'minecraft')).toEqual({
+      initHeapMb: 1024,
+      maxHeapMb: 7168,
+      overheadMb: 1024,
+    });
+    expect(computeDockerMinecraftHeapMb(4 * 1024, 'minecraft-modrinth')).toEqual({
+      initHeapMb: 1024,
+      maxHeapMb: 3584,
+      overheadMb: 512,
+    });
+    expect(computeDockerMinecraftHeapMb(2 * 1024, 'minecraft-custom')).toEqual({
+      initHeapMb: 1536,
+      maxHeapMb: 1536,
+      overheadMb: 512,
+    });
+
+    const parsedWithCache = InstanceRuntimeStatsSchema.parse({
+      cpuPercent: 18.5,
+      memoryMb: 3840,
+      memoryCacheMb: 8900,
+      playerCount: 5,
+      maxPlayers: 10,
+      uptimeSeconds: 1200,
+    });
+    expect(parsedWithCache.memoryCacheMb).toBe(8900);
+
+    const parsedWithoutCache = InstanceRuntimeStatsSchema.parse({
+      cpuPercent: 12.0,
+      memoryMb: 1024,
+      playerCount: 0,
+      maxPlayers: 10,
+      uptimeSeconds: 60,
+    });
+    expect(parsedWithoutCache.memoryCacheMb).toBeUndefined();
   });
 });

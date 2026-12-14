@@ -644,10 +644,21 @@ export function OverviewPage({
 
                 {(() => {
                   const usedMb = isRunning ? (inst.stats?.memoryMb ?? 0) : 0;
+                  const cacheMb = isRunning ? (inst.stats?.memoryCacheMb ?? 0) : 0;
                   const limitMb = Math.max(1, inst.memoryLimitMb);
                   const ramPct = isRunning && usedMb > 0 ? Math.min(100, Math.round((usedMb / limitMb) * 100)) : 0;
+                  const cachePct =
+                    isRunning && cacheMb > 0
+                      ? Math.min(Math.max(0, 100 - ramPct), Math.round((cacheMb / limitMb) * 100))
+                      : 0;
                   const ramColor =
                     ramPct >= 90 ? '#f87171' : ramPct >= 75 ? '#fbbf24' : 'var(--status-online)';
+                  const ramTitle =
+                    isRunning && usedMb > 0
+                      ? `Active RAM: ${(usedMb / 1024).toFixed(2)} GB (${ramPct}%)${
+                          cacheMb > 0 ? ` • Linux page cache: ${(cacheMb / 1024).toFixed(2)} GB (excluded)` : ''
+                        }${ramPct >= 85 ? ' — consider increasing RAM Limit in Config' : ''}`
+                      : 'Live RAM usage vs configured server memory limit';
                   return (
                     <div
                       className="instance-meta-row tabular"
@@ -663,13 +674,7 @@ export function OverviewPage({
                             : '—'}
                         </div>
                       </div>
-                      <div
-                        title={
-                          ramPct >= 85
-                            ? `Using ${ramPct}% of allocated RAM — consider increasing RAM Limit in Config`
-                            : 'Live RAM usage vs configured server memory limit'
-                        }
-                      >
+                      <div title={ramTitle}>
                         <div className="meta-cell-label">{isRunning ? 'RAM Usage' : 'RAM Limit'}</div>
                         <div className="meta-cell-val" style={{ color: ramPct >= 90 ? '#fca5a5' : undefined }}>
                           {isRunning && usedMb > 0
@@ -684,6 +689,7 @@ export function OverviewPage({
                               borderRadius: 999,
                               background: 'rgba(148, 163, 184, 0.2)',
                               overflow: 'hidden',
+                              display: 'flex',
                             }}
                           >
                             <div
@@ -691,10 +697,19 @@ export function OverviewPage({
                                 width: `${ramPct}%`,
                                 height: '100%',
                                 background: ramColor,
-                                borderRadius: 999,
                                 transition: 'width 0.3s ease',
                               }}
                             />
+                            {cachePct > 0 && (
+                              <div
+                                style={{
+                                  width: `${cachePct}%`,
+                                  height: '100%',
+                                  background: 'rgba(148, 163, 184, 0.35)',
+                                  transition: 'width 0.3s ease',
+                                }}
+                              />
+                            )}
                           </div>
                         )}
                       </div>
