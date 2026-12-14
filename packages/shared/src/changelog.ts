@@ -14,6 +14,20 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.6',
+    title: 'Accurate Docker RAM Monitoring, Dynamic Minecraft JVM Heap & Page-Cache Breakdown',
+    summary:
+      'Fixes Docker Minecraft servers reporting 100% RAM usage at all times by excluding reclaimable Linux file page cache from container memory stats, switching Docker Minecraft containers to dynamic initial/max JVM heap sizing with off-heap headroom, surfacing the page-cache and JVM heap breakdown in the Web UI, and preventing unnecessary RAM Advisor escalations on healthy Minecraft servers.',
+    added: [
+      'Web UI Page-Cache & JVM Heap Breakdown: Instance Detail, Overview, and Deploy & Config forms now display active working-set RAM alongside excluded Linux page cache and the computed Docker Minecraft INIT_MEMORY / MAX_MEMORY heap range with off-heap headroom.',
+    ],
+    changed: [
+      'Accurate Docker Container RAM Usage: subtracts reclaimable Linux page cache (total_inactive_file or cache on cgroup v1, inactive_file on cgroup v2) to match docker stats working-set memory instead of counting cached world files as active RAM.',
+      'Dynamic Docker Minecraft JVM Heap & OOM Headroom: replaces static MEMORY=100% (which pinned -Xms == -Xmx and pre-touched the full RAM cap at startup) with dynamic INIT_MEMORY (1–2 GB) and headroom-adjusted MAX_MEMORY (~12% / 512 MB–2 GB reserved inside the container cap for JVM Metaspace, Netty buffers, and OS overhead), matching the native runtime and allowing Java 17/21/25 G1GC to shrink unused heap when idle.',
+      'Smarter Minecraft RAM Advisor: stops triggering an automatic +2 GB increase recommendation solely because Java expanded toward -Xmx when there are zero OutOfMemoryError events and no repeated "Can\'t keep up!" overload warnings.',
+    ],
+  },
+  {
     version: '1.12.5',
     title: 'Docker CPU Core Caps, Scheduler Priority, Live Tuning & Host OS Reserve Guardrails',
     summary:

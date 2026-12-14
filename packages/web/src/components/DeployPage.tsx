@@ -13,8 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  computeDockerMinecraftHeapMb,
   formatCpuCoresValue,
   groupCatalogTemplates,
+  isMinecraftGameId,
   type CpuPriority,
   type CustomModpackLayout,
   type DockerReadinessStatus,
@@ -1285,6 +1287,17 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                 <span className="field-hint">
                   Minimum {selected.resources.minRamGb} GB • Recommended {selected.resources.recommendedRamGb} GB
                 </span>
+                {runtime === 'docker' && isMinecraftGameId(selected.id) && (() => {
+                  const effectiveGb =
+                    Number.isFinite(memoryGb) && memoryGb > 0 ? memoryGb : selected.resources.recommendedRamGb;
+                  const heap = computeDockerMinecraftHeapMb(Math.round(effectiveGb * 1024), selected.id);
+                  return (
+                    <span className="field-hint">
+                      Docker JVM: INIT_MEMORY={heap.initHeapMb}M · MAX_MEMORY={heap.maxHeapMb}M ({heap.overheadMb}M
+                      off-heap headroom)
+                    </span>
+                  );
+                })()}
               </div>
 
               {runtime === 'docker' ? (

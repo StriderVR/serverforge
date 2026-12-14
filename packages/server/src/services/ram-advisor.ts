@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { GameTemplate, RamRecommendation } from '@serverforge/shared';
+import { isMinecraftGameId, type GameTemplate, type RamRecommendation } from '@serverforge/shared';
+
+export { isMinecraftGameId };
 
 export interface RamEstimatorInput {
   gameId: string;
@@ -18,17 +20,6 @@ export interface RamEstimatorInput {
   oomDetected: boolean;
   hostTotalGb: number;
   hostRamReserveGb: number;
-}
-
-const MINECRAFT_GAME_IDS = new Set([
-  'minecraft',
-  'minecraft-curseforge',
-  'minecraft-modrinth',
-  'minecraft-custom',
-]);
-
-export function isMinecraftGameId(gameId: string): boolean {
-  return MINECRAFT_GAME_IDS.has(gameId) || gameId.startsWith('minecraft-');
 }
 
 function roundUpToEvenGb(gb: number): number {
@@ -107,13 +98,15 @@ export function estimateServerRam(input: RamEstimatorInput): RamRecommendation {
       `${input.overloadWarningsRecent} recent "Can't keep up!" overload warnings while RAM reached ${peakPercent}% of cap.`
     );
   } else if (peakPercent >= 90) {
-    severity = input.isMinecraft ? 'advisory' : 'high';
-    pressureGb = currentLimitGb + 2;
-    reasons.unshift(
-      input.isMinecraft
-        ? `Peak RAM reached ${peakPercent}% of cap (Java naturally expands toward -Xmx; increase if you notice lag spikes).`
-        : `Peak RAM reached ${peakPercent}% of cap.`
-    );
+    if (input.isMinecraft) {
+      reasons.unshift(
+        `Peak RAM reached ${peakPercent}% of cap (Java naturally expands toward -Xmx; increase only if you notice lag spikes).`
+      );
+    } else {
+      severity = 'high';
+      pressureGb = currentLimitGb + 2;
+      reasons.unshift(`Peak RAM reached ${peakPercent}% of cap.`);
+    }
   } else if (!input.isMinecraft && peakPercent >= 80) {
     severity = 'advisory';
     pressureGb = currentLimitGb + 2;

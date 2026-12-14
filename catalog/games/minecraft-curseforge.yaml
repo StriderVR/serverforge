@@ -57,7 +57,7 @@ runtimes:
       CF_FILE_ID: "{{CF_FILE_ID}}"
       CF_PAGE_URL: "{{CF_PAGE_URL}}"
       CF_FORCE_SYNCHRONIZE: "{{CF_FORCE_SYNCHRONIZE}}"
-      MEMORY: "{{MEMORY_MB}}M"
+      MAX_MEMORY: "{{MEMORY_MB}}M"
       USE_AIKAR_FLAGS: "{{USE_AIKAR_FLAGS}}"
       MOTD: "{{MOTD}}"
       MAX_PLAYERS: "{{MAX_PLAYERS}}"

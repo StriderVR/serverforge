@@ -15,6 +15,9 @@ import { QueryService } from '../query/query-service.js';
 import {
   buildDockerCpuHostConfig,
   buildDockerPortBindings,
+  calculateDockerMemoryBreakdown,
+  calculateDockerMemoryUsageBytes,
+  computeDockerMinecraftHeapMb,
   DockerRuntimeAdapter,
 } from '../runtimes/docker-runtime.js';
 
@@ -105,6 +108,14 @@ interface FakeDockerState {
   dockerNcpu?: number;
   updatedPayloads?: Array<Record<string, unknown>>;
   inspectHostConfig?: Record<string, unknown>;
+  memoryStats?: {
+    usage?: number;
+    stats?: {
+      inactive_file?: number;
+      total_inactive_file?: number;
+      cache?: number;
+    };
+  };
   pulledImages: string[];
   startedIds: string[];
   stoppedIds: string[];
@@ -283,7 +294,7 @@ async function startFakeDockerDaemon(state: FakeDockerState): Promise<{
             cpu_usage: { total_usage: 400_000_000 },
             system_cpu_usage: 1_000_000_000,
           },
-          memory_stats: {
+          memory_stats: state.memoryStats ?? {
             usage: 512 * 1024 * 1024,
           },
         })
@@ -536,5 +547,163 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
     await expect(
       adapter.updateCpuResources({ ...runningInst, cpuLimitCores: 3 }, (line) => logs.push(line))
     ).rejects.toThrow(/NanoCpus|restart/i);
+  });
+
+  it('calculateDockerMemoryBreakdown and calculateDockerMemoryUsageBytes subtract Linux page cache on cgroup v2 and v1', () => {
+    const MB = 1024 * 1024;
+    // cgroup v2 (Docker Desktop / modern Linux): subtract inactive_file
+    expect(
+      calculateDockerMemoryBreakdown({
+        usage: 14 * 1024 * MB,
+        stats: { inactive_file: 10 * 1024 * MB },
+      })
+    ).toEqual({
+      activeBytes: 4 * 1024 * MB,
+      cacheBytes: 10 * 1024 * MB,
+    });
+    expect(
+      calculateDockerMemoryUsageBytes({
+        usage: 14 * 1024 * MB,
+        stats: { inactive_file: 10 * 1024 * MB },
+      })
+    ).toBe(4 * 1024 * MB);
+
+    // cgroup v1: prefer total_inactive_file
+    expect(
+      calculateDockerMemoryBreakdown({
+        usage: 8 * 1024 * MB,
+        stats: { total_inactive_file: 3 * 1024 * MB, cache: 5 * 1024 * MB },
+      })
+    ).toEqual({
+      activeBytes: 5 * 1024 * MB,
+      cacheBytes: 3 * 1024 * MB,
+    });
+
+    // legacy cgroup v1 fallback: subtract cache when total_inactive_file is absent
+    expect(
+      calculateDockerMemoryBreakdown({
+        usage: 6 * 1024 * MB,
+        stats: { cache: 2 * 1024 * MB },
+      })
+    ).toEqual({
+      activeBytes: 4 * 1024 * MB,
+      cacheBytes: 2 * 1024 * MB,
+    });
+
+    // missing stats, zero usage, and underflow protection
+    expect(calculateDockerMemoryBreakdown({ usage: 512 * MB })).toEqual({
+      activeBytes: 512 * MB,
+      cacheBytes: 0,
+    });
+    expect(calculateDockerMemoryBreakdown({ usage: 100 * MB, stats: { inactive_file: 200 * MB } })).toEqual({
+      activeBytes: 100 * MB,
+      cacheBytes: 0,
+    });
+    expect(calculateDockerMemoryBreakdown(undefined)).toEqual({
+      activeBytes: 0,
+      cacheBytes: 0,
+    });
+  });
+
+  it('getStats excludes cgroup v2 inactive_file page cache and exposes memoryCacheMb', async () => {
+    const MB = 1024 * 1024;
+    const state: FakeDockerState = {
+      imagePresent: true,
+      existingContainerPresent: true,
+      existingContainerRunning: true,
+      createdPayload: null,
+      memoryStats: {
+        usage: 14_000 * MB,
+        stats: {
+          inactive_file: 9_800 * MB,
+        },
+      },
+      pulledImages: [],
+      startedIds: [],
+      stoppedIds: [],
+      removedIds: [],
+      running: true,
+      waitResolver: null,
+      logChunks: [],
+    };
+
+    const daemon = await startFakeDockerDaemon(state);
+    cleanups.push(daemon.close);
+
+    const queryService = new QueryService();
+    vi.spyOn(queryService, 'queryPlayers').mockResolvedValue({
+      playerCount: 5,
+      maxPlayers: 10,
+      players: ['Alex', 'Steve'],
+    });
+
+    const adapter = new DockerRuntimeAdapter(queryService, () => ({}), {
+      host: '127.0.0.1',
+      port: daemon.port,
+    });
+
+    const stats = await adapter.getStats(
+      makeInstance({ containerId: 'abcdef1234567890fedcba', memoryLimitMb: 14 * 1024 }),
+      makeDockerTemplate()
+    );
+    expect(stats).not.toBeNull();
+    expect(stats?.memoryMb).toBe(4200);
+    expect(stats?.memoryCacheMb).toBe(9800);
+  });
+
+  it('computeDockerMinecraftHeapMb and buildContainerEnv use INIT_MEMORY/MAX_MEMORY for Minecraft and leave non-Minecraft untouched', () => {
+    expect(computeDockerMinecraftHeapMb(14 * 1024, 'minecraft-curseforge')).toEqual({
+      initHeapMb: 2048,
+      maxHeapMb: 12544,
+      overheadMb: 1792,
+    });
+
+    const adapter = new DockerRuntimeAdapter(new QueryService());
+    const mcTemplate = GameTemplateSchema.parse({
+      ...makeDockerTemplate(),
+      id: 'minecraft-curseforge',
+      runtimes: {
+        preferred: 'docker',
+        docker: {
+          image: 'itzg/minecraft-server:java21',
+          volumes: [{ hostSubdir: 'data', containerPath: '/data' }],
+          envTemplate: {
+            EULA: 'TRUE',
+            MEMORY: '{{MEMORY_MB}}M',
+            USE_AIKAR_FLAGS: 'true',
+          },
+        },
+      },
+    });
+    const mcInstance = makeInstance({
+      gameId: 'minecraft-curseforge',
+      memoryLimitMb: 14 * 1024,
+    });
+
+    const mcEnv = adapter.buildContainerEnv(mcInstance, mcTemplate);
+    expect(mcEnv).toContain('INIT_MEMORY=2048M');
+    expect(mcEnv).toContain('MAX_MEMORY=12544M');
+    expect(mcEnv).not.toEqual(expect.arrayContaining([expect.stringMatching(/^MEMORY=/)]));
+
+    const nonMcTemplate = GameTemplateSchema.parse({
+      ...makeDockerTemplate(),
+      id: 'palworld',
+      runtimes: {
+        preferred: 'docker',
+        docker: {
+          image: 'thijsvanloef/palworld-server-docker:latest',
+          volumes: [{ hostSubdir: 'palworld', containerPath: '/palworld' }],
+          envTemplate: {
+            MEMORY: '{{MEMORY_MB}}M',
+          },
+        },
+      },
+    });
+    const nonMcEnv = adapter.buildContainerEnv(
+      makeInstance({ gameId: 'palworld', memoryLimitMb: 8192 }),
+      nonMcTemplate
+    );
+    expect(nonMcEnv).toContain('MEMORY=8192M');
+    expect(nonMcEnv).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(INIT|MAX)_MEMORY=/)]));
   });
 });

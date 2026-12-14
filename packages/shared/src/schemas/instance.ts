@@ -45,6 +45,7 @@ export type SatisfactoryTelemetry = z.infer<typeof SatisfactoryTelemetrySchema>;
 export const InstanceRuntimeStatsSchema = z.object({
   cpuPercent: z.number(),
   memoryMb: z.number(),
+  memoryCacheMb: z.number().nonnegative().optional(),
   playerCount: z.number().int().nullable(),
   maxPlayers: z.number().int().nullable(),
   players: z.array(z.string()).default([]),
@@ -1958,4 +1959,49 @@ export function computeCpuUsageMetrics(params: {
     tone,
     throttled: false,
   };
+}
+
+const MINECRAFT_GAME_IDS = new Set([
+  'minecraft',
+  'minecraft-curseforge',
+  'minecraft-modrinth',
+  'minecraft-custom',
+]);
+
+const MODDED_MINECRAFT_IDS = new Set(['minecraft-curseforge', 'minecraft-custom']);
+
+export function isMinecraftGameId(gameId: string): boolean {
+  return MINECRAFT_GAME_IDS.has(gameId) || gameId.startsWith('minecraft-');
+}
+
+export interface DockerMinecraftHeapConfig {
+  initHeapMb: number;
+  maxHeapMb: number;
+  overheadMb: number;
+}
+
+/**
+ * Computes `INIT_MEMORY` (`-Xms`) and `MAX_MEMORY` (`-Xmx`) for `itzg/minecraft-server`
+ * inside a Docker container whose cgroup limit is `memoryLimitMb`.
+ *
+ * - Reserves ~12% (512 MB–2048 MB, rounded to 256 MB steps) inside the container cap
+ *   for JVM off-heap memory (Metaspace, JIT code cache, Netty buffers, thread stacks)
+ *   and container OS overhead so the Linux OOM killer does not terminate the server.
+ * - Starts `-Xms` small (1024 MB for vanilla/Modrinth, 2048 MB for CurseForge/Custom,
+ *   matching the native runtime) instead of pinning `-Xms == -Xmx` so `-XX:+AlwaysPreTouch`
+ *   does not lock 100% of host RAM at boot and Java 17/21/25 G1GC can shrink heap when idle.
+ */
+export function computeDockerMinecraftHeapMb(
+  memoryLimitMb: number,
+  gameId: string
+): DockerMinecraftHeapConfig {
+  const safeLimitMb = Math.max(512, Math.round(memoryLimitMb));
+  const rawOverheadMb = Math.round((safeLimitMb * 0.12) / 256) * 256;
+  const targetOverheadMb = Math.min(2048, Math.max(512, rawOverheadMb));
+  const minHeapFloorMb = Math.min(1024, safeLimitMb);
+  const maxHeapMb = Math.max(minHeapFloorMb, safeLimitMb - targetOverheadMb);
+  const overheadMb = Math.max(0, safeLimitMb - maxHeapMb);
+  const defaultInitMb = MODDED_MINECRAFT_IDS.has(gameId) ? 2048 : 1024;
+  const initHeapMb = Math.min(defaultInitMb, maxHeapMb);
+  return { initHeapMb, maxHeapMb, overheadMb };
 }

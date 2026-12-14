@@ -149,6 +149,28 @@ describe('Smart RAM Advisor (pure estimator & disk scanners)', () => {
     expect(rec.signals.javaGcWarning).toBe(false);
   });
 
+  it('does not force a RAM increase for a healthy Minecraft server at >=90% peak RAM with no lag or OOM', () => {
+    const rec = estimateServerRam(
+      baseInput({
+        gameId: 'minecraft-curseforge',
+        currentLimitMb: 14 * 1024,
+        recommendedRamGb: 8,
+        currentMemoryMb: 13_200,
+        peakMemoryMb: 13_500, // 94%
+        modCount: 150,
+        activePlayers: 5,
+        peakPlayers: 5,
+        worldSizeMb: 1500,
+        overloadWarningsRecent: 0,
+        oomDetected: false,
+      })
+    );
+    expect(rec.needsIncrease).toBe(false);
+    expect(rec.severity).toBe('ok');
+    expect(rec.recommendedLimitMb).toBe(14 * 1024);
+    expect(rec.reasons[0]).toMatch(/Java naturally expands toward -Xmx/i);
+  });
+
   it('counts .jar mods and sums world size on disk', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ram-scan-'));
     try {
