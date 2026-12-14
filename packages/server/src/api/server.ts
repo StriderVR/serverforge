@@ -973,6 +973,11 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     if (discord.getStatus().connected && updated.discordStatusPanelChannelId) {
       discord.scheduleStatusPanelUpdate();
     }
+    if (discord.getStatus().connected && (updated.discordAdminChannelId || updated.discordNotifyChannelId)) {
+      discord.scheduleAdminHubUpdate({
+        ensureLast: updated.discordAdminChannelId !== previous.discordAdminChannelId,
+      });
+    }
 
     sleepGuard.sync(orchestrator.getRunningCount(), updated.sleepGuardEnabled);
 
@@ -1151,7 +1156,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
         source: 'web',
         action: 'discord.admin_log_cards',
         instanceId: null,
-        details: `Synced ${res.syncedCount} per-server Admin Log Splash Card(s) in channel ${res.channelId}`,
+        details: `${res.updatedExisting ? 'Refreshed' : 'Posted'} unified Discord Admin Control Hub in channel ${res.channelId}`,
       });
       return res;
     } catch (err) {
@@ -4967,11 +4972,15 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       windowsToast.notify('reboot_warning', titleMap[notice.kind], notice.message, settings);
     }
     discord.setMaintenanceBanner(notice.kind === 'online' ? null : notice.message);
-    void discord.sendAdminNotice('security_maintenance', {
-      title: titleMap[notice.kind],
-      description: notice.message,
-      color: colorMap[notice.kind],
-    });
+    void discord.sendAdminNotice(
+      'security_maintenance',
+      {
+        title: titleMap[notice.kind],
+        description: notice.message,
+        color: colorMap[notice.kind],
+      },
+      { reanchorAdminHub: notice.kind === 'online' }
+    );
   });
 
   updateCountdowns.on('changed', (countdowns) => {
@@ -5007,11 +5016,15 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     } else {
       discord.setMaintenanceBanner(notice.message);
     }
-    void discord.sendAdminNotice('security_maintenance', {
-      title: titleMap[notice.kind],
-      description: notice.message,
-      color: colorMap[notice.kind],
-    });
+    void discord.sendAdminNotice(
+      'security_maintenance',
+      {
+        title: titleMap[notice.kind],
+        description: notice.message,
+        color: colorMap[notice.kind],
+      },
+      { reanchorAdminHub: notice.kind === 'cancelled' }
+    );
   });
 
   let metricsTickCount = 0;

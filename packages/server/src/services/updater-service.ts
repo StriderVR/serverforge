@@ -602,7 +602,10 @@ export class UpdaterService {
 
         // 2. Snapshot & gracefully save/stop all running game servers
         report('stopping_servers', 75, 'Saving worlds & stopping active game servers...');
-        const snapshot = this.saveResumeState('update', { includeRunning: resumeRunning });
+        const snapshot = this.saveResumeState('update', {
+          includeRunning: resumeRunning,
+          postRebootNotify: true,
+        });
         await this.orchestrator.stopAllRunning(
           options.actor || 'admin',
           'system',
@@ -691,7 +694,10 @@ export class UpdaterService {
 
       // Source install mode: snapshot -> stop -> git pull + pnpm install + pnpm build
       report('stopping_servers', 15, 'Saving worlds & stopping active game servers...');
-      const snapshot = this.saveResumeState('update', { includeRunning: resumeRunning });
+      const snapshot = this.saveResumeState('update', {
+        includeRunning: resumeRunning,
+        postRebootNotify: true,
+      });
       await this.orchestrator.stopAllRunning(
         options.actor || 'admin',
         'system',

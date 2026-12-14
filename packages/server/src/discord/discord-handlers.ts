@@ -6,14 +6,19 @@ import {
   type DiscordCreateRequest,
   type DiscordCreateRequestReason,
   type GameTemplate,
+  type HostMetrics,
+  type MinecraftCrashAnalysis,
   type PublicHostSource,
+  type RamRecommendation,
   type ServerInstance,
   type SystemSettings,
 } from '@serverforge/shared';
 import type { CatalogService } from '../catalog/catalog-service.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase, InstanceActivityLogRecord } from '../db/database.js';
+import type { CleanupScanResult } from '../services/crash-cleanup-service.js';
 import type { CurseForgeService } from '../services/curseforge-service.js';
+import { redactSecrets } from '../services/diagnostics-service.js';
 import { isLocalOrPrivateHost } from '../services/network-service.js';
 import { GuardrailError, type ServerOrchestrator } from '../services/orchestrator.js';
 import {
@@ -2176,6 +2181,9 @@ export class DiscordCommandHandler {
       row.push({ customId: `sf:flag_restrict:${inst.id}`, label: '🔒 Restrict', style: 'secondary' });
     }
     row.push({ customId: `sf:flag_unflag:${inst.id}`, label: '✅ Unflag / Resolve', style: 'success' });
+    if (row.length < 5) {
+      row.push({ customId: `sf:admin_inspect:${inst.id}:overview`, label: '🔍 Inspect Server', style: 'secondary' });
+    }
 
     return {
       title: truncateDiscordText(`🚩 Flagged Server — ${inst.name}`, DISCORD_EMBED_TITLE_MAX),
@@ -2903,6 +2911,1038 @@ export class DiscordCommandHandler {
       buttonRows: [],
     };
   }
+
+  /**
+   * Toggles whether a server instance is restricted to Discord Admins only (#admin-hub).
+   */
+  toggleInstanceDiscordRestriction(
+    actor: DiscordActorContext,
+    instanceId: string
+  ): { ok: boolean; restricted: boolean; instance: ServerInstance | null; message: string } {
+    const settings = this.db.getSettings(this.config.publicHost);
+    if (!hasDiscordAdminAccess(actor, settings)) {
+      return {
+        ok: false,
+        restricted: false,
+        instance: null,
+        message: 'Only Discord Admins can restrict or unrestrict servers.',
+      };
+    }
+
+    const inst = this.orchestrator.getInstance(instanceId);
+    if (!inst) {
+      return { ok: false, restricted: false, instance: null, message: 'Server instance not found.' };
+    }
+
+    const restrictedSet = new Set(settings.discordRestrictedInstanceIds ?? []);
+    const willRestrict = !restrictedSet.has(inst.id);
+    if (willRestrict) {
+      restrictedSet.add(inst.id);
+    } else {
+      restrictedSet.delete(inst.id);
+    }
+
+    this.db.saveSettings(
+      { discordRestrictedInstanceIds: Array.from(restrictedSet) },
+      this.config.publicHost
+    );
+    this.db.addAuditLog({
+      actor: actor.username,
+      source: 'discord',
+      action: willRestrict ? 'instance.restrict' : 'instance.unrestrict',
+      instanceId: inst.id,
+      details: `${willRestrict ? 'Restricted' : 'Unrestricted'} "${inst.name}" via Discord Admin Hub`,
+    });
+    this.db.appendInstanceActivityLog({
+      instanceId: inst.id,
+      category: 'audit',
+      icon: willRestrict ? '🔒' : '🔓',
+      summary: willRestrict
+        ? 'Restricted to Discord Admins only (hidden from Player App Hub).'
+        : 'Unrestricted from Admin-only lock (visible on Player App Hub).',
+      actor: actor.username,
+      source: 'discord',
+    });
+
+    return {
+      ok: true,
+      restricted: willRestrict,
+      instance: this.orchestrator.getInstance(inst.id),
+      message: willRestrict
+        ? `Locked **${inst.name}** to Discord Admins only.`
+        : `Unlocked **${inst.name}** — visible on the Player App Hub again.`,
+    };
+  }
+
+  /**
+   * Builds the unified, single-message Admin Hub Splash Screen for `#admin-logs`.
+   * Displays ALL deployed servers (including Restricted & Web-only), host health metrics,
+   * prioritized visual flags/crash-loops/RAM alerts, and direct 1-click server inspector buttons.
+   */
+  buildAdminHubPayload(options: {
+    page?: number;
+    hostMetrics?: HostMetrics | null;
+    maintenanceBanner?: string | null;
+    appVersion?: string;
+  } = {}): AdminHubPayload {
+    const settings = this.db.getSettings(this.config.publicHost);
+    const restrictedSet = new Set(settings.discordRestrictedInstanceIds ?? []);
+    const allInstances = this.orchestrator.listInstances();
+    const pendingApprovals = this.db.listDiscordCreateRequests('pending', 50);
+    const pendingApprovalCount = pendingApprovals.length;
+    const version = options.appVersion ?? this.config.appVersion;
+
+    const evaluated = allInstances.map((inst) => ({
+      inst,
+      health: getInstanceHealthFlags(inst),
+    }));
+
+    evaluated.sort((a, b) => {
+      if (a.health.priorityRank !== b.health.priorityRank) {
+        return a.health.priorityRank - b.health.priorityRank;
+      }
+      return a.inst.name.localeCompare(b.inst.name);
+    });
+
+    const runningCount = allInstances.filter((i) => i.status === 'running').length;
+    const errorCount = evaluated.filter((e) => e.health.isError).length;
+    const flagCount = evaluated.filter((e) => e.health.isFlagged).length;
+    const warnCount = evaluated.filter(
+      (e) => !e.health.isError && !e.health.isFlagged && (e.health.isOomOrHighRam || e.health.hasRecoveredCrash)
+    ).length;
+    const issueCount = errorCount + flagCount + warnCount;
+
+    const color =
+      errorCount > 0
+        ? COLOR_RED
+        : flagCount > 0 || warnCount > 0 || pendingApprovalCount > 0 || Boolean(options.maintenanceBanner?.trim())
+          ? COLOR_AMBER
+          : runningCount > 0
+            ? COLOR_GREEN
+            : COLOR_SLATE;
+
+    const descLines: string[] = [];
+    if (options.hostMetrics) {
+      const hm = options.hostMetrics;
+      descLines.push(
+        `🖥️ **Host:** ${hm.cpuLoadPercent.toFixed(0)}% CPU • ${hm.memoryUsedGb.toFixed(1)}/${hm.memoryTotalGb.toFixed(1)} GB RAM • ${hm.diskFreeGb.toFixed(1)} GB Free • v${version}`
+      );
+    } else {
+      descLines.push(`🖥️ **Host:** ServerForge v${version} • Fleet Control & Diagnostics`);
+    }
+
+    if (options.maintenanceBanner && options.maintenanceBanner.trim()) {
+      descLines.push(`🛠️ **Host Notice:** ${options.maintenanceBanner.trim()}`);
+    }
+
+    const attentionParts: string[] = [];
+    if (errorCount > 0) attentionParts.push(`🔴 **${errorCount}** Error`);
+    if (flagCount > 0) attentionParts.push(`🚩 **${flagCount}** Flagged`);
+    if (warnCount > 0) attentionParts.push(`⚠️ **${warnCount}** High RAM / Crash`);
+    if (pendingApprovalCount > 0) attentionParts.push(`📥 **${pendingApprovalCount}** Pending Approval`);
+
+    if (attentionParts.length > 0) {
+      descLines.push(`⚠️ **Attention:** ${attentionParts.join(' • ')}`);
+    } else if (allInstances.length > 0) {
+      descLines.push('✅ **All systems healthy** — no active flags, crash-loops, or pending approvals.');
+    }
+
+    if (allInstances.length === 0) {
+      descLines.push(
+        'No game servers have been deployed yet. Servers created via Web Dashboard or Discord will appear here automatically.'
+      );
+      const utilRow: StatusPanelButtonSpec[] = [];
+      if (pendingApprovalCount > 0) {
+        utilRow.push({
+          customId: 'sf:admin_approvals:0',
+          label: `📥 Pending Approvals (${pendingApprovalCount})`,
+          style: 'primary',
+        });
+      }
+      utilRow.push({ customId: 'sf:admin_hub_refresh', label: '🔄 Refresh Hub', style: 'secondary' });
+      return {
+        title: `ServerForge — Admin Control Hub (0/0 Online)`,
+        description: truncateDiscordText(descLines.join('\n'), DISCORD_EMBED_DESC_MAX),
+        color,
+        fields: [],
+        selectMenu: null,
+        buttonRows: [utilRow],
+        page: 0,
+        totalPages: 1,
+        issueCount,
+        pendingApprovalCount,
+      };
+    }
+
+    descLines.push(
+      'Click any server button below to inspect live stats, activity logs, console tail & admin controls privately.'
+    );
+
+    const pageSize = 15;
+    const totalPages = Math.max(1, Math.ceil(evaluated.length / pageSize));
+    const safePage = Math.max(0, Math.min(options.page ?? 0, totalPages - 1));
+    const pageItems = evaluated.slice(safePage * pageSize, (safePage + 1) * pageSize);
+
+    const fields = pageItems.map(({ inst, health }) => {
+      const tpl = this.catalog.getTemplate(inst.gameId);
+      const isRestricted = restrictedSet.has(inst.id);
+      const latestLog = this.db.listInstanceActivityLogs(inst.id, { limit: 1 })[0] ?? null;
+
+      const statusBadge =
+        inst.status === 'running'
+          ? '🟢 ONLINE'
+          : inst.status === 'starting' || inst.status === 'installing' || inst.status === 'stopping'
+            ? `🟡 ${inst.status.toUpperCase()}`
+            : inst.status === 'error'
+              ? '🔴 ERROR'
+              : '⚫ OFFLINE';
+
+      const accessTags: string[] = [];
+      if (isRestricted) accessTags.push('🔒');
+      if (!inst.discordEnabled) accessTags.push('🌐');
+      const accessSuffix = accessTags.length > 0 ? ` ${accessTags.join(' ')}` : '';
+      const namePrefix = health.isError
+        ? '🔴'
+        : health.isFlagged
+          ? '🚩'
+          : health.isOomOrHighRam || health.hasRecoveredCrash
+            ? '⚠️'
+            : inst.status === 'running'
+              ? '🟢'
+              : inst.status === 'starting' || inst.status === 'installing' || inst.status === 'stopping'
+                ? '🟡'
+                : '⚫';
+
+      const detailParts: string[] = [statusBadge];
+      if (inst.status === 'running') {
+        const playersText =
+          inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined
+            ? `${inst.stats.playerCount}/${inst.stats.maxPlayers ?? '?'}`
+            : '—';
+        detailParts.push(`Players: **${playersText}**`);
+        if (inst.stats && inst.memoryLimitMb > 0) {
+          const ramUsedGb = (inst.stats.memoryMb / 1024).toFixed(1);
+          const ramCapGb = (inst.memoryLimitMb / 1024).toFixed(inst.memoryLimitMb % 1024 === 0 ? 0 : 1);
+          detailParts.push(`RAM: ${ramUsedGb}/${ramCapGb} GB (${health.usagePercent}%)`);
+        }
+      } else {
+        detailParts.push(`${tpl?.shortName ?? inst.gameId} • ${Math.round(inst.memoryLimitMb / 1024)} GB`);
+      }
+
+      if (health.isFlagged && inst.flag) {
+        detailParts.push(
+          `🚩 Flagged by **${inst.flag.flaggedBy}**: ${truncateDiscordText(inst.flag.reason, 65)}`
+        );
+      }
+      if (inst.lastCrash?.halted) {
+        const headline = inst.lastCrash.analysis?.headline || inst.lastCrash.reason || 'Crash-loop halted';
+        detailParts.push(
+          `💥 ${truncateDiscordText(headline, 75)} (${inst.lastCrash.attemptCount}/${inst.lastCrash.maxAttempts})`
+        );
+      } else if (inst.status === 'error' && inst.lastError) {
+        detailParts.push(`❌ ${truncateDiscordText(inst.lastError, 75)}`);
+      } else if (health.isOomOrHighRam && inst.status === 'running') {
+        detailParts.push(`⚠️ High RAM (${health.usagePercent}%)`);
+      }
+
+      if (latestLog && !health.isFlagged && !inst.lastCrash?.halted) {
+        detailParts.push(`${latestLog.icon} ${truncateDiscordText(latestLog.summary, 65)} (${formatDiscordUnixTs(latestLog.timestamp)})`);
+      }
+
+      return {
+        name: truncateDiscordText(`${namePrefix} ${inst.name}${accessSuffix}`, 80),
+        value: truncateDiscordText(detailParts.join(' • '), 220),
+        inline: false,
+      };
+    });
+
+    const title = truncateDiscordText(
+      `ServerForge — Admin Control Hub (${runningCount}/${allInstances.length} Online)`,
+      DISCORD_EMBED_TITLE_MAX
+    );
+    const description = truncateDiscordText(descLines.join('\n'), DISCORD_EMBED_DESC_MAX);
+
+    // Safety cap across total embed character count (<= 6000)
+    const calcTotal = () =>
+      title.length + description.length + fields.reduce((acc, f) => acc + f.name.length + f.value.length, 0);
+    if (calcTotal() > DISCORD_EMBED_TOTAL_MAX - 100) {
+      for (let i = 0; i < fields.length && calcTotal() > DISCORD_EMBED_TOTAL_MAX - 100; i++) {
+        fields[i] = { ...fields[i], value: truncateDiscordText(fields[i].value, 130) };
+      }
+    }
+
+    // Build 1-click direct server buttons (max 3 rows x 5 buttons = 15 servers/page)
+    const buttonRows: StatusPanelButtonSpec[][] = [];
+    for (let i = 0; i < pageItems.length; i += 5) {
+      const chunk = pageItems.slice(i, i + 5);
+      buttonRows.push(
+        chunk.map(({ inst, health }) => {
+          const isRestricted = restrictedSet.has(inst.id);
+          const icon = health.isError
+            ? '🔴'
+            : health.isFlagged
+              ? '🚩'
+              : health.isOomOrHighRam || health.hasRecoveredCrash
+                ? '⚠️'
+                : inst.status === 'running'
+                  ? '🟢'
+                  : inst.status === 'starting' || inst.status === 'installing' || inst.status === 'stopping'
+                    ? '🟡'
+                    : '⚫';
+          const badgeSuffix = isRestricted ? ' 🔒' : !inst.discordEnabled ? ' 🌐' : '';
+          const style: StatusPanelButtonSpec['style'] =
+            health.isError || health.isFlagged
+              ? 'danger'
+              : inst.status === 'starting' ||
+                  inst.status === 'installing' ||
+                  inst.status === 'stopping' ||
+                  (inst.status === 'running' && (health.isOomOrHighRam || health.hasRecoveredCrash))
+                ? 'primary'
+                : inst.status === 'running'
+                  ? 'success'
+                  : 'secondary';
+          return {
+            customId: `sf:admin_inspect:${inst.id}:overview`,
+            label: truncateDiscordText(`${icon} ${truncateDiscordText(inst.name, 22)}${badgeSuffix}`, 80),
+            style,
+          };
+        })
+      );
+    }
+
+    if (totalPages > 1) {
+      buttonRows.push([
+        {
+          customId: `sf:admin_hub_page:${Math.max(0, safePage - 1)}`,
+          label: '◀ Prev',
+          style: 'secondary',
+          disabled: safePage <= 0,
+        },
+        {
+          customId: `sf:admin_hub_page_info:${safePage}`,
+          label: `Page ${safePage + 1}/${totalPages}`,
+          style: 'secondary',
+          disabled: true,
+        },
+        {
+          customId: `sf:admin_hub_page:${Math.min(totalPages - 1, safePage + 1)}`,
+          label: 'Next ▶',
+          style: 'secondary',
+          disabled: safePage >= totalPages - 1,
+        },
+      ]);
+    }
+
+    const utilRow: StatusPanelButtonSpec[] = [];
+    if (pendingApprovalCount > 0) {
+      utilRow.push({
+        customId: 'sf:admin_approvals:0',
+        label: `📥 Pending Approvals (${pendingApprovalCount})`,
+        style: 'primary',
+      });
+    }
+    utilRow.push({ customId: 'sf:admin_hub_refresh', label: '🔄 Refresh Hub', style: 'secondary' });
+    buttonRows.push(utilRow);
+
+    return {
+      title,
+      description,
+      color,
+      fields,
+      selectMenu: null,
+      buttonRows,
+      page: safePage,
+      totalPages,
+      issueCount,
+      pendingApprovalCount,
+    };
+  }
+
+  /**
+   * Builds the private ephemeral 4-tab Admin Server Inspector opened when an Admin clicks
+   * any server button on the Admin Control Hub or an alert card.
+   */
+  buildAdminServerInspectorPayload(
+    actor: DiscordActorContext,
+    instanceId: string,
+    options: {
+      tab: AdminInspectorTab;
+      logCategory?: AdminLogFilterCategory;
+      logPage?: number;
+      consoleLines?: string[];
+      crashAnalysis?: MinecraftCrashAnalysis | null;
+      ramRecommendation?: RamRecommendation | null;
+      garbageScan?: CleanupScanResult | null;
+      notice?: string;
+      noticeTone?: 'info' | 'success' | 'warn' | 'error';
+    } = { tab: 'overview' }
+  ): AdminInspectorPayload {
+    const settings = this.db.getSettings(this.config.publicHost);
+    if (!hasDiscordAdminAccess(actor, settings)) {
+      return {
+        title: 'Admin Permission Required',
+        description: 'Only Discord Admins or configured Admin Roles can open the Admin Server Inspector.',
+        color: COLOR_RED,
+        fields: [],
+        buttonRows: [],
+      };
+    }
+
+    const inst = this.orchestrator.getInstance(instanceId);
+    if (!inst) {
+      return {
+        title: 'Server Not Found',
+        description: `This server instance (\`${instanceId}\`) no longer exists.`,
+        color: COLOR_RED,
+        fields: [],
+        buttonRows: [],
+      };
+    }
+
+    const tpl = this.catalog.getTemplate(inst.gameId);
+    const restrictedSet = new Set(settings.discordRestrictedInstanceIds ?? []);
+    const isRestricted = restrictedSet.has(inst.id);
+    const health = getInstanceHealthFlags(inst);
+    const tab = options.tab;
+
+    const noticePrefix = options.notice
+      ? `${
+          options.noticeTone === 'success'
+            ? '✅'
+            : options.noticeTone === 'error'
+              ? '❌'
+              : options.noticeTone === 'warn'
+                ? '⚠️'
+                : 'ℹ️'
+        } ${options.notice}\n\n`
+      : '';
+
+    const tabRow: StatusPanelButtonSpec[] = [
+      {
+        customId: `sf:admin_inspect:${inst.id}:overview`,
+        label: '📊 Overview',
+        style: tab === 'overview' ? 'primary' : 'secondary',
+        disabled: tab === 'overview',
+      },
+      {
+        customId: `sf:admin_inspect:${inst.id}:logs`,
+        label: '📋 Logs',
+        style: tab === 'logs' ? 'primary' : 'secondary',
+        disabled: tab === 'logs',
+      },
+      {
+        customId: `sf:admin_inspect:${inst.id}:console`,
+        label: '💻 Console',
+        style: tab === 'console' ? 'primary' : 'secondary',
+        disabled: tab === 'console',
+      },
+      {
+        customId: `sf:admin_inspect:${inst.id}:controls`,
+        label: '🛠️ Controls',
+        style: tab === 'controls' ? 'primary' : 'secondary',
+        disabled: tab === 'controls',
+      },
+    ];
+
+    const baseColor =
+      options.noticeTone === 'error' || health.isError
+        ? COLOR_RED
+        : options.noticeTone === 'warn' || health.isFlagged || health.isOomOrHighRam
+          ? COLOR_AMBER
+          : inst.status === 'running'
+            ? COLOR_GREEN
+            : COLOR_SLATE;
+
+    if (tab === 'logs') {
+      const category: AdminLogFilterCategory = options.logCategory ?? 'all';
+      const pageSize = 8;
+      const totalCount = this.db.countInstanceActivityLogs(inst.id, category);
+      const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+      const safePage = Math.max(0, Math.min(options.logPage ?? 0, totalPages - 1));
+      const logs = this.db.listInstanceActivityLogs(inst.id, {
+        category,
+        limit: pageSize,
+        offset: safePage * pageSize,
+      });
+
+      const catLabelMap: Record<AdminLogFilterCategory, string> = {
+        all: 'All',
+        audit: 'Server',
+        player: 'Players',
+        crash: 'Crashes/Flags',
+      };
+      const lines =
+        logs.length === 0
+          ? ['_No logged events in this category yet._']
+          : logs.map((entry) => {
+              const ts = formatDiscordUnixTs(entry.timestamp);
+              const actorSuffix = entry.actor ? ` • **${entry.actor}**` : '';
+              return `${ts} ${entry.icon} ${truncateDiscordText(entry.summary, 220)}${actorSuffix}`;
+            });
+
+      const start = safePage * pageSize;
+      const end = Math.min(totalCount, start + logs.length);
+      const rangeNote =
+        totalCount === 0
+          ? `Filter: **${catLabelMap[category]}** • 0 entries`
+          : `Filter: **${catLabelMap[category]}** • Showing **${start + 1}–${end}** of **${totalCount}**`;
+
+      const filterRow: StatusPanelButtonSpec[] = (['all', 'audit', 'player', 'crash'] as AdminLogFilterCategory[]).map(
+        (cat) => ({
+          customId: `sf:admin_inspect:${inst.id}:logs:${cat}:0:f`,
+          label: catLabelMap[cat],
+          style: category === cat ? 'primary' : 'secondary',
+          disabled: category === cat,
+        })
+      );
+
+      const navRow: StatusPanelButtonSpec[] = [
+        {
+          customId: `sf:admin_inspect:${inst.id}:logs:${category}:${Math.max(0, safePage - 1)}:prev`,
+          label: '◀ Newer',
+          style: 'secondary',
+          disabled: safePage <= 0,
+        },
+        {
+          customId: `sf:admin_inspect:${inst.id}:logs_page:${safePage}`,
+          label: `Page ${safePage + 1}/${totalPages}`,
+          style: 'secondary',
+          disabled: true,
+        },
+        {
+          customId: `sf:admin_inspect:${inst.id}:logs:${category}:${safePage + 1}:next`,
+          label: 'Older ▶',
+          style: 'secondary',
+          disabled: safePage >= totalPages - 1,
+        },
+        {
+          customId: `sf:admin_inspect:${inst.id}:logs:${category}:${safePage}:ref`,
+          label: '🔄 Refresh',
+          style: 'secondary',
+        },
+      ];
+
+      return {
+        title: truncateDiscordText(`📋 ${inst.name} — Activity Logs`, DISCORD_EMBED_TITLE_MAX),
+        description: truncateDiscordText(`${noticePrefix}${rangeNote}\n\n${lines.join('\n')}`, DISCORD_EMBED_DESC_MAX),
+        color: baseColor,
+        fields: [],
+        buttonRows: [tabRow, filterRow, navRow],
+        footer: `Slug: ${inst.slug} • Private Admin Inspector`,
+      };
+    }
+
+    if (tab === 'console') {
+      const rawLines =
+        options.consoleLines && options.consoleLines.length > 0
+          ? options.consoleLines
+          : inst.lastCrash?.logTail ?? [];
+      const sanitizedLines = rawLines.map((line) =>
+        sanitizeConsoleLineForDiscord(line, inst, tpl)
+      );
+      const tailSlice = sanitizedLines.slice(-28);
+      let bodyText = tailSlice.length > 0 ? tailSlice.join('\n') : '(no console output captured in memory yet)';
+      if (bodyText.length > 3200) {
+        bodyText = '...\n' + bodyText.slice(-3190);
+      }
+
+      const actionRow: StatusPanelButtonSpec[] = [
+        {
+          customId: `sf:admin_act:${inst.id}:refresh_console:console`,
+          label: '🔄 Refresh Tail',
+          style: 'secondary',
+        },
+        {
+          customId: `sf:admin_act:${inst.id}:export_logs:console`,
+          label: '📎 Export Full Log (.txt)',
+          style: 'primary',
+        },
+      ];
+
+      return {
+        title: truncateDiscordText(`💻 ${inst.name} — Live Console Tail`, DISCORD_EMBED_TITLE_MAX),
+        description: truncateDiscordText(
+          `${noticePrefix}Redacted live stdout/stderr tail (secrets stripped automatically):\n\`\`\`text\n${bodyText}\n\`\`\``,
+          DISCORD_EMBED_DESC_MAX
+        ),
+        color: baseColor,
+        fields: [],
+        buttonRows: [tabRow, actionRow],
+        footer: `Showing last ${tailSlice.length} line(s) • Click Export for up to 500 lines + activity log`,
+      };
+    }
+
+    if (tab === 'controls') {
+      const isRunning = inst.status === 'running';
+      const isBusy = inst.status === 'starting' || inst.status === 'installing' || inst.status === 'stopping';
+      const accessLabel = isRestricted
+        ? '🔒 Admin-Only (hidden from Player Hub)'
+        : !inst.discordEnabled
+          ? '🌐 Web-Only (Discord Boot Disabled)'
+          : '🟢 Public on Player Hub';
+
+      const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+        { name: 'Power State', value: `\`${inst.status.toUpperCase()}\``, inline: true },
+        { name: 'Discord Visibility', value: accessLabel, inline: true },
+        {
+          name: 'Watchdog Auto-Restart',
+          value: inst.autoRestartOnCrash !== false ? 'Enabled' : 'Disabled',
+          inline: true,
+        },
+      ];
+
+      if (inst.flag) {
+        fields.push({
+          name: '🚩 Active Flag',
+          value: truncateDiscordText(`Reported by **${inst.flag.flaggedBy}**: ${inst.flag.reason}`, 300),
+          inline: false,
+        });
+      }
+
+      if (!isRunning && !isBusy && options.garbageScan && options.garbageScan.fileCount > 0) {
+        const mb = (options.garbageScan.totalBytes / (1024 * 1024)).toFixed(2);
+        fields.push({
+          name: '🧹 Reclaimable Crash / Temp Files',
+          value: `${options.garbageScan.fileCount} file(s) (${mb} MB) safe to clean without touching worlds/configs.`,
+          inline: false,
+        });
+      }
+
+      const powerRow: StatusPanelButtonSpec[] = [];
+      if (inst.status === 'stopped' || inst.status === 'error') {
+        powerRow.push({
+          customId: `sf:admin_act:${inst.id}:start:controls`,
+          label: '▶ Start Server',
+          style: 'success',
+        });
+      } else if (isRunning) {
+        powerRow.push({
+          customId: `sf:admin_act:${inst.id}:restart:controls`,
+          label: '🔄 Restart',
+          style: 'primary',
+        });
+        powerRow.push({
+          customId: `sf:admin_act:${inst.id}:stop:controls`,
+          label: '⏹ Save & Stop',
+          style: 'danger',
+        });
+      }
+      powerRow.push({
+        customId: `sf:admin_act:${inst.id}:backup:controls`,
+        label: '💾 Backup Now',
+        style: 'secondary',
+      });
+      if (!isRunning && !isBusy && powerRow.length < 5) {
+        powerRow.push({
+          customId: `sf:admin_act:${inst.id}:cleanup:controls`,
+          label: '🧹 Clean Crash Files',
+          style: 'secondary',
+        });
+      }
+
+      const adminRow: StatusPanelButtonSpec[] = [
+        {
+          customId: `sf:admin_act:${inst.id}:toggle_restrict:controls`,
+          label: isRestricted ? '🔓 Unrestrict' : '🔒 Restrict to Admins',
+          style: 'secondary',
+        },
+      ];
+      if (isRunning) {
+        adminRow.push({
+          customId: `sf:card_say_modal:${inst.id}`,
+          label: '📢 Broadcast',
+          style: 'secondary',
+        });
+        if (
+          inst.gameId === 'minecraft' ||
+          inst.gameId === 'minecraft-curseforge' ||
+          inst.gameId === 'minecraft-modrinth' ||
+          inst.gameId === 'minecraft-custom'
+        ) {
+          adminRow.push({
+            customId: `sf:card_whitelist_modal:${inst.id}`,
+            label: '📋 Whitelist',
+            style: 'secondary',
+          });
+        }
+        if (inst.activeLease && adminRow.length < 5) {
+          adminRow.push({
+            customId: `sf:admin_act:${inst.id}:permanent:controls`,
+            label: '📌 Make Permanent',
+            style: 'primary',
+          });
+        }
+      }
+      if (inst.flag && adminRow.length < 5) {
+        adminRow.push({
+          customId: `sf:admin_act:${inst.id}:unflag:controls`,
+          label: '✅ Unflag',
+          style: 'success',
+        });
+      }
+
+      return {
+        title: truncateDiscordText(`🛠️ ${inst.name} — Admin Controls`, DISCORD_EMBED_TITLE_MAX),
+        description: truncateDiscordText(
+          `${noticePrefix}Execute server power, access, backup, and cleanup actions directly from Discord.`,
+          DISCORD_EMBED_DESC_MAX
+        ),
+        color: baseColor,
+        fields,
+        buttonRows: [tabRow, powerRow, adminRow],
+        footer: `Slug: ${inst.slug} • Changes sync live to both hubs`,
+      };
+    }
+
+    // Default: Overview Tab
+    const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(inst));
+    const statusBadge =
+      inst.status === 'running'
+        ? '🟢 ONLINE'
+        : inst.status === 'starting' || inst.status === 'installing' || inst.status === 'stopping'
+          ? `🟡 ${inst.status.toUpperCase()}`
+          : inst.status === 'error'
+            ? '🔴 ERROR'
+            : '⚫ OFFLINE';
+
+    const accessBadge = isRestricted ? '🔒 Admin-Only' : !inst.discordEnabled ? '🌐 Web-Only' : 'Public';
+    const ramUsedStr =
+      inst.status === 'running' && inst.stats
+        ? `${(inst.stats.memoryMb / 1024).toFixed(1)}/${(inst.memoryLimitMb / 1024).toFixed(1)} GB (${health.usagePercent}%)`
+        : `${Math.round(inst.memoryLimitMb / 1024)} GB cap`;
+    const cpuStr = inst.status === 'running' && inst.stats ? `${inst.stats.cpuPercent.toFixed(1)}%` : '0%';
+    const playersStr =
+      inst.status === 'running' && inst.stats
+        ? inst.stats.playerCount !== null && inst.stats.playerCount !== undefined
+          ? `${inst.stats.playerCount}/${inst.stats.maxPlayers ?? '?'}${inst.stats.players.length > 0 ? ` (${inst.stats.players.slice(0, 6).join(', ')}${inst.stats.players.length > 6 ? '…' : ''})` : ''}`
+          : 'Query unavailable'
+        : 'Offline';
+    const uptimeStr = inst.status === 'running' ? formatUptimeCompact(inst.stats?.uptimeSeconds) : '—';
+
+    const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+      { name: 'Status', value: statusBadge, inline: true },
+      { name: 'Game', value: tpl?.name ?? inst.gameId, inline: true },
+      { name: 'Runtime & Access', value: `\`${inst.runtime}\` • ${accessBadge}`, inline: true },
+      { name: 'CPU / RAM', value: `${cpuStr} • ${ramUsedStr}`, inline: true },
+      { name: 'Players', value: playersStr, inline: true },
+      { name: 'Uptime', value: uptimeStr, inline: true },
+      { name: joinSummary.name, value: joinSummary.value, inline: false },
+    ];
+
+    const modpackInfo = buildGuideModpackInfo(inst);
+    if (modpackInfo) {
+      fields.push({
+        name: modpackInfo.name,
+        value: truncateDiscordText(redactInstanceSecrets(modpackInfo.value, inst, tpl), 250),
+        inline: false,
+      });
+    }
+
+    const leaseLabel = inst.status === 'running' ? formatLeaseStatusLabel(inst, tpl) : null;
+    if (leaseLabel) {
+      fields.push({
+        name: 'Session Lease',
+        value: `${leaseLabel}${inst.activeLease?.requestedBy ? ` • started by **${inst.activeLease.requestedBy}**` : ''}`,
+        inline: false,
+      });
+    } else if (inst.status === 'running') {
+      fields.push({ name: 'Session Lease', value: 'Permanent (no idle auto-shutdown)', inline: false });
+    }
+
+    if (inst.flag) {
+      fields.push({
+        name: `🚩 Flagged by ${inst.flag.flaggedBy} (${formatDiscordUnixTs(inst.flag.flaggedAt)})`,
+        value: truncateDiscordText(inst.flag.reason, 450),
+        inline: false,
+      });
+    }
+
+    const analysis = options.crashAnalysis ?? inst.lastCrash?.analysis ?? null;
+    if (inst.lastCrash || analysis) {
+      const crashLines: string[] = [];
+      if (inst.lastCrash) {
+        const stateText = inst.lastCrash.halted
+          ? 'Watchdog Halted'
+          : inst.lastCrash.nextRestartAt
+            ? 'Auto-Restart Scheduled'
+            : 'Recovered';
+        crashLines.push(
+          `Exit \`${inst.lastCrash.exitCode ?? 'unknown'}\` • Attempts: **${inst.lastCrash.attemptCount}/${inst.lastCrash.maxAttempts}** (${stateText}) • ${formatDiscordUnixTs(inst.lastCrash.crashedAt)}`
+        );
+      }
+      if (analysis) {
+        crashLines.push(`**Cause:** ${truncateDiscordText(analysis.headline, 180)}`);
+        if (analysis.missingDependencies.length > 0) {
+          crashLines.push(
+            `**Missing Mods:** ${analysis.missingDependencies.slice(0, 4).map((d) => `\`${d.modId}\``).join(', ')}`
+          );
+        } else if (analysis.suspectedMods.length > 0) {
+          crashLines.push(
+            `**Suspected Mods:** ${analysis.suspectedMods.slice(0, 4).map((m) => `\`${m.modName || m.modId || m.jarFile}\``).join(', ')}`
+          );
+        }
+        crashLines.push(`**Fix:** ${truncateDiscordText(analysis.recommendedFix, 240)}`);
+      } else if (inst.lastCrash?.reason) {
+        crashLines.push(`**Reason:** ${truncateDiscordText(inst.lastCrash.reason, 220)}`);
+      }
+      fields.push({
+        name: '💥 Crash Diagnostics',
+        value: truncateDiscordText(crashLines.join('\n'), 950),
+        inline: false,
+      });
+    } else if (inst.status === 'error' && inst.lastError) {
+      fields.push({
+        name: '❌ Last Error',
+        value: truncateDiscordText(inst.lastError, 450),
+        inline: false,
+      });
+    }
+
+    if (options.ramRecommendation && options.ramRecommendation.severity !== 'ok') {
+      const rec = options.ramRecommendation;
+      const recGb = (rec.recommendedLimitMb / 1024).toFixed(rec.recommendedLimitMb % 1024 === 0 ? 0 : 1);
+      fields.push({
+        name: `⚠️ RAM Advisor (${rec.severity.toUpperCase()})`,
+        value: truncateDiscordText(`${rec.headline} — recommended **${recGb} GB**.`, 350),
+        inline: false,
+      });
+    }
+
+    const latestLog = this.db.listInstanceActivityLogs(inst.id, { limit: 1 })[0] ?? null;
+    const totalLogs = this.db.countInstanceActivityLogs(inst.id);
+    fields.push({
+      name: `Latest Activity (${totalLogs} total)`,
+      value: latestLog
+        ? truncateDiscordText(
+            `${latestLog.icon} ${latestLog.summary}${latestLog.actor ? ` — **${latestLog.actor}**` : ''} (${formatDiscordUnixTs(latestLog.timestamp)})`,
+            300
+          )
+        : 'No activity logged yet.',
+      inline: false,
+    });
+
+    const buttonRows: StatusPanelButtonSpec[][] = [tabRow];
+    if (inst.flag) {
+      const flagRow: StatusPanelButtonSpec[] = [
+        { customId: `sf:admin_act:${inst.id}:unflag:overview`, label: '✅ Unflag', style: 'success' },
+        { customId: `sf:admin_act:${inst.id}:restart_unflag:overview`, label: '🔄 Restart & Unflag', style: 'primary' },
+      ];
+      if (inst.status === 'running') {
+        flagRow.push({
+          customId: `sf:admin_act:${inst.id}:stop_unflag:overview`,
+          label: '⏹ Stop & Unflag',
+          style: 'danger',
+        });
+      }
+      if (!isRestricted && flagRow.length < 5) {
+        flagRow.push({
+          customId: `sf:admin_act:${inst.id}:restrict_unflag:overview`,
+          label: '🔒 Restrict & Unflag',
+          style: 'secondary',
+        });
+      }
+      buttonRows.push(flagRow);
+    }
+
+    buttonRows.push([
+      { customId: `sf:admin_act:${inst.id}:refresh:overview`, label: '🔄 Refresh', style: 'secondary' },
+    ]);
+
+    return {
+      title: truncateDiscordText(`${inst.name} — Admin Inspector`, DISCORD_EMBED_TITLE_MAX),
+      description: truncateDiscordText(
+        `${noticePrefix}Live overview, crash diagnostics & fleet state for **${inst.name}** (\`${inst.slug}\`).`,
+        DISCORD_EMBED_DESC_MAX
+      ),
+      color: baseColor,
+      fields,
+      buttonRows,
+      footer: `Private Admin Inspector • Click tabs above for Logs, Console Tail & Controls`,
+    };
+  }
+
+  /**
+   * Builds the ephemeral Pending Server Creation Approvals queue opened from the Admin Control Hub.
+   */
+  buildAdminApprovalsQueuePayload(
+    actor: DiscordActorContext,
+    page = 0,
+    notice?: string,
+    noticeTone: 'info' | 'success' | 'error' = 'info'
+  ): AdminInspectorPayload {
+    const settings = this.db.getSettings(this.config.publicHost);
+    if (!hasDiscordAdminAccess(actor, settings)) {
+      return {
+        title: 'Admin Permission Required',
+        description: 'Only Discord Admins or configured Admin Roles can review creation requests.',
+        color: COLOR_RED,
+        fields: [],
+        buttonRows: [],
+      };
+    }
+
+    const pending = this.db.listDiscordCreateRequests('pending', 50);
+    const noticeLine = notice
+      ? `${noticeTone === 'success' ? '✅' : noticeTone === 'error' ? '❌' : 'ℹ️'} ${notice}\n\n`
+      : '';
+
+    if (pending.length === 0) {
+      return {
+        title: '📥 Pending Server Creation Requests (0)',
+        description: `${noticeLine}All server creation requests have been reviewed!`,
+        color: COLOR_GREEN,
+        fields: [],
+        buttonRows: [[{ customId: 'sf:admin_approvals:0:ref', label: '🔄 Refresh Queue', style: 'secondary' }]],
+      };
+    }
+
+    const safePage = Math.max(0, Math.min(page, pending.length - 1));
+    const req = pending[safePage];
+    const card = this.buildApprovalCardPayload(req);
+
+    const actionRow: StatusPanelButtonSpec[] = [
+      {
+        customId: `sf:admin_appr_approve:${req.id}:${safePage}`,
+        label: '✅ Approve & Create',
+        style: 'success',
+      },
+      {
+        customId: `sf:admin_appr_deny:${req.id}:${safePage}`,
+        label: '❌ Deny',
+        style: 'danger',
+      },
+    ];
+
+    const navRow: StatusPanelButtonSpec[] = [];
+    if (pending.length > 1) {
+      navRow.push(
+        {
+          customId: `sf:admin_approvals:${Math.max(0, safePage - 1)}:prev`,
+          label: '◀ Prev',
+          style: 'secondary',
+          disabled: safePage <= 0,
+        },
+        {
+          customId: `sf:admin_approvals_info:${safePage}`,
+          label: `Request ${safePage + 1}/${pending.length}`,
+          style: 'secondary',
+          disabled: true,
+        },
+        {
+          customId: `sf:admin_approvals:${Math.min(pending.length - 1, safePage + 1)}:next`,
+          label: 'Next ▶',
+          style: 'secondary',
+          disabled: safePage >= pending.length - 1,
+        }
+      );
+    }
+    navRow.push({
+      customId: `sf:admin_approvals:${safePage}:ref`,
+      label: '🔄 Refresh',
+      style: 'secondary',
+    });
+
+    return {
+      title: truncateDiscordText(`📥 Pending Approvals (${safePage + 1}/${pending.length}) — ${req.serverName}`, DISCORD_EMBED_TITLE_MAX),
+      description: truncateDiscordText(`${noticeLine}${card.description}`, DISCORD_EMBED_DESC_MAX),
+      color: COLOR_AMBER,
+      fields: card.fields,
+      buttonRows: [actionRow, navRow],
+      footer: `Submitted ${formatDiscordUnixTs(req.createdAt)} • Private Admin Queue`,
+    };
+  }
+}
+
+export type AdminInspectorTab = 'overview' | 'logs' | 'console' | 'controls';
+
+export interface AdminHubPayload {
+  title: string;
+  description: string;
+  color: number;
+  fields: Array<{ name: string; value: string; inline?: boolean }>;
+  selectMenu: StatusPanelSelectSpec | null;
+  buttonRows: StatusPanelButtonSpec[][];
+  page: number;
+  totalPages: number;
+  issueCount: number;
+  pendingApprovalCount: number;
+}
+
+export interface AdminInspectorPayload {
+  title: string;
+  description: string;
+  color: number;
+  fields: Array<{ name: string; value: string; inline?: boolean }>;
+  buttonRows: StatusPanelButtonSpec[][];
+  footer?: string;
+}
+
+export interface InstanceHealthFlags {
+  isError: boolean;
+  isFlagged: boolean;
+  isOomOrHighRam: boolean;
+  hasRecoveredCrash: boolean;
+  priorityRank: number;
+  usagePercent: number;
+}
+
+export function getInstanceHealthFlags(inst: ServerInstance): InstanceHealthFlags {
+  const isError = inst.status === 'error' || Boolean(inst.lastCrash?.halted);
+  const isFlagged = Boolean(inst.flag);
+  const oomCrash = Boolean(
+    inst.lastCrash &&
+      (inst.lastCrash.analysis?.category === 'out_of_memory' ||
+        inst.lastCrash.exitCode === 137 ||
+        /OutOfMemoryError|Java heap space|\bOOM\b/i.test(inst.lastCrash.reason))
+  );
+  const usagePercent =
+    inst.status === 'running' && inst.stats && inst.memoryLimitMb > 0
+      ? Math.round((inst.stats.memoryMb / inst.memoryLimitMb) * 100)
+      : 0;
+  const isOomOrHighRam = oomCrash || (inst.status === 'running' && usagePercent >= 85);
+  const hasRecoveredCrash = Boolean(inst.lastCrash && !inst.lastCrash.halted);
+
+  const priorityRank = isError
+    ? 0
+    : isFlagged
+      ? 1
+      : isOomOrHighRam || hasRecoveredCrash
+        ? 2
+        : inst.status === 'starting' || inst.status === 'installing' || inst.status === 'stopping'
+          ? 3
+          : inst.status === 'running'
+            ? 4
+            : 5;
+
+  return {
+    isError,
+    isFlagged,
+    isOomOrHighRam,
+    hasRecoveredCrash,
+    priorityRank,
+    usagePercent,
+  };
+}
+
+export function sanitizeConsoleLineForDiscord(
+  line: string,
+  inst: ServerInstance,
+  template: GameTemplate | null
+): string {
+  return redactSecrets(redactInstanceSecrets(line, inst, template));
+}
+
+function formatUptimeCompact(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return '—';
+  }
+  const s = Math.floor(seconds);
+  const days = Math.floor(s / 86400);
+  const hours = Math.floor((s % 86400) / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${Math.max(1, mins)}m`;
 }
 
 export interface StatusPanelSelectOption {

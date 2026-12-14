@@ -15,6 +15,7 @@ import type {
   CustomModpackApplyResult,
   CustomModpackInstalledInfo,
   GameTemplate,
+  HostMetrics,
   ImportServerInput,
   InstanceRuntimeStats,
   InstanceUpdateCheckResult,
@@ -1024,6 +1025,14 @@ export class ServerOrchestrator extends EventEmitter {
       return metrics.diskFreeGb;
     } catch {
       return 0;
+    }
+  }
+
+  async getHostMetrics(): Promise<HostMetrics | null> {
+    try {
+      return await this.telemetry.getHostMetrics(this.getRunningCount());
+    } catch {
+      return null;
     }
   }
 

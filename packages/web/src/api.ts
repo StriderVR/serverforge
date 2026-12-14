@@ -397,7 +397,16 @@ export const api = {
       body: JSON.stringify({ ...(channelId ? { channelId } : {}), repost }),
     }),
   syncDiscordAdminLogCards: (channelId?: string, repost = false) =>
-    request<{ ok: boolean; channelId: string; syncedCount: number; totalInstances: number; errors: string[] }>(
+    request<{
+      ok: boolean;
+      channelId: string;
+      messageId?: string;
+      updatedExisting?: boolean;
+      syncedCount: number;
+      totalInstances: number;
+      cleanedLegacyCount?: number;
+      errors: string[];
+    }>(
       '/api/discord/admin-log-cards',
       {
         method: 'POST',

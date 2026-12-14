@@ -543,8 +543,20 @@ export class AppDatabase {
     // Keep legacy Discord notification aliases synchronized with new Admin Channel & category toggles
     if (patch.discordAdminChannelId !== undefined) {
       normalizedPatch.discordNotifyChannelId = patch.discordAdminChannelId;
+      if (
+        patch.discordAdminChannelId !== current.discordAdminChannelId &&
+        patch.discordAdminPanelMessageId === undefined
+      ) {
+        normalizedPatch.discordAdminPanelMessageId = '';
+      }
     } else if (patch.discordNotifyChannelId !== undefined) {
       normalizedPatch.discordAdminChannelId = patch.discordNotifyChannelId;
+      if (
+        patch.discordNotifyChannelId !== current.discordAdminChannelId &&
+        patch.discordAdminPanelMessageId === undefined
+      ) {
+        normalizedPatch.discordAdminPanelMessageId = '';
+      }
     }
 
     if (patch.discordAdminFeedPlayerActivity !== undefined) {
@@ -1390,6 +1402,27 @@ export class AppDatabase {
 
   deleteAdminLogCardMessage(instanceId: string): void {
     this.db.prepare('DELETE FROM discord_admin_log_cards WHERE instance_id = ?').run(instanceId);
+  }
+
+  listAdminLogCardMessages(): Array<{ instanceId: string; channelId: string; messageId: string }> {
+    const rows = this.db
+      .prepare('SELECT instance_id, channel_id, message_id FROM discord_admin_log_cards')
+      .all() as Array<{ instance_id?: string; channel_id?: string; message_id?: string }>;
+    return rows
+      .filter((r) => Boolean(r.instance_id && r.channel_id && r.message_id))
+      .map((r) => ({
+        instanceId: String(r.instance_id),
+        channelId: String(r.channel_id),
+        messageId: String(r.message_id),
+      }));
+  }
+
+  clearAdminLogCardMessages(channelId?: string): void {
+    if (channelId) {
+      this.db.prepare('DELETE FROM discord_admin_log_cards WHERE channel_id = ?').run(channelId);
+    } else {
+      this.db.prepare('DELETE FROM discord_admin_log_cards').run();
+    }
   }
 }
 

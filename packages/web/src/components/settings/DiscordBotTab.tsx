@@ -311,15 +311,19 @@ export function DiscordBotTab({
       onSyncSavedSetting({
         discordAdminChannelId: res.channelId,
         discordNotifyChannelId: res.channelId,
+        ...(res.messageId ? { discordAdminPanelMessageId: res.messageId } : {}),
       });
+      await refreshStatus(true);
+      const cleanupNote =
+        res.cleanedLegacyCount && res.cleanedLegacyCount > 0
+          ? ` Cleaned up ${res.cleanedLegacyCount} legacy log card(s).`
+          : '';
       onToast(
         'success',
-        res.totalInstances === 0
-          ? 'No servers deployed yet — Admin Log Splash Cards will appear automatically once you deploy a server.'
-          : `Synced ${res.syncedCount}/${res.totalInstances} per-server Admin Log Splash Card(s)!`
+        `${res.updatedExisting ? 'Admin Control Hub refreshed in-place!' : 'Admin Control Hub posted!'}${cleanupNote}`
       );
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to post Admin Log Splash Cards');
+      onToast('error', err instanceof Error ? err.message : 'Failed to post Admin Control Hub');
     } finally {
       setSyncingAdminCards(false);
     }
@@ -796,7 +800,7 @@ export function DiscordBotTab({
                   borderTop: '1px solid var(--border-subtle)',
                 }}
               >
-                <label htmlFor="set-admin-channel">2. Optional Admin Channel (Ops Feed &amp; Approvals)</label>
+                <label htmlFor="set-admin-channel">2. Optional Admin Channel (Admin Control Hub &amp; Alerts)</label>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {channels.length > 0 ? (
                     <select
@@ -856,10 +860,26 @@ export function DiscordBotTab({
                     className="btn btn-primary btn-sm"
                     disabled={!isConnected || syncingAdminCards || !effectiveAdminChannelId}
                     onClick={() => void handleSyncAdminLogCards(false)}
-                    title="Posts or refreshes 1 live-updating Splash Card per deployed server in your Admin Channel"
+                    title="Posts or refreshes the unified Admin Control Hub Splash Screen in your Admin Channel"
                   >
-                    <Send size={12} /> {syncingAdminCards ? 'Syncing...' : 'Post / Refresh Log Cards'}
+                    <LayoutGrid size={12} />{' '}
+                    {syncingAdminCards
+                      ? 'Syncing...'
+                      : discordStatus?.adminPanelActive
+                        ? 'Refresh Admin Hub'
+                        : 'Post Admin Hub'}
                   </button>
+                  {discordStatus?.adminPanelActive && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!isConnected || syncingAdminCards || !effectiveAdminChannelId}
+                      onClick={() => void handleSyncAdminLogCards(true)}
+                      title="Delete the old Admin Hub message and post a fresh one at the bottom"
+                    >
+                      Repost New
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -870,8 +890,9 @@ export function DiscordBotTab({
                   </button>
                 </div>
                 <span className="field-hint">
-                  Private ops channel for player join/leave logs, start/stop audit, crash reports, security notices, and
-                  server creation approval cards. Leave unset to keep Discord silent for ops feeds.
+                  Maintains a unified Admin Control Hub Splash Screen with 1-click server buttons, visual flag, crash &amp;
+                  RAM alerts, a private 4-tab Server Inspector (Overview, Logs, Console &amp; Controls), urgent alert
+                  pings, and automatic post-reset re-anchoring. Leave unset to keep Discord silent for ops feeds.
                 </span>
                 {channels.some((c) => !c.canSend) && (discordStatus?.inviteUrl || discordStatus?.adminInviteUrl) && (
                   <div

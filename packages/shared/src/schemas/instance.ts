@@ -285,6 +285,7 @@ export const SystemSettingsSchema = z.object({
   discordAdminRoleIds: z.array(z.string()).default([]),
   discordNotifyChannelId: z.string().default(''),
   discordAdminChannelId: z.string().default(''),
+  discordAdminPanelMessageId: z.string().default(''),
   discordStatusPanelChannelId: z.string().default(''),
   discordStatusPanelMessageId: z.string().default(''),
   discordPlayerActivityEnabled: z.boolean().default(true),
@@ -601,6 +602,7 @@ export interface DiscordDiscoveryStatus {
   channels: DiscordChannelSummary[];
   roles: DiscordRoleSummary[];
   statusPanelActive: boolean;
+  adminPanelActive?: boolean;
 }
 
 export const HostMetricsSchema = z.object({

@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.4',
+    title: 'Unified Discord Admin Control Hub, 4-Tab Server Inspector & Post-Reset Splash Re-Anchoring',
+    summary:
+      'Redesigns the Discord Admin Channel (#admin-logs) into a clean, unified Admin Control Hub matching the Player Boot Splash (#game-servers) with 1-click color-coded server buttons, visual issue/flag/RAM highlighting, a private 4-tab Admin Server Inspector, standalone urgent alert pings, and automatic post-reset splash screen re-anchoring.',
+    added: [
+      'Unified Discord Admin Control Hub (#admin-logs): replaces cluttered per-server cards with a single compact Admin Hub showing a Host Health strip (CPU, RAM, Free Disk, version), priority issue sorting, visual flag/crash/RAM badges, all-server visibility (including Admin-Only and Web-Only servers), 1-click color-coded server buttons (15/page with pagination), a Pending Approvals drawer, /server admin-panel, and Settings controls (Post / Refresh Admin Hub + Repost New).',
+      'Private 4-Tab Ephemeral Admin Server Inspector: click any server button on the Admin Hub (or Inspect Server on an alert) to inspect Overview (live stats, active flags with 1-click resolve, crash diagnostics, RAM advisor), Activity Logs (category filters and pagination), Live Console Tail (secret-redacted preview plus downloadable .txt log export), and Admin Controls (Start/Restart/Stop, Backup, Restrict/Unrestrict, Clean Crash Files, Broadcast, Whitelist, Make Permanent, and Unflag — including Web-Only servers).',
+      'Standalone Urgent Alert Cards: new Server Flags, Crash-Loop Halts, and Pending Creation Approvals post compact pingable alert cards so admins get notified immediately while the Admin Hub automatically re-anchors right below them.',
+    ],
+    changed: [
+      'Post-Reset & Self-Update Splash Re-Anchoring: warning, applying-update, and rebooting status notices remain visible at the bottom during resets; once startup and server auto-resume finish, ServerForge posts a green "ServerForge Updated & Back Online" / "Server PC Back Online" confirmation and ensures both the #game-servers Player Splash and #admin-logs Admin Control Hub sit as the final message in their channels (editing in place if already last, or reposting fresh at the bottom).',
+      'Automatic Legacy Log Card Cleanup: older per-server discord_admin_log_cards messages are automatically removed from #admin-logs on first Admin Hub sync.',
+    ],
+  },
+  {
     version: '1.12.3',
     title: 'Minecraft World & Dimension Regeneration',
     summary:

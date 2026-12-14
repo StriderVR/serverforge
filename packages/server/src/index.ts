@@ -35,6 +35,7 @@ async function main() {
   sf.leaseReaper.start(30_000);
   sf.backupScheduler.start(60_000);
   sf.maintenance.start(60_000);
+  sf.discord.setStartupAnchorDeferred(true);
   await sf.discord.start();
 
   try {
@@ -195,20 +196,16 @@ async function main() {
   const autoStartedIds = await sf.orchestrator.startAutoStartInstances(skipAutoStart);
   tray?.updateStatus(sf.orchestrator.getRunningCount());
 
-  if (resumeResult.postRebootNotify) {
-    const totalBooted = resumeResult.resumedIds.length + autoStartedIds.length;
-    setTimeout(() => {
-      sf.discord.setMaintenanceBanner(null);
-      void sf.discord.sendAdminNotice('security_maintenance', {
-        title: 'Server PC Back Online',
-        description:
-          totalBooted > 0
-            ? `ServerForge v${sf.config.appVersion} is back online after reboot and automatically started ${totalBooted} game server(s).`
-            : `ServerForge v${sf.config.appVersion} is back online after reboot. Players can boot servers anytime from the App Splash Screen.`,
-        color: 0x10b981,
-      });
-    }, 5000).unref?.();
-  }
+  void sf.discord
+    .finalizePostStartupDiscord({
+      reason: resumeResult.reason,
+      postRebootNotify: resumeResult.postRebootNotify,
+      resumedCount: resumeResult.resumedIds.length,
+      autoStartedCount: autoStartedIds.length,
+    })
+    .catch((err) => {
+      console.error('[DiscordBot] Post-startup splash re-anchoring failed:', err);
+    });
 
   // 3. Optional auto-update check on startup (only if enabled in Settings)
   const settings = sf.db.getSettings(sf.config.publicHost);
