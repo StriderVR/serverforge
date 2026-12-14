@@ -89,8 +89,8 @@ if ($OpenFirewallPort) {
     } else {
         New-NetFirewallRule -DisplayName "ServerForge Dashboard" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow -ErrorAction SilentlyContinue | Out-Null
     }
-    Set-NetFirewallProfile -Profile Private -NotifyOnListen False -ErrorAction SilentlyContinue
-    Write-Host "[OK] Private-profile firewall rule created for TCP 3000 and interactive popups silenced (Firewall stays ON)." -ForegroundColor Green
+    Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False -ErrorAction SilentlyContinue
+    Write-Host "[OK] Private-profile firewall rule created for TCP 3000 and interactive popups silenced across Domain, Private, and Public profiles (Firewall stays ON, default-block inbound)." -ForegroundColor Green
 }
 
 # 7. Optional Startup Task (runs at user logon with Administrator privileges; pairs with Windows Auto-Logon)

@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   Globe,
+  Loader2,
   Lock,
   RefreshCw,
   Router,
@@ -148,6 +149,9 @@ export function NetworkTab({
       setSuppressPopups(res.status.notifyOnListenEnabled !== false);
       setFwFeedback({ kind: res.ok ? 'success' : 'error', text: res.message });
       onToast?.(res.ok ? 'success' : 'error', res.message);
+      if (res.ok && report !== null) {
+        await handleRunCheck();
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to apply Windows Firewall rules';
       setFwFeedback({ kind: 'error', text: msg });
@@ -363,20 +367,34 @@ export function NetworkTab({
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          disabled={applyingFw}
+                          disabled={applyingFw || checking}
                           onClick={() => void handleApplyFirewall(false)}
                         >
-                          <ShieldCheck size={13} /> Open Required Ports (Private)
+                          {applyingFw ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
+                          {applyingFw
+                            ? 'Applying Rules...'
+                            : firewall.appBlockWarnings.length > 0
+                              ? firewall.isAdmin
+                                ? 'Remove Block Rules & Open Ports'
+                                : 'Remove Block Rules (Admin UAC)'
+                              : firewall.isAdmin
+                                ? 'Open Required Ports (Private)'
+                                : 'Open Required Ports (Admin UAC)'}
                         </button>
                       )}
                       {hop.actionId === 'switch_private' && firewall?.supported && (
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          disabled={applyingFw}
+                          disabled={applyingFw || checking}
                           onClick={() => void handleApplyFirewall(true)}
                         >
-                          <ShieldCheck size={13} /> Switch to Private &amp; Apply Rules
+                          {applyingFw ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
+                          {applyingFw
+                            ? 'Switching & Applying...'
+                            : firewall.isAdmin
+                              ? 'Switch to Private & Apply Rules'
+                              : 'Switch to Private (Admin UAC)'}
                         </button>
                       )}
                       {hop.actionId === 'fix_docker_networking' && (
@@ -397,6 +415,14 @@ export function NetworkTab({
                           Start Server
                         </button>
                       )}
+                    </div>
+                  )}
+                  {hop.id === 'firewall' && fwFeedback && (
+                    <div
+                      className={`alert ${fwFeedback.kind === 'success' ? 'alert-success' : 'alert-error'}`}
+                      style={{ marginTop: 6, marginBottom: 0, fontSize: 12.5, padding: '8px 10px' }}
+                    >
+                      {fwFeedback.text}
                     </div>
                   )}
                 </div>
@@ -484,7 +510,7 @@ export function NetworkTab({
               {firewall.supported && firewall.notifyOnListenEnabled === false && (
                 <span
                   className="badge badge-running"
-                  title="Windows Firewall stays 100% ON (default-block inbound) with Private-profile interactive Allow access desktop popups silenced"
+                  title="Windows Firewall stays 100% ON (default-block inbound) with Windows Security Allow access popups silenced across Domain, Private, and Public profiles (zero Public/Domain inbound ports opened)"
                 >
                   <span className="badge-dot" />
                   Popups Silenced
@@ -493,7 +519,7 @@ export function NetworkTab({
               {firewall.supported && firewall.notifyOnListenEnabled === true && (
                 <span
                   className="badge badge-starting"
-                  title="Windows may show desktop Allow access modals on first server launch — apply rules below to silence Private-profile popups"
+                  title="Windows may show desktop Allow access modals on first server launch — apply rules below to silence popups across Domain, Private, and Public profiles while keeping Windows Firewall ON"
                 >
                   <span className="badge-dot" />
                   Popups Active
@@ -538,6 +564,25 @@ export function NetworkTab({
                 {warn}
               </div>
             ))}
+
+            {(firewall.policyWarnings ?? []).map((warn, idx) => {
+              const isHardBlocker =
+                warn.includes('AllowLocalFirewallRules') || warn.includes('Block all incoming connections');
+              return (
+                <div
+                  key={`pol-${idx}`}
+                  className={`alert ${isHardBlocker ? 'alert-error' : 'alert-info'}`}
+                  style={{ marginBottom: 12 }}
+                >
+                  {isHardBlocker ? (
+                    <ShieldAlert size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                  ) : (
+                    <AlertTriangle size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                  )}
+                  {warn}
+                </div>
+              );
+            })}
 
             {firewall.internalExposureWarnings.map((warn, idx) => (
               <div key={`int-${idx}`} className="alert alert-error" style={{ marginBottom: 12 }}>
@@ -640,8 +685,9 @@ export function NetworkTab({
                   onChange={(e) => setSuppressPopups(e.target.checked)}
                 />
                 <span>
-                  Silence Windows Firewall desktop &ldquo;Allow access&rdquo; popups on the <strong>Private</strong> profile
-                  (keeps Windows Firewall 100% ON with default-block inbound)
+                  Silence Windows Firewall desktop &ldquo;Allow access&rdquo; popups across all profiles
+                  (<strong>Domain, Private, Public</strong>) while keeping Windows Firewall 100% ON with
+                  default-block inbound and opening zero Public/Domain ports
                 </span>
               </label>
             )}
@@ -652,15 +698,19 @@ export function NetworkTab({
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    disabled={applyingFw || removingFw}
+                    disabled={applyingFw || removingFw || checking}
                     onClick={() => void handleApplyFirewall()}
                   >
-                    <ShieldCheck size={14} />
+                    {applyingFw ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
                     {applyingFw
                       ? 'Applying...'
-                      : firewall.isAdmin
-                        ? 'Open Required Ports (Private Profile)'
-                        : 'Open Required Ports (Admin UAC)'}
+                      : firewall.appBlockWarnings.length > 0
+                        ? firewall.isAdmin
+                          ? 'Remove Block Rules & Open Ports'
+                          : 'Remove Block Rules (Admin UAC)'
+                        : firewall.isAdmin
+                          ? 'Open Required Ports (Private Profile)'
+                          : 'Open Required Ports (Admin UAC)'}
                   </button>
                   <button
                     type="button"

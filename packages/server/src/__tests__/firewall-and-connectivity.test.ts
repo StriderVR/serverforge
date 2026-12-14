@@ -403,6 +403,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     // 1. Non-admin where UAC elevation is denied/cancelled -> returns method: 'manual' with downloadable .ps1 script
     let uacExitCode = 1;
     let profileCategory: 'Public' | 'Private' = 'Public';
+    let uacApplied = false;
     const execCalls: string[] = [];
 
     const mockExec = vi.fn(async (_file: string, args: string[]) => {
@@ -414,6 +415,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       execCalls.push(decoded);
 
       if (decoded.includes('-Verb RunAs')) {
+        if (uacExitCode === 0) uacApplied = true;
         return {
           stdout: '',
           stderr: uacExitCode === 0 ? '' : 'Access is denied. The operation was canceled by the user.',
@@ -425,7 +427,13 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
           isAdmin: false,
           profileCategory,
           profileName: 'Home Wi-Fi',
-          allowRules: [],
+          allowRules: uacApplied
+            ? [
+                { displayName: 'SF TCP 27777', protocol: 'TCP', localPort: '27777', profile: 'Private' },
+                { displayName: 'SF UDP 27777', protocol: 'UDP', localPort: '27777', profile: 'Private' },
+                { displayName: 'SF TCP 25578', protocol: 'TCP', localPort: '25578', profile: 'Private' },
+              ]
+            : [],
           appBlockRules: [],
         }),
         stderr: '',
@@ -494,7 +502,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     const blockLines = scriptLines.filter((l) => l.includes('-Action Block'));
 
     // Strictly Private profile, exact -Program + -LocalPort, popups silenced without disabling Firewall
-    expect(script).toContain('Set-NetFirewallProfile -Profile Private -NotifyOnListen False');
+    expect(script).toContain('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False');
     expect(script).not.toContain('-Enabled False');
     expect(allowLines.some((l) => l.includes('-Profile Public') || l.includes('-Profile Any'))).toBe(false);
     expect(script).toContain(
@@ -594,7 +602,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     const firstBoot = await adminFw.ensurePreLaunchRules(satInst, satTpl, exePath, (l) => adminLogs.push(l));
     expect(firstBoot).toEqual({ applied: true });
     expect(adminCalls.some((c) => c.includes(`-Program '${exePath}'`))).toBe(true);
-    expect(adminCalls.some((c) => c.includes('Set-NetFirewallProfile -Profile Private -NotifyOnListen False'))).toBe(true);
+    expect(adminCalls.some((c) => c.includes('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False'))).toBe(true);
     expect(adminCalls.some((c) => c.includes('-Verb RunAs'))).toBe(false);
     expect(adminLogs.some((l) => l.includes('Applied least-privilege Private-profile rules'))).toBe(true);
 
@@ -636,7 +644,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       execImpl: async (_file, args) => {
         const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
         adminScripts.push(decoded);
-        if (decoded.includes('Set-NetFirewallProfile -Profile Private -NotifyOnListen False')) {
+        if (decoded.includes('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False')) {
           silenced = true;
           return { stdout: '', stderr: '', exitCode: 0 };
         }
@@ -648,7 +656,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       },
     });
     expect(await adminFw.ensurePrivatePopupsSilenced((l) => logs.push(l))).toEqual({ applied: true });
-    expect(adminScripts.some((s) => s.includes('Set-NetFirewallProfile -Profile Private -NotifyOnListen False'))).toBe(true);
+    expect(adminScripts.some((s) => s.includes('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False'))).toBe(true);
     expect(adminScripts.some((s) => s.includes('New-NetFirewallRule'))).toBe(false);
     expect(logs.some((l) => l.includes('Silenced interactive Windows Firewall desktop popups'))).toBe(true);
 
@@ -777,6 +785,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     const dataDir = makeTempDir();
     const appliedScripts: string[] = [];
     let notifyFlag = 'True';
+    let rulesApplied = false;
 
     const sf = await createServerForgeApp({
       dataDir,
@@ -785,6 +794,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       firewallExecImpl: async (_file, args) => {
         const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
         if (decoded.includes('New-NetFirewallRule')) {
+          rulesApplied = true;
           appliedScripts.push(decoded);
           if (decoded.includes('NotifyOnListen False')) notifyFlag = 'False';
           return { stdout: '[ServerForge] OK', stderr: '', exitCode: 0 };
@@ -795,7 +805,13 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
             profileCategory: 'Private',
             profileName: 'Home Ethernet',
             notifyOnListen: notifyFlag,
-            allowRules: [],
+            allowRules: rulesApplied
+              ? [
+                  { displayName: 'SF TCP 27777', protocol: 'TCP', localPort: '27777', profile: 'Private' },
+                  { displayName: 'SF UDP 27777', protocol: 'UDP', localPort: '27777', profile: 'Private' },
+                  { displayName: 'SF TCP 25578', protocol: 'TCP', localPort: '25578', profile: 'Private' },
+                ]
+              : [],
             appBlockRules: [],
           }),
           stderr: '',
@@ -850,7 +866,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(suppressRes.statusCode).toBe(200);
     expect(suppressRes.json().ok).toBe(true);
     expect(suppressRes.json().status.notifyOnListenEnabled).toBe(false);
-    expect(appliedScripts[1]).toContain('Set-NetFirewallProfile -Profile Private -NotifyOnListen False');
+    expect(appliedScripts[1]).toContain('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False');
   });
 
   it('uses fast bulk PortFilter probe, scopes Allow rules by program, detects Docker backend blocks, and flags mirrored conflict in Hop 1', async () => {
@@ -929,9 +945,10 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       },
     });
     const staleStatus = await fwStale.inspectInstance(facDocker, facTpl);
-    expect(capturedInspectScript).toContain('Get-NetFirewallPortFilter | Where-Object');
+    expect(capturedInspectScript).toContain('Get-NetFirewallPortFilter -PolicyStore ActiveStore');
+    expect(capturedInspectScript).toContain('Get-NetFirewallApplicationFilter -PolicyStore $store');
     expect(capturedInspectScript).not.toContain('foreach ($rule in $inboundAllow)');
-    expect(capturedInspectScript).toContain("'com.docker.backend','vpnkit'");
+    expect(capturedInspectScript).toContain("'com.docker.backend','vpnkit','wslrelay','Docker Desktop','com.docker.proxy'");
     expect(capturedInspectScript).toContain('LocalNetwork');
     const staleGamePort = staleStatus.ports.find((p) => p.key === 'game')!;
     expect(staleGamePort.udpAllowed).toBe(false);
@@ -1036,6 +1053,463 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(hop1.actionId).toBe('fix_docker_networking');
     expect(hop1.summary).toContain('mirrored');
     expect(hop1.summary).toContain('34197/UDP');
+  });
+
+  it('cleans expanded Docker/WSL binaries & DisplayName blocks safely and flags Public-profile Docker blocks while ignoring ServerForge internal block rules', async () => {
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
+    const mcTpl = catalog.getTemplate('minecraft')!;
+    const mcDocker = makeTestInstance({
+      slug: 'atm10-docker',
+      name: 'ATM10 Docker',
+      gameId: 'minecraft',
+      runtime: 'docker',
+      ports: { game: 25565, rcon: 25575 },
+    });
+
+    const script = buildWindowsFirewallScript(mcDocker, mcTpl, { suppressPopups: true });
+    const execLines = script
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith('#'));
+
+    expect(script).toContain('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False');
+    for (const exe of ['com.docker.backend.exe', 'vpnkit.exe', 'wslrelay.exe', 'Docker Desktop.exe', 'com.docker.proxy.exe']) {
+      expect(script).toContain(exe);
+    }
+    expect(script).toContain("$_.DisplayName -notlike 'ServerForge - * BLOCK Internal*'");
+    expect(script).toContain("$_.DisplayName -ilike '*wslrelay*'");
+    expect(script).toContain("$_.DisplayName -ilike '*Docker Desktop*'");
+    expect(execLines.some((l) => l.includes(';') || l.includes('$('))).toBe(false);
+
+    const allowLines = execLines.filter((l) => l.includes('-Action Allow'));
+    expect(allowLines.length).toBeGreaterThan(0);
+    expect(
+      allowLines.every((l) =>
+        l.includes('New-NetFirewallHyperVRule') ? l.includes('-Profiles Private') : l.includes('-Profile Private')
+      )
+    ).toBe(true);
+    expect(
+      allowLines.some(
+        (l) =>
+          l.includes('-Profile Public') ||
+          l.includes('-Profile Any') ||
+          l.includes('-Profiles Public') ||
+          l.includes('-Profiles Any')
+      )
+    ).toBe(false);
+
+    expect(ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\resources\\wslrelay.exe', 'docker', null)).toBe(true);
+    expect(ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe', 'docker', null)).toBe(true);
+    expect(ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\resources\\com.docker.proxy.exe', 'docker', null)).toBe(true);
+
+    const fw = new FirewallService({
+      platform: 'win32',
+      execImpl: async () => ({
+        stdout: JSON.stringify({
+          isAdmin: true,
+          profileCategory: 'Private',
+          profileName: 'Home Ethernet',
+          notifyOnListen: 'False',
+          allowRules: [
+            {
+              displayName: 'ServerForge - atm10-docker (25565/TCP)',
+              protocol: 'TCP',
+              localPort: '25565',
+              profile: 'Private',
+              program: 'C:\\Program Files\\Docker\\Docker\\resources\\wslrelay.exe',
+            },
+          ],
+          appBlockRules: [
+            { displayName: 'wslrelay block', profile: 'Public' },
+            { displayName: 'ServerForge - atm10-docker BLOCK Internal (25575/TCP)', profile: 'Any' },
+          ],
+        }),
+        stderr: '',
+        exitCode: 0,
+      }),
+    });
+
+    const status = await fw.inspectInstance(mcDocker, mcTpl);
+    expect(status.appBlockWarnings).toHaveLength(1);
+    expect(status.appBlockWarnings[0]).toContain('wslrelay block');
+    expect(status.appBlockWarnings[0]).toContain('Public');
+    expect(status.appBlockWarnings[0]).not.toContain('BLOCK Internal');
+    expect(status.ports.find((p) => p.key === 'game')?.blockedByAppRule).toBe(true);
+    expect(status.ports.find((p) => p.key === 'game')?.tcpAllowed).toBe(true);
+  });
+
+  it('parses ActiveStore policy restrictions & secondary Public adapters and surfaces them cleanly in Hop 2', async () => {
+    const parsed = parseWindowsFirewallProbeOutput(
+      JSON.stringify({
+        isAdmin: true,
+        profileCategory: 'Private',
+        profileName: 'Ethernet',
+        notifyOnListen: 'False',
+        allowLocalFirewallRules: 'False',
+        allowInboundRules: 'False',
+        otherPublicAdapters: ['Guest Wi-Fi (Wi-Fi 2)'],
+        allowRules: [],
+        appBlockRules: [],
+      })
+    );
+    expect(parsed.allowLocalFirewallRules).toBe(false);
+    expect(parsed.allowInboundRules).toBe(false);
+    expect(parsed.otherPublicAdapters).toEqual(['Guest Wi-Fi (Wi-Fi 2)']);
+
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
+    const mcTpl = catalog.getTemplate('minecraft')!;
+    const mcDocker = makeTestInstance({
+      slug: 'mc-policy',
+      name: 'MC Policy',
+      gameId: 'minecraft',
+      runtime: 'docker',
+      ports: { game: 25565, rcon: 25575 },
+    });
+
+    const fw = new FirewallService({
+      platform: 'win32',
+      execImpl: async () => ({
+        stdout: JSON.stringify({
+          isAdmin: true,
+          profileCategory: 'Private',
+          profileName: 'Ethernet',
+          notifyOnListen: 'False',
+          allowLocalFirewallRules: 'False',
+          allowInboundRules: 'False',
+          otherPublicAdapters: ['Guest Wi-Fi (Wi-Fi 2)'],
+          allowRules: [],
+          appBlockRules: [],
+        }),
+        stderr: '',
+        exitCode: 0,
+      }),
+    });
+    const inspected = await fw.inspectInstance(mcDocker, mcTpl);
+    expect(inspected.policyWarnings).toHaveLength(3);
+    expect(inspected.policyWarnings?.[0]).toContain('AllowLocalFirewallRules=False');
+    expect(inspected.policyWarnings?.[1]).toContain('Block all incoming connections');
+    expect(inspected.policyWarnings?.[2]).toContain('Guest Wi-Fi (Wi-Fi 2)');
+
+    let probeState: 'allow_local_false' | 'shields_up' | 'secondary_public' = 'allow_local_false';
+    const dataDir = makeTempDir();
+    tempDirs.push(dataDir);
+    const sf = await createServerForgeApp({
+      dataDir,
+      runtimeMode: 'mock',
+      platformOverride: 'win32',
+      discordToken: '',
+      firewallExecImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        if (decoded.includes('Get-NetTCPConnection -State Listen')) {
+          return {
+            stdout: JSON.stringify([{ protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: 'com.docker.backend' }]),
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Ethernet',
+            notifyOnListen: 'False',
+            allowLocalFirewallRules: probeState === 'allow_local_false' ? 'False' : 'True',
+            allowInboundRules: probeState === 'shields_up' ? 'False' : 'True',
+            otherPublicAdapters: probeState === 'secondary_public' ? ['Guest Wi-Fi (Wi-Fi 2)'] : [],
+            allowRules: [
+              {
+                displayName: 'ServerForge - mc-policy-hop2 (25565/TCP)',
+                protocol: 'TCP',
+                localPort: '25565',
+                profile: 'Private',
+                program: 'Any',
+              },
+            ],
+            appBlockRules: [],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+      fetchImpl: async () => new Response('86.169.37.0', { status: 200 }),
+    });
+    apps.push(sf);
+    sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
+
+    const setupRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'password1234' },
+    });
+    const headers = { cookie: setupRes.headers['set-cookie'] as string };
+    const inst = sf.orchestrator.createInstance({
+      name: 'MC Policy Hop2',
+      gameId: 'minecraft',
+      runtime: 'docker',
+      ports: { game: 25565, rcon: 25575 },
+      config: {},
+      startImmediately: false,
+    });
+    const running = await sf.orchestrator.startInstance(inst.id, { temporary: false, requestedBy: 'admin', source: 'web' });
+
+    const hop2For = async () => {
+      const res = await sf.app.inject({ method: 'POST', url: `/api/instances/${running.id}/network-check`, headers });
+      expect(res.statusCode).toBe(200);
+      return (res.json().hops as Array<{ id: string; status: string; summary: string }>).find((h) => h.id === 'firewall')!;
+    };
+
+    const hLocal = await hop2For();
+    expect(hLocal.status).toBe('fail');
+    expect(hLocal.summary).toContain('AllowLocalFirewallRules=False');
+
+    probeState = 'shields_up';
+    const hShields = await hop2For();
+    expect(hShields.status).toBe('fail');
+    expect(hShields.summary).toContain('Block all incoming connections');
+
+    probeState = 'secondary_public';
+    const hWarn = await hop2For();
+    expect(hWarn.status).toBe('warn');
+    expect(hWarn.summary).toContain('Guest Wi-Fi (Wi-Fi 2)');
+  });
+
+  it('fails applyInstanceRules when post-apply ActiveStore inspection shows rules did not persist or Block/policy remains', async () => {
+    const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), makeTempDir());
+    const mcTpl = catalog.getTemplate('minecraft')!;
+    const mcDocker = makeTestInstance({
+      slug: 'mc-verify',
+      name: 'MC Verify',
+      gameId: 'minecraft',
+      runtime: 'docker',
+      ports: { game: 25565, rcon: 25575 },
+    });
+
+    // 1. Direct execution exits 0, yet ActiveStore still lacks allow rules
+    const fwMissingAfter = new FirewallService({
+      platform: 'win32',
+      tmpDir: makeTempDir(),
+      execImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        if (decoded.includes('New-NetFirewallRule')) {
+          return { stdout: '[ServerForge] OK', stderr: '', exitCode: 0 };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: 'False',
+            allowRules: [],
+            appBlockRules: [],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    });
+    const missingRes = await fwMissingAfter.applyInstanceRules(mcDocker, mcTpl);
+    expect(missingRes.ok).toBe(false);
+    expect(missingRes.method).toBe('direct');
+    expect(missingRes.message).toMatch(/25565\/TCP.*missing or blocked in ActiveStore/i);
+
+    // 2. Direct execution exits 0, yet Docker Inbound Block rule persists
+    const fwPersistentBlock = new FirewallService({
+      platform: 'win32',
+      tmpDir: makeTempDir(),
+      execImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        if (decoded.includes('New-NetFirewallRule')) {
+          return { stdout: '[ServerForge] OK', stderr: '', exitCode: 0 };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: 'False',
+            allowRules: [{ displayName: 'SF 25565', protocol: 'TCP', localPort: '25565', profile: 'Private' }],
+            appBlockRules: [{ displayName: 'com.docker.backend block', profile: 'Public' }],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    });
+    const blockRes = await fwPersistentBlock.applyInstanceRules(mcDocker, mcTpl);
+    expect(blockRes.ok).toBe(false);
+    expect(blockRes.method).toBe('direct');
+    expect(blockRes.message).toContain('com.docker.backend block');
+
+    // 3. UAC exits 0, yet AllowLocalFirewallRules=False ignores local rules
+    const fwPolicyBlocked = new FirewallService({
+      platform: 'win32',
+      tmpDir: makeTempDir(),
+      execImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        if (decoded.includes('-Verb RunAs')) {
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: false,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: 'False',
+            allowLocalFirewallRules: 'False',
+            allowRules: [],
+            appBlockRules: [],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    });
+    const policyRes = await fwPolicyBlocked.applyInstanceRules(mcDocker, mcTpl);
+    expect(policyRes.ok).toBe(false);
+    expect(policyRes.method).toBe('uac');
+    expect(policyRes.message).toContain('AllowLocalFirewallRules=False');
+  });
+
+  it('sets actionId open_firewall on Hop 2 when appBlockWarnings are detected for a Docker server', async () => {
+    const dataDir = makeTempDir();
+    tempDirs.push(dataDir);
+    const sf = await createServerForgeApp({
+      dataDir,
+      runtimeMode: 'mock',
+      platformOverride: 'win32',
+      discordToken: '',
+      firewallExecImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        if (decoded.includes('Get-NetTCPConnection -State Listen')) {
+          return {
+            stdout: JSON.stringify([{ protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: 'com.docker.backend' }]),
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: 'True',
+            allowRules: [
+              { displayName: 'Docker 25565', protocol: 'TCP', localPort: '25565', profile: 'Private', program: 'Any' },
+            ],
+            appBlockRules: [{ displayName: 'Docker Desktop Backend Block', profile: 'Public' }],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+      fetchImpl: async () => new Response('86.169.37.0', { status: 200 }),
+    });
+    apps.push(sf);
+    sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
+
+    const setupRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'password1234' },
+    });
+    const headers = { cookie: setupRes.headers['set-cookie'] as string };
+    const created = sf.orchestrator.createInstance({
+      name: 'ATM10 Block Action Test',
+      gameId: 'minecraft',
+      runtime: 'docker',
+      ports: { game: 25565, rcon: 25575 },
+      config: {},
+      startImmediately: false,
+    });
+    const running = await sf.orchestrator.startInstance(created.id, { temporary: false, requestedBy: 'admin', source: 'web' });
+
+    const checkRes = await sf.app.inject({
+      method: 'POST',
+      url: `/api/instances/${running.id}/network-check`,
+      headers,
+    });
+    expect(checkRes.statusCode).toBe(200);
+    const hop2 = (
+      checkRes.json().hops as Array<{ id: string; status: string; actionId?: string; summary: string; fixHint?: string }>
+    ).find((h) => h.id === 'firewall')!;
+    expect(hop2.status).toBe('fail');
+    expect(hop2.actionId).toBe('open_firewall');
+    expect(hop2.summary).toContain('Docker Desktop Backend Block');
+    expect(hop2.fixHint).toContain('Remove Block Rules & Open Ports');
+  });
+
+  it('records listening socket owningProcess in Hop 1 detail and warns when Windows Docker port is owned by non-Docker process', async () => {
+    let socketOwner = 'com.docker.backend';
+    const dataDir = makeTempDir();
+    tempDirs.push(dataDir);
+    const sf = await createServerForgeApp({
+      dataDir,
+      runtimeMode: 'mock',
+      platformOverride: 'win32',
+      discordToken: '',
+      firewallExecImpl: async (_file, args) => {
+        const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
+        if (decoded.includes('Get-NetTCPConnection -State Listen')) {
+          return {
+            stdout: JSON.stringify([{ protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: socketOwner }]),
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return {
+          stdout: JSON.stringify({
+            isAdmin: true,
+            profileCategory: 'Private',
+            profileName: 'Home Ethernet',
+            notifyOnListen: 'False',
+            allowRules: [
+              { displayName: 'SF 25565', protocol: 'TCP', localPort: '25565', profile: 'Private', program: 'Any' },
+            ],
+            appBlockRules: [],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+      fetchImpl: async () => new Response('86.169.37.0', { status: 200 }),
+    });
+    apps.push(sf);
+    sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
+
+    const setupRes = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'password1234' },
+    });
+    const headers = { cookie: setupRes.headers['set-cookie'] as string };
+    const created = sf.orchestrator.createInstance({
+      name: 'ATM10 Owner Test',
+      gameId: 'minecraft',
+      runtime: 'docker',
+      ports: { game: 25565, rcon: 25575 },
+      config: {},
+      startImmediately: false,
+    });
+    const running = await sf.orchestrator.startInstance(created.id, { temporary: false, requestedBy: 'admin', source: 'web' });
+
+    const firstRes = await sf.app.inject({ method: 'POST', url: `/api/instances/${running.id}/network-check`, headers });
+    expect(firstRes.statusCode).toBe(200);
+    const hop1Docker = (firstRes.json().hops as Array<{ id: string; status: string; detail?: string }>).find(
+      (h) => h.id === 'process_bind'
+    )!;
+    expect(hop1Docker.status).toBe('pass');
+    expect(hop1Docker.detail).toContain('Listening process(es): 25565/TCP: com.docker.backend.');
+    expect(hop1Docker.detail).not.toContain('non-Docker/WSL process');
+
+    socketOwner = 'java';
+    const secondRes = await sf.app.inject({ method: 'POST', url: `/api/instances/${running.id}/network-check`, headers });
+    expect(secondRes.statusCode).toBe(200);
+    const hop1Java = (secondRes.json().hops as Array<{ id: string; status: string; detail?: string }>).find(
+      (h) => h.id === 'process_bind'
+    )!;
+    expect(hop1Java.status).toBe('pass');
+    expect(hop1Java.detail).toContain('Listening process(es): 25565/TCP: java.');
+    expect(hop1Java.detail).toContain('non-Docker/WSL process');
   });
 });
 

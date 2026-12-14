@@ -36,6 +36,7 @@ export interface SocketBindEntry {
   protocol: 'tcp' | 'udp';
   localAddress: string;
   localPort: number;
+  owningProcess?: string;
 }
 
 export interface ConnectivityServiceOptions {
@@ -540,11 +541,15 @@ export class ConnectivityService {
       const script = `
 $ErrorActionPreference = 'SilentlyContinue'
 $ports = @(${portList})
+$procMap = @{}
+Get-Process | ForEach-Object { $procMap[[int]$_.Id] = [string]$_.ProcessName }
 $tcp = Get-NetTCPConnection -State Listen | Where-Object { $ports -contains $_.LocalPort } | ForEach-Object {
-  [PSCustomObject]@{ protocol = 'tcp'; localAddress = [string]$_.LocalAddress; localPort = [int]$_.LocalPort }
+  $procName = $procMap[[int]$_.OwningProcess]
+  [PSCustomObject]@{ protocol = 'tcp'; localAddress = [string]$_.LocalAddress; localPort = [int]$_.LocalPort; owningProcess = [string]$procName }
 }
 $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | ForEach-Object {
-  [PSCustomObject]@{ protocol = 'udp'; localAddress = [string]$_.LocalAddress; localPort = [int]$_.LocalPort }
+  $procName = $procMap[[int]$_.OwningProcess]
+  [PSCustomObject]@{ protocol = 'udp'; localAddress = [string]$_.LocalAddress; localPort = [int]$_.LocalPort; owningProcess = [string]$procName }
 }
 @($tcp) + @($udp) | ConvertTo-Json -Compress
 `;
@@ -570,11 +575,15 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
       const list = Array.isArray(parsed) ? parsed : [parsed];
       return list
         .filter((e) => e && typeof e.localPort === 'number' && (e.protocol === 'tcp' || e.protocol === 'udp'))
-        .map((e) => ({
-          protocol: e.protocol,
-          localAddress: String(e.localAddress ?? ''),
-          localPort: Number(e.localPort),
-        }));
+        .map((e) => {
+          const proc = typeof e.owningProcess === 'string' && e.owningProcess.trim() ? e.owningProcess.trim() : undefined;
+          return {
+            protocol: e.protocol,
+            localAddress: String(e.localAddress ?? ''),
+            localPort: Number(e.localPort),
+            ...(proc ? { owningProcess: proc } : {}),
+          };
+        });
     } catch {
       return [];
     }
@@ -775,6 +784,17 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
       const missingPorts: string[] = [];
       const loopbackOnlyPorts: string[] = [];
       const boundSummary: string[] = [];
+      const portOwners: string[] = [];
+      const nonDockerOwners: string[] = [];
+      const dockerProcessAllowlist = new Set([
+        'com.docker.backend',
+        'vpnkit',
+        'wslrelay',
+        'docker desktop',
+        'com.docker.proxy',
+        'svchost',
+      ]);
+      const normalizeProcName = (raw: string): string => raw.trim().replace(/\.exe$/i, '').toLowerCase();
 
       for (const p of externalPorts) {
         const needTcp = p.protocol === 'tcp' || p.protocol === 'both';
@@ -789,10 +809,26 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
           const anyWildcard = matches.some(
             (m) => m.localAddress === '0.0.0.0' || m.localAddress === '::' || m.localAddress === netStatus.lanIp
           );
+          const ownerNames = Array.from(
+            new Set(
+              matches
+                .map((m) => m.owningProcess?.trim())
+                .filter((name): name is string => Boolean(name))
+            )
+          );
+          if (ownerNames.length > 0) {
+            portOwners.push(`${p.port}/${proto.toUpperCase()}: ${ownerNames.join(', ')}`);
+          }
           if (!anyWildcard) {
             loopbackOnlyPorts.push(`${p.port}/${proto.toUpperCase()} (${matches[0].localAddress})`);
           } else {
             boundSummary.push(`${p.port}/${proto.toUpperCase()}`);
+            if (this.platform === 'win32' && instance.runtime === 'docker' && ownerNames.length > 0) {
+              const unexpected = ownerNames.filter((name) => !dockerProcessAllowlist.has(normalizeProcName(name)));
+              if (unexpected.length > 0) {
+                nonDockerOwners.push(`${p.port}/${proto.toUpperCase()} (${unexpected.join(', ')})`);
+              }
+            }
           }
         };
 
@@ -800,12 +836,19 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         if (needUdp) checkProto('udp');
       }
 
+      const ownersDetail = portOwners.length > 0 ? `Listening process(es): ${portOwners.join('; ')}.` : undefined;
+      const nonDockerDetail =
+        nonDockerOwners.length > 0
+          ? `Warning: On a Windows Docker server, ${nonDockerOwners.join(', ')} is owned by a non-Docker/WSL process — check if another app or stale server is occupying this port.`
+          : undefined;
+
       if (loopbackOnlyPorts.length > 0) {
         hops.push({
           id: 'process_bind',
           label: '1. Server Process & Socket Bind',
           status: 'fail',
           summary: `Port(s) bound only to localhost: ${loopbackOnlyPorts.join(', ')}.`,
+          ...(ownersDetail ? { detail: ownersDetail } : {}),
           fixHint: 'External friends cannot reach a server bound to 127.0.0.1. Ensure the server binds to 0.0.0.0.',
         });
       } else if (missingPorts.length > 0) {
@@ -818,13 +861,19 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
               ? hasWslMirroredNetworkingConfig()
               : false);
 
+        const missingDetails = [
+          boundSummary.length > 0 ? `Listening: ${boundSummary.join(', ')}` : null,
+          ownersDetail ?? null,
+          nonDockerDetail ?? null,
+        ].filter((s): s is string => Boolean(s));
+
         if (wslMirroredConflict) {
           hops.push({
             id: 'process_bind',
             label: '1. Server Process & Socket Bind',
             status: 'fail',
             summary: `WSL2 mirrored networking (.wslconfig) is preventing Docker Desktop from binding ${missingPorts.join(', ')} on Windows.`,
-            detail: boundSummary.length > 0 ? `Listening: ${boundSummary.join(', ')}` : undefined,
+            detail: missingDetails.length > 0 ? missingDetails.join(' ') : undefined,
             fixHint:
               'Click "Fix Docker Networking (Switch WSL2 to NAT)" below to remove networkingMode=mirrored from .wslconfig and restart Docker Desktop cleanly.',
             actionId: 'fix_docker_networking',
@@ -835,7 +884,7 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
             label: '1. Server Process & Socket Bind',
             status: 'warn',
             summary: `Expected port(s) not yet listening: ${missingPorts.join(', ')}.`,
-            detail: boundSummary.length > 0 ? `Listening: ${boundSummary.join(', ')}` : undefined,
+            detail: missingDetails.length > 0 ? missingDetails.join(' ') : undefined,
             fixHint:
               instance.gameId === 'satisfactory'
                 ? 'If Satisfactory shifted its Reliable Messaging port (e.g. +1 because another app used it), check the live console or update the port in Configuration.'
@@ -845,11 +894,13 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
           });
         }
       } else {
+        const passDetails = [ownersDetail ?? null, nonDockerDetail ?? null].filter((s): s is string => Boolean(s));
         hops.push({
           id: 'process_bind',
           label: '1. Server Process & Socket Bind',
           status: 'pass',
           summary: `All required external ports are actively listening on 0.0.0.0 (${boundSummary.join(', ')}).`,
+          ...(passDetails.length > 0 ? { detail: passDetails.join(' ') } : {}),
         });
       }
     }
@@ -875,15 +926,32 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
                 ((p.protocol === 'udp' || p.protocol === 'both') && !p.udpAllowed)
             )
         : [];
+      const policyWarnings = fwStatus.policyWarnings ?? [];
+      const hardPolicyBlockers = policyWarnings.filter(
+        (w) => w.includes('AllowLocalFirewallRules') || w.includes('Block all incoming connections')
+      );
+      const otherPolicyWarnings = policyWarnings.filter((w) => !hardPolicyBlockers.includes(w));
 
-      if (fwStatus.appBlockWarnings.length > 0) {
+      if (hardPolicyBlockers.length > 0) {
+        hops.push({
+          id: 'firewall',
+          label: '2. Firewall & Security Exposure Audit',
+          status: 'fail',
+          summary: hardPolicyBlockers[0],
+          detail: hardPolicyBlockers.join(' '),
+          fixHint:
+            'Resolve the Windows Defender Firewall policy restriction shown above (Group Policy or Windows Security "Block all incoming connections") before testing external access.',
+        });
+      } else if (fwStatus.appBlockWarnings.length > 0) {
         hops.push({
           id: 'firewall',
           label: '2. Firewall & Security Exposure Audit',
           status: 'fail',
           summary: fwStatus.appBlockWarnings[0],
           detail: fwStatus.appBlockWarnings.join(' '),
-          fixHint: 'Remove the Inbound Block rule in Windows Defender Firewall with Advanced Security (Block rules override Allow rules).',
+          fixHint:
+            'Click "Remove Block Rules & Open Ports" below to clear stale Docker/WSL/server Inbound Block rules and apply Private-profile Allow rules (Block rules override Allow rules).',
+          actionId: 'open_firewall',
         });
       } else if (fwStatus.publicProfileWarning) {
         hops.push({
@@ -910,7 +978,18 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
           label: '2. Firewall & Security Exposure Audit',
           status: 'warn',
           summary: fwStatus.internalExposureWarnings[0],
+          ...(otherPolicyWarnings.length > 0 ? { detail: otherPolicyWarnings.join(' ') } : {}),
           fixHint: 'Remove inbound Windows Firewall rules for RCON / REST management ports so they remain strictly local.',
+        });
+      } else if (otherPolicyWarnings.length > 0) {
+        hops.push({
+          id: 'firewall',
+          label: '2. Firewall & Security Exposure Audit',
+          status: 'warn',
+          summary: otherPolicyWarnings[0],
+          detail: otherPolicyWarnings.join(' '),
+          fixHint:
+            'Check Windows Security -> Firewall & network protection for secondary adapters set to Public if clients connect through them.',
         });
       } else {
         hops.push({

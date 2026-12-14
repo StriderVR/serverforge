@@ -49,10 +49,10 @@ if ($OpenFirewallPort) {
     Write-Host "[OK] Opened least-privilege Private-profile Windows Firewall rule for ServerForge.exe (TCP 3000)." -ForegroundColor Green
 }
 
-# Silence interactive Windows Firewall "Allow access" desktop popups on the Private profile
-# (Windows Firewall remains 100% enabled with default-block inbound; only explicit ServerForge rules allow game ports)
-Set-NetFirewallProfile -Profile Private -NotifyOnListen False -ErrorAction SilentlyContinue
-Write-Host "[OK] Silenced interactive Windows Firewall desktop popups on Private profile (Firewall stays ON, default-block inbound)." -ForegroundColor Green
+# Silence interactive Windows Firewall "Allow access" desktop popups across Domain, Private, and Public profiles
+# (Windows Firewall remains 100% enabled with default-block inbound; zero Public/Domain ports opened, only explicit Private ServerForge rules allow game ports)
+Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False -ErrorAction SilentlyContinue
+Write-Host "[OK] Silenced interactive Windows Firewall desktop popups across Domain, Private, and Public profiles (Firewall stays ON, default-block inbound)." -ForegroundColor Green
 
 # Check Windows Auto-Logon so unattended reboots sign in and fire the logon task
 $Winlogon = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue

@@ -289,10 +289,12 @@ export function resolveInstanceExecutablePath(
  * Generates an idempotent, least-privilege Windows PowerShell script that:
  * 1. Removes stale ServerForge-managed rules for this instance (revoking old ports).
  * 2. Optionally switches the home network adapter from Public -> Private (when explicitly requested).
- * 3. Optionally silences interactive desktop firewall popups on the Private profile (`NotifyOnListen False`),
- *    keeping Windows Defender Firewall 100% enabled with default-block inbound.
+ * 3. Optionally silences interactive desktop firewall popups across Domain/Private/Public profiles
+ *    (`NotifyOnListen False`), keeping Windows Defender Firewall 100% enabled with default-block inbound
+ *    and opening zero ports on Public/Domain profiles.
  * 4. When an exact server `.exe` path is known, removes stale Windows auto-generated Inbound Block rules
- *    strictly matching that exact path and scopes Allow rules to BOTH `-Program` and `-LocalPort`.
+ *    strictly matching that exact path and scopes Allow rules to BOTH `-Program` and `-LocalPort`; for Docker,
+ *    removes stale Inbound Block rules blocking Docker Desktop / WSL2 port-forwarding binaries.
  * 5. Explicitly blocks inbound WAN/LAN access to `internalOnly` ports (RCON/REST) and never uses `-Profile Any` or `Public` for Allow rules.
  */
 export function buildWindowsFirewallScript(
@@ -331,8 +333,8 @@ export function buildWindowsFirewallScript(
 
   if (options.suppressPopups) {
     lines.push(
-      `# Silence interactive Windows Firewall desktop popups on Private profile (Firewall stays ON, default-block inbound)`,
-      `Set-NetFirewallProfile -Profile Private -NotifyOnListen False`,
+      `# Silence interactive Windows Firewall desktop popups across all profiles (Firewall stays ON, default-block inbound; zero Public/Domain ports opened)`,
+      `Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False`,
       ``
     );
   }
@@ -346,8 +348,9 @@ export function buildWindowsFirewallScript(
     );
   } else if (instance.runtime === 'docker') {
     lines.push(
-      `# Remove any stale Windows auto-generated Inbound Block rules blocking Docker Desktop Backend`,
-      `Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -and ($_.Program -ilike '*\\com.docker.backend.exe' -or $_.Program -ilike '*\\vpnkit.exe') } | ForEach-Object { Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule -ErrorAction SilentlyContinue`,
+      `# Remove any stale Windows auto-generated Inbound Block rules blocking Docker Desktop or WSL2 port forwarding`,
+      `Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -and ($_.Program -ilike '*\\com.docker.backend.exe' -or $_.Program -ilike '*\\vpnkit.exe' -or $_.Program -ilike '*\\wslrelay.exe' -or $_.Program -ilike '*\\Docker Desktop.exe' -or $_.Program -ilike '*\\com.docker.proxy.exe') } | ForEach-Object { Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule -ErrorAction SilentlyContinue`,
+      `Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue | Where-Object { ($_.DisplayName -notlike 'ServerForge - * BLOCK Internal*') -and ($_.DisplayName -ilike '*Docker Desktop*' -or $_.DisplayName -ilike '*com.docker.backend*' -or $_.DisplayName -ilike '*vpnkit*' -or $_.DisplayName -ilike '*wslrelay*' -or $_.DisplayName -ilike '*com.docker.proxy*') } | Remove-NetFirewallRule -ErrorAction SilentlyContinue`,
       ``
     );
   }
@@ -484,9 +487,25 @@ function getGameExecutableHint(gameId: string, template: GameTemplate | null): s
   return sanitizeFirewallLabel(base);
 }
 
+export const DOCKER_WINDOWS_EXECUTABLES = [
+  'com.docker.backend.exe',
+  'vpnkit.exe',
+  'wslrelay.exe',
+  'Docker Desktop.exe',
+  'com.docker.proxy.exe',
+] as const;
+
+export const DOCKER_WINDOWS_BLOCK_HINTS = [
+  'com.docker.backend',
+  'vpnkit',
+  'wslrelay',
+  'Docker Desktop',
+  'com.docker.proxy',
+] as const;
+
 function getExecutableBlockHints(instance: ServerInstance, template: GameTemplate | null): string[] {
   if (instance.runtime === 'docker') {
-    return ['com.docker.backend', 'vpnkit'];
+    return [...DOCKER_WINDOWS_BLOCK_HINTS];
   }
   const single = getGameExecutableHint(instance.gameId, template);
   return single ? [single] : [];
@@ -509,7 +528,8 @@ export function ruleAppliesToInstanceProgram(
   }
 
   const norm = raw.replace(/\//g, '\\').toLowerCase();
-  const isDockerBackend = /(?:^|\\)(?:com\.docker\.backend|vpnkit)\.exe$/i.test(norm);
+  const isDockerBackend =
+    /(?:^|\\)(?:com\.docker\.backend|vpnkit|wslrelay|docker desktop|com\.docker\.proxy)\.exe$/i.test(norm);
 
   if (runtime === 'docker') {
     return isDockerBackend;
@@ -535,6 +555,9 @@ export interface ParsedWindowsFirewallProbe {
   networkProfile: WindowsNetworkProfileKind;
   profileName: string | null;
   notifyOnListenEnabled: boolean | null;
+  allowLocalFirewallRules: boolean | null;
+  allowInboundRules: boolean | null;
+  otherPublicAdapters: string[];
   allowRules: Array<{
     displayName: string;
     protocol: string;
@@ -548,6 +571,18 @@ export interface ParsedWindowsFirewallProbe {
   }>;
 }
 
+function parseTriStateBool(raw: unknown): boolean | null {
+  if (typeof raw === 'boolean') {
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const norm = raw.trim().toLowerCase();
+    if (norm === 'true') return true;
+    if (norm === 'false') return false;
+  }
+  return null;
+}
+
 /**
  * Parses the JSON stdout produced by the Windows firewall inspection script.
  */
@@ -559,6 +594,9 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
       networkProfile: 'Unknown',
       profileName: null,
       notifyOnListenEnabled: null,
+      allowLocalFirewallRules: null,
+      allowInboundRules: null,
+      otherPublicAdapters: [],
       allowRules: [],
       appBlockRules: [],
     };
@@ -569,6 +607,9 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
     profileCategory?: string;
     profileName?: string;
     notifyOnListen?: boolean | string | null;
+    allowLocalFirewallRules?: boolean | string | null;
+    allowInboundRules?: boolean | string | null;
+    otherPublicAdapters?: string | string[] | null;
     allowRules?: Array<{
       displayName?: string;
       protocol?: string;
@@ -585,14 +626,16 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
   else if (catRaw === 'Public') networkProfile = 'Public';
   else if (catRaw === 'DomainAuthenticated') networkProfile = 'DomainAuthenticated';
 
-  let notifyOnListenEnabled: boolean | null = null;
-  if (typeof parsed.notifyOnListen === 'boolean') {
-    notifyOnListenEnabled = parsed.notifyOnListen;
-  } else if (typeof parsed.notifyOnListen === 'string') {
-    const norm = parsed.notifyOnListen.trim().toLowerCase();
-    if (norm === 'true') notifyOnListenEnabled = true;
-    else if (norm === 'false') notifyOnListenEnabled = false;
-  }
+  const notifyOnListenEnabled = parseTriStateBool(parsed.notifyOnListen);
+  const allowLocalFirewallRules = parseTriStateBool(parsed.allowLocalFirewallRules);
+  const allowInboundRules = parseTriStateBool(parsed.allowInboundRules);
+
+  const rawOtherPublic = Array.isArray(parsed.otherPublicAdapters)
+    ? parsed.otherPublicAdapters
+    : parsed.otherPublicAdapters
+      ? [parsed.otherPublicAdapters]
+      : [];
+  const otherPublicAdapters = rawOtherPublic.map((s) => String(s ?? '').trim()).filter(Boolean);
 
   const rawAllow = Array.isArray(parsed.allowRules)
     ? parsed.allowRules
@@ -631,6 +674,9 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
     networkProfile,
     profileName: parsed.profileName ? String(parsed.profileName) : null,
     notifyOnListenEnabled,
+    allowLocalFirewallRules,
+    allowInboundRules,
+    otherPublicAdapters,
     allowRules,
     appBlockRules,
   };
@@ -698,8 +744,9 @@ export class FirewallService {
 
   /**
    * Builds the read-only PowerShell probe script for inspecting Windows network profile,
-   * active inbound Allow rules on the instance's configured ports (via single-pass bulk PortFilter
-   * matching), and any inbound Block rules targeting the server executable or Docker backend.
+   * ActiveStore inbound Allow rules on the instance's configured ports (via bulk PortFilter
+   * matching), policy restrictions, secondary Public adapters, and inbound Block rules
+   * targeting the server executable or Docker/WSL port-forwarding binaries.
    */
   private buildWindowsInspectScript(ports: ResolvedInstancePort[], exeHints: string[]): string {
     const portNums = ports.map((p) => validatePortNumber(p.port));
@@ -721,10 +768,26 @@ $activeProfile = $profiles | Where-Object { $_.IPv4Connectivity -eq 'Internet' }
 if (-not $activeProfile) { $activeProfile = $profiles | Where-Object { $_.IPv4Connectivity -eq 'LocalNetwork' } | Select-Object -First 1 }
 if (-not $activeProfile) { $activeProfile = $profiles | Select-Object -First 1 }
 
+$otherPublicAdapters = @()
+foreach ($p in $profiles) {
+  if ([string]$p.NetworkCategory -eq 'Public' -and ([string]$p.IPv4Connectivity -eq 'Internet' -or [string]$p.IPv4Connectivity -eq 'LocalNetwork') -and ([string]$p.InterfaceAlias -notlike 'vEthernet*') -and (-not $activeProfile -or $p.InterfaceIndex -ne $activeProfile.InterfaceIndex)) {
+    $label = if ($p.Name) { "$([string]$p.Name) ($([string]$p.InterfaceAlias))" } else { [string]$p.InterfaceAlias }
+    if ($label) { $otherPublicAdapters += $label }
+  }
+}
+
+$store = 'ActiveStore'
+$allPf = @(Get-NetFirewallPortFilter -PolicyStore ActiveStore)
+if ($allPf.Count -eq 0) {
+  $store = 'PersistentStore'
+  $allPf = @(Get-NetFirewallPortFilter)
+}
+
 $targetPorts = @(${portListLiteral})
 $allowRules = @()
-$matchingPf = @(Get-NetFirewallPortFilter | Where-Object {
-  $lp = @($_.LocalPort)
+$matchingPf = @()
+foreach ($pf in $allPf) {
+  $lp = @($pf.LocalPort)
   $hit = $false
   foreach ($item in $lp) {
     $s = [string]$item
@@ -737,12 +800,20 @@ $matchingPf = @(Get-NetFirewallPortFilter | Where-Object {
       if ($hit) { break }
     }
   }
-  $hit
-})
+  if ($hit) { $matchingPf += $pf }
+}
 foreach ($pf in $matchingPf) {
-  $rules = @(Get-NetFirewallRule -AssociatedNetFirewallPortFilter $pf | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' })
+  $rules = if ($pf.InstanceID) {
+    @(Get-NetFirewallRule -PolicyStore $store -Name $pf.InstanceID | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' })
+  } else {
+    @()
+  }
+  if ($rules.Count -eq 0) {
+    $rules = @(Get-NetFirewallRule -PolicyStore $store -AssociatedNetFirewallPortFilter $pf | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' })
+  }
   foreach ($rule in $rules) {
-    $af = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule) | Select-Object -First 1
+    $af = @(Get-NetFirewallApplicationFilter -PolicyStore $store -AssociatedNetFirewallRule $rule) | Select-Object -First 1
+    if (-not $af) { $af = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule) | Select-Object -First 1 }
     $allowRules += [PSCustomObject]@{
       displayName = [string]$rule.DisplayName
       protocol    = [string]$pf.Protocol
@@ -754,39 +825,95 @@ foreach ($pf in $matchingPf) {
 }
 
 $appBlockRules = @()
+$seenBlocks = @{}
 $exeHints = @(${exeHintListLiteral})
 if ($exeHints.Count -gt 0) {
-  $appFilters = @(Get-NetFirewallApplicationFilter | Where-Object {
-    $prog = [string]$_.Program
+  $allAppFilters = @(Get-NetFirewallApplicationFilter -PolicyStore $store)
+  if ($allAppFilters.Count -eq 0) { $allAppFilters = @(Get-NetFirewallApplicationFilter) }
+  $appFilters = @()
+  foreach ($af in $allAppFilters) {
+    $prog = [string]$af.Program
     $matchedHint = $false
     if ($prog) {
       foreach ($h in $exeHints) {
         if ($h -and $prog.IndexOf($h, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $matchedHint = $true; break }
       }
     }
-    $matchedHint
-  })
+    if ($matchedHint) { $appFilters += $af }
+  }
   foreach ($af in $appFilters) {
-    $rList = @(Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $af | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' })
+    $rList = if ($af.InstanceID) {
+      @(Get-NetFirewallRule -PolicyStore $store -Name $af.InstanceID | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' })
+    } else {
+      @()
+    }
+    if ($rList.Count -eq 0) {
+      $rList = @(Get-NetFirewallRule -PolicyStore $store -AssociatedNetFirewallApplicationFilter $af | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' })
+    }
     foreach ($r in $rList) {
-      $appBlockRules += [PSCustomObject]@{
-        displayName = [string]$r.DisplayName
-        profile     = [string]$r.Profile
+      $k = "$([string]$r.DisplayName)|$([string]$r.Profile)"
+      if (-not $seenBlocks.ContainsKey($k)) {
+        $seenBlocks[$k] = $true
+        $appBlockRules += [PSCustomObject]@{
+          displayName = [string]$r.DisplayName
+          profile     = [string]$r.Profile
+        }
+      }
+    }
+  }
+  $allBlockRules = @(Get-NetFirewallRule -PolicyStore $store -Direction Inbound -Action Block -Enabled True)
+  if ($allBlockRules.Count -eq 0) {
+    $allBlockRules = @(Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True)
+  }
+  foreach ($r in $allBlockRules) {
+    $dn = [string]$r.DisplayName
+    $matchedDn = $false
+    if ($dn) {
+      foreach ($h in $exeHints) {
+        if ($h -and $dn.IndexOf($h, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $matchedDn = $true; break }
+      }
+    }
+    if ($matchedDn) {
+      $k = "$dn|$([string]$r.Profile)"
+      if (-not $seenBlocks.ContainsKey($k)) {
+        $seenBlocks[$k] = $true
+        $appBlockRules += [PSCustomObject]@{
+          displayName = $dn
+          profile     = [string]$r.Profile
+        }
       }
     }
   }
 }
 
-$privFw = Get-NetFirewallProfile -Name Private
-$notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$privFw.NotifyOnListen } else { $null }
+$allFwProfiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore)
+if ($allFwProfiles.Count -eq 0) { $allFwProfiles = @(Get-NetFirewallProfile) }
+$privFw = $allFwProfiles | Where-Object { $_.Name -eq 'Private' } | Select-Object -First 1
+$notifyOnListen = $null
+if ($allFwProfiles.Count -gt 0) {
+  $anyNotifyTrue = $false
+  $allNotifyFalse = $true
+  foreach ($fp in $allFwProfiles) {
+    $nStr = if ($null -ne $fp.NotifyOnListen) { ([string]$fp.NotifyOnListen).Trim().ToLowerInvariant() } else { '' }
+    if ($nStr -eq 'true') { $anyNotifyTrue = $true; $allNotifyFalse = $false }
+    elseif ($nStr -ne 'false') { $allNotifyFalse = $false }
+  }
+  if ($anyNotifyTrue) { $notifyOnListen = 'True' }
+  elseif ($allNotifyFalse) { $notifyOnListen = 'False' }
+}
+$allowLocalFirewallRules = if ($privFw -and $null -ne $privFw.AllowLocalFirewallRules) { [string]$privFw.AllowLocalFirewallRules } else { $null }
+$allowInboundRules = if ($privFw -and $null -ne $privFw.AllowInboundRules) { [string]$privFw.AllowInboundRules } else { $null }
 
 [PSCustomObject]@{
-  isAdmin         = $isAdmin
-  profileCategory = if ($activeProfile) { [string]$activeProfile.NetworkCategory } else { 'Unknown' }
-  profileName     = if ($activeProfile) { [string]$activeProfile.Name } else { $null }
-  notifyOnListen  = $notifyOnListen
-  allowRules      = $allowRules
-  appBlockRules   = $appBlockRules
+  isAdmin                 = $isAdmin
+  profileCategory         = if ($activeProfile) { [string]$activeProfile.NetworkCategory } else { 'Unknown' }
+  profileName             = if ($activeProfile) { [string]$activeProfile.Name } else { $null }
+  notifyOnListen          = $notifyOnListen
+  allowLocalFirewallRules = $allowLocalFirewallRules
+  allowInboundRules       = $allowInboundRules
+  otherPublicAdapters     = $otherPublicAdapters
+  allowRules              = $allowRules
+  appBlockRules           = $appBlockRules
 } | ConvertTo-Json -Depth 5 -Compress
 `;
   }
@@ -819,6 +946,7 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
         resolvedProgramPath,
         internalExposureWarnings: [],
         appBlockWarnings: [],
+        policyWarnings: [],
         ports: resolvedPorts.map((p) => ({
           key: p.key,
           label: p.label,
@@ -858,21 +986,48 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
         networkProfile: 'Unknown',
         profileName: null,
         notifyOnListenEnabled: null,
+        allowLocalFirewallRules: null,
+        allowInboundRules: null,
+        otherPublicAdapters: [],
         allowRules: [],
         appBlockRules: [],
       };
     }
 
     const managedBlockPrefix = `${prefix} BLOCK Internal`;
-    const activeAppBlocks = parsed.appBlockRules.filter(
-      (r) =>
-        !r.displayName.startsWith(managedBlockPrefix) &&
-        ruleAppliesToProfile(r.profile, parsed.networkProfile)
-    );
+    const activeAppBlocks = parsed.appBlockRules.filter((r) => {
+      if (r.displayName.startsWith(managedBlockPrefix) || /^ServerForge - .+ BLOCK Internal\b/i.test(r.displayName)) {
+        return false;
+      }
+      if (instance.runtime === 'docker') {
+        return (
+          ruleAppliesToProfile(r.profile, parsed.networkProfile) ||
+          ruleAppliesToProfile(r.profile, 'Public')
+        );
+      }
+      return ruleAppliesToProfile(r.profile, parsed.networkProfile);
+    });
     const hasAppBlock = activeAppBlocks.length > 0;
     const appBlockWarnings = activeAppBlocks.map(
       (r) => `Windows Firewall has an active Inbound BLOCK rule "${r.displayName}" (${r.profile}) that overrides Allow rules.`
     );
+
+    const policyWarnings: string[] = [];
+    if (parsed.allowLocalFirewallRules === false) {
+      policyWarnings.push(
+        'Windows Firewall policy (AllowLocalFirewallRules=False) is ignoring local firewall rules — check Group Policy or linked work/school policies on this PC.'
+      );
+    }
+    if (parsed.allowInboundRules === false) {
+      policyWarnings.push(
+        'Windows Defender Firewall has "Block all incoming connections" (ShieldsUp mode) enabled on the Private profile, which overrides all Allow rules. Disable it in Windows Security -> Firewall & network protection -> Private network.'
+      );
+    }
+    if (parsed.otherPublicAdapters.length > 0) {
+      policyWarnings.push(
+        `Another active network adapter is set to Public profile (${parsed.otherPublicAdapters.join(', ')}). If traffic arrives via that adapter, Private-profile game rules will not apply.`
+      );
+    }
 
     const runtimeKind: 'docker' | 'native' = instance.runtime === 'docker' ? 'docker' : 'native';
     const internalExposureWarnings: string[] = [];
@@ -927,11 +1082,52 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
       resolvedProgramPath,
       internalExposureWarnings,
       appBlockWarnings,
+      policyWarnings,
       ports,
       managedRulePrefix: prefix,
       scriptContent,
       scriptFilename: `serverforge-firewall-${sanitizeFirewallLabel(instance.slug)}.ps1`,
     };
+  }
+
+  private verifyAppliedStatus(
+    instance: ServerInstance,
+    template: GameTemplate | null,
+    after: FirewallStatus,
+    switchProfileToPrivate: boolean
+  ): string | null {
+    const hardPolicyBlockers = (after.policyWarnings ?? []).filter(
+      (w) => w.includes('AllowLocalFirewallRules') || w.includes('Block all incoming connections')
+    );
+    if (hardPolicyBlockers.length > 0) {
+      return hardPolicyBlockers[0];
+    }
+    if (after.appBlockWarnings.length > 0) {
+      return `Windows Firewall still has an active Inbound Block rule that could not be removed automatically: ${after.appBlockWarnings[0]}`;
+    }
+    if (switchProfileToPrivate && after.publicProfileWarning) {
+      return `Network "${after.profileName ?? 'Active Network'}" is still set to Public profile, so Private-profile rules will not take effect.`;
+    }
+
+    const activeExternal = getActiveExternalPortSpecs(instance, template, { includeOptional: true });
+    const activeExtKeys = new Set(activeExternal.map((p) => p.key));
+    const stillMissing = after.ports
+      .filter((p) => !p.internalOnly && activeExtKeys.has(p.key))
+      .filter(
+        (p) =>
+          ((p.protocol === 'tcp' || p.protocol === 'both') && !p.tcpAllowed) ||
+          ((p.protocol === 'udp' || p.protocol === 'both') && !p.udpAllowed)
+      );
+
+    if (stillMissing.length > 0) {
+      if (after.publicProfileWarning) {
+        return `Private-profile rules were written, but network "${after.profileName ?? 'Active Network'}" is still set to Public profile. Switch it to Private so game ports are allowed.`;
+      }
+      const missingDesc = stillMissing.map((p) => `${p.port}/${p.protocol.toUpperCase()}`).join(', ');
+      return `Windows Firewall script ran, but port(s) ${missingDesc} still appear missing or blocked in ActiveStore. Check Windows Defender Firewall policy or run the .ps1 script as Administrator.`;
+    }
+
+    return null;
   }
 
   async applyInstanceRules(
@@ -956,8 +1152,9 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
     }
 
     const suppressPopups = options.suppressFirewallPopups !== false;
+    const switchProfileToPrivate = Boolean(options.switchProfileToPrivate && before.profileName);
     const script = buildWindowsFirewallScript(instance, template, {
-      switchProfileToPrivate: Boolean(options.switchProfileToPrivate && before.profileName),
+      switchProfileToPrivate,
       profileName: before.profileName,
       programPath: resolvedProgramPath,
       suppressPopups,
@@ -968,10 +1165,19 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
       const res = await this.execImpl(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
-        20_000
+        30_000
       );
       const after = await this.inspectInstance(instance, template, { programPath: resolvedProgramPath });
       if (res.exitCode === 0) {
+        const verifyError = this.verifyAppliedStatus(instance, template, after, switchProfileToPrivate);
+        if (verifyError) {
+          return {
+            ok: false,
+            method: 'direct',
+            message: verifyError,
+            status: after,
+          };
+        }
         return {
           ok: true,
           method: 'direct',
@@ -1010,6 +1216,15 @@ exit $proc.ExitCode
       );
       const after = await this.inspectInstance(instance, template, { programPath: resolvedProgramPath });
       if (res.exitCode === 0) {
+        const verifyError = this.verifyAppliedStatus(instance, template, after, switchProfileToPrivate);
+        if (verifyError) {
+          return {
+            ok: false,
+            method: 'uac',
+            message: verifyError,
+            status: after,
+          };
+        }
         return {
           ok: true,
           method: 'uac',
@@ -1036,15 +1251,15 @@ exit $proc.ExitCode
   }
 
   /**
-   * Silently sets `Set-NetFirewallProfile -Profile Private -NotifyOnListen False` on Windows
+   * Silently sets `Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False` on Windows
    * ONLY when ServerForge is already running elevated (zero UAC dialogs for standard users).
    *
    * Security guarantees:
    * - Opens ZERO ports and creates ZERO allow rules.
    * - Keeps Windows Defender Firewall 100% enabled (`DefaultInboundAction Block`).
-   * - Never touches the `Public` or `Domain` firewall profiles.
+   * - Never opens any port on `Public` or `Domain` firewall profiles.
    * - Prevents interactive desktop "Allow access" modals during ServerForge boot, SteamCMD
-   *   downloads, or first server launch on headless/dedicated Windows PCs.
+   *   downloads, Docker Desktop port binding, or first server launch on headless/dedicated Windows PCs.
    */
   async ensurePrivatePopupsSilenced(
     onLog?: (line: string) => void
@@ -1057,8 +1272,19 @@ exit $proc.ExitCode
 $ErrorActionPreference = 'SilentlyContinue'
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$privFw = Get-NetFirewallProfile -Name Private
-$notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$privFw.NotifyOnListen } else { $null }
+$profiles = @(Get-NetFirewallProfile)
+$notifyOnListen = $null
+if ($profiles.Count -gt 0) {
+  $anyTrue = $false
+  $allFalse = $true
+  foreach ($fp in $profiles) {
+    $nStr = if ($null -ne $fp.NotifyOnListen) { ([string]$fp.NotifyOnListen).Trim().ToLowerInvariant() } else { '' }
+    if ($nStr -eq 'true') { $anyTrue = $true; $allFalse = $false }
+    elseif ($nStr -ne 'false') { $allFalse = $false }
+  }
+  if ($anyTrue) { $notifyOnListen = 'True' }
+  elseif ($allFalse) { $notifyOnListen = 'False' }
+}
 [PSCustomObject]@{ isAdmin = $isAdmin; notifyOnListen = $notifyOnListen } | ConvertTo-Json -Compress
 `;
     try {
@@ -1078,23 +1304,14 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
       if (!parsed.isAdmin) {
         return { applied: false, skippedReason: 'not_admin' };
       }
-      const norm =
-        typeof parsed.notifyOnListen === 'boolean'
-          ? parsed.notifyOnListen
-          : typeof parsed.notifyOnListen === 'string'
-            ? parsed.notifyOnListen.trim().toLowerCase() === 'true'
-              ? true
-              : parsed.notifyOnListen.trim().toLowerCase() === 'false'
-                ? false
-                : null
-            : null;
+      const norm = parseTriStateBool(parsed.notifyOnListen);
       if (norm === false) {
         return { applied: false, skippedReason: 'already_silenced' };
       }
 
       const applyScript = [
         `$ErrorActionPreference = 'Stop'`,
-        `Set-NetFirewallProfile -Profile Private -NotifyOnListen False`,
+        `Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False`,
       ].join('\r\n');
       const applyRes = await this.execImpl(
         'powershell.exe',
@@ -1103,7 +1320,7 @@ $notifyOnListen = if ($privFw -and $null -ne $privFw.NotifyOnListen) { [string]$
       );
       if (applyRes.exitCode === 0) {
         onLog?.(
-          '[Firewall] Silenced interactive Windows Firewall desktop popups on Private profile (Firewall remains ON, default-block inbound).'
+          '[Firewall] Silenced interactive Windows Firewall desktop popups across all profiles (Firewall remains ON, default-block inbound; zero Public/Domain ports opened).'
         );
         return { applied: true };
       }

@@ -78,6 +78,7 @@ export interface FirewallStatus {
   resolvedProgramPath?: string | null;
   internalExposureWarnings: string[];
   appBlockWarnings: string[];
+  policyWarnings?: string[];
   ports: FirewallPortStatus[];
   managedRulePrefix: string;
   scriptContent: string;

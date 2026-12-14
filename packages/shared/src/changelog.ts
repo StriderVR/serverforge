@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.2',
+    title: 'Windows Docker Firewall Popup Silence, ActiveStore Auditing & Hop 2 Actionability',
+    summary:
+      'Eliminates greyed-out Windows Security Alert popups for Docker Desktop across all firewall profiles without opening Public/Domain ports, expands Docker/WSL Inbound Block-rule cleanup and ActiveStore policy diagnostics, verifies post-apply firewall state, and adds Hop 2 inline feedback and automatic re-checking.',
+    added: [
+      'All-Profile Popup Silencing (Default-Block Preserved): sets NotifyOnListen False across Domain, Private, and Public profiles during firewall setup, elevated boot, and Windows installer scripts while keeping Windows Defender Firewall 100% ON and opening zero Public/Domain inbound ports.',
+      'ActiveStore Policy & Adapter Auditing: inspects Windows Firewall ActiveStore (falling back to PersistentStore), flags hard blockers (AllowLocalFirewallRules=False and Private "Block all incoming connections" ShieldsUp mode) plus secondary Public network adapters, and exposes them in Hop 2 and Section 2.',
+      'Hop 1 Listening Process Visibility: resolves the Windows owning process for listening game ports via Get-Process and warns if a Windows Docker game port is owned by a non-Docker/WSL binary.',
+    ],
+    changed: [
+      'Expanded Docker & WSL2 Block-Rule Cleanup: detects and removes stale Inbound Block rules for com.docker.backend.exe, vpnkit.exe, wslrelay.exe, Docker Desktop.exe, and com.docker.proxy.exe across both Program filters and DisplayNames (including Public/Any rules), while exposing a 1-click "Remove Block Rules & Open Ports" action directly in Hop 2.',
+      'Post-Apply Firewall Verification & Hop 2 Inline UX: applyInstanceRules now re-inspects ActiveStore after direct or elevated UAC execution so blockers or unpersisted rules report ok: false with clear diagnostics; Network & Firewall Hop 2 buttons show loading spinners, Admin UAC indicators, inline feedback inside Hop 2, and automatically re-run the 5-hop check on success.',
+    ],
+  },
+  {
     version: '1.12.1',
     title: 'Windows Docker LAN/WAN Port Forwarding Fix & Fast Firewall Inspection',
     summary:
