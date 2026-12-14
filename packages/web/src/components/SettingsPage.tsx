@@ -283,6 +283,7 @@ export function SettingsPage({
       {activeTab === 'general' && (
         <GeneralGuardrailsTab
           settings={settings}
+          metrics={metrics}
           onChange={patchSettings}
           onSaved={onSaved}
           onStartReconnecting={onStartReconnecting}

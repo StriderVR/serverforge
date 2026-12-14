@@ -108,7 +108,11 @@ describe.skipIf(!RUN_DOCKER)('DockerRuntimeAdapter Real Daemon Integration (alpi
     expect(available).toBe(true);
 
     const slug = `sf-it-${Date.now()}`;
-    const instance = makeInstance(slug);
+    const instance = {
+      ...makeInstance(slug),
+      cpuLimitCores: 1.5,
+      cpuPriority: 'high' as const,
+    };
     const template = makeAlpineTemplate();
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-docker-real-'));
 
@@ -133,6 +137,26 @@ describe.skipIf(!RUN_DOCKER)('DockerRuntimeAdapter Real Daemon Integration (alpi
 
     await waitFor(() => logs.some((l) => l.includes(`DOCKER_READY hello-${slug}`)), 20_000);
     expect(await adapter.isRunning(instance)).toBe(true);
+
+    const dockerClient = (adapter as unknown as {
+      docker: {
+        getContainer: (id: string) => {
+          inspect: () => Promise<{ HostConfig?: { CpuQuota?: number; CpuPeriod?: number; CpuShares?: number } }>;
+        };
+      };
+    }).docker;
+    const initialInspect = await dockerClient.getContainer(externalId).inspect();
+    expect(initialInspect.HostConfig?.CpuQuota).toBe(150_000);
+    expect(initialInspect.HostConfig?.CpuShares).toBe(2048);
+
+    const liveUpdate = await adapter.updateCpuResources(
+      { ...instance, cpuLimitCores: null, cpuPriority: 'low' },
+      (line) => logs.push(line)
+    );
+    expect(liveUpdate.appliedLive).toBe(true);
+    const updatedInspect = await dockerClient.getContainer(externalId).inspect();
+    expect(updatedInspect.HostConfig?.CpuQuota ?? 0).toBeLessThanOrEqual(0);
+    expect(updatedInspect.HostConfig?.CpuShares).toBe(512);
 
     // Host volume file written by container
     const markerFile = path.join(tmpDir, 'data', 'marker.txt');

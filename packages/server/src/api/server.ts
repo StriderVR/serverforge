@@ -35,6 +35,7 @@ import {
   StartInstanceInputSchema,
   SystemSettingsSchema,
   UpdateInstanceConfigInputSchema,
+  UpdateInstanceCpuInputSchema,
   UpnpModeSchema,
   ZomboidFetchMissingRequestSchema,
   ZomboidResolveWorkshopRequestSchema,
@@ -1822,6 +1823,30 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to update RAM limit';
+      const status = err instanceof GuardrailError ? 409 : msg.includes('not found') ? 404 : 400;
+      return reply.status(status).send({ error: msg });
+    }
+  });
+
+  app.patch('/api/instances/:id/cpu', { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = UpdateInstanceCpuInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: formatZodIssues('Invalid CPU configuration', parsed.error.issues), issues: parsed.error.issues });
+    }
+    try {
+      const actor = req.authUser?.username || 'admin';
+      const result = await orchestrator.updateInstanceCpuResources(id, parsed.data, actor);
+      return {
+        ok: true,
+        appliedLive: result.appliedLive,
+        warning: result.warning,
+        instance: withJoinInfo(result.instance),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update CPU limits';
       const status = err instanceof GuardrailError ? 409 : msg.includes('not found') ? 404 : 400;
       return reply.status(status).send({ error: msg });
     }

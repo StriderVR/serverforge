@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeCpuUsageMetrics,
+  CpuLimitCoresSchema,
   CreateInstanceInputSchema,
+  formatCpuCoresValue,
+  formatCpuLimitSummary,
   GameTemplateSchema,
   resolveTemplateBoxArtUrl,
   SystemSettingsSchema,
+  UpdateInstanceCpuInputSchema,
 } from './index.js';
 
 describe('Shared Zod Schemas', () => {
@@ -199,5 +204,104 @@ describe('Shared Zod Schemas', () => {
     ).toBe('https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3041230/abc/header.jpg');
     expect(resolveTemplateBoxArtUrl({})).toBeNull();
     expect(resolveTemplateBoxArtUrl(null)).toBeNull();
+  });
+
+  it('validates CpuLimitCoresSchema and UpdateInstanceCpuInputSchema bounds', () => {
+    expect(CpuLimitCoresSchema.safeParse(null).success).toBe(false);
+    expect(CpuLimitCoresSchema.nullable().parse(null)).toBeNull();
+    expect(CpuLimitCoresSchema.parse(0.25)).toBe(0.25);
+    expect(CpuLimitCoresSchema.parse(1)).toBe(1);
+    expect(CpuLimitCoresSchema.parse(2.5)).toBe(2.5);
+    expect(CpuLimitCoresSchema.parse(128)).toBe(128);
+
+    for (const invalid of [0, -1, 0.1, 129, Number.NaN]) {
+      expect(CpuLimitCoresSchema.safeParse(invalid).success).toBe(false);
+    }
+
+    expect(UpdateInstanceCpuInputSchema.safeParse({}).success).toBe(false);
+    expect(UpdateInstanceCpuInputSchema.safeParse({ cpuPriority: 'ultra' }).success).toBe(false);
+    expect(UpdateInstanceCpuInputSchema.parse({ cpuLimitCores: 2 })).toEqual({ cpuLimitCores: 2 });
+    expect(UpdateInstanceCpuInputSchema.parse({ cpuPriority: 'high' })).toEqual({ cpuPriority: 'high' });
+    expect(UpdateInstanceCpuInputSchema.parse({ cpuLimitCores: null, cpuPriority: 'low' })).toEqual({
+      cpuLimitCores: null,
+      cpuPriority: 'low',
+    });
+  });
+
+  it('provides safe host CPU defaults on SystemSettingsSchema', () => {
+    const settings = SystemSettingsSchema.parse({});
+    expect(settings.hostCpuReserveCores).toBe(1);
+    expect(settings.defaultCpuLimitCores).toBeNull();
+    expect(settings.defaultCpuPriority).toBe('normal');
+    expect(settings.enforceCpuReserveGuardrail).toBe(false);
+  });
+
+  it('formats CPU limits and computes Docker capped, uncapped, and Native usage metrics', () => {
+    expect(formatCpuCoresValue(2)).toBe('2');
+    expect(formatCpuCoresValue(2.5)).toBe('2.5');
+    expect(formatCpuCoresValue(1.25)).toBe('1.25');
+
+    expect(formatCpuLimitSummary(null)).toBe('Unlimited');
+    expect(formatCpuLimitSummary(undefined, 'normal')).toBe('Unlimited');
+    expect(formatCpuLimitSummary(null, 'high')).toBe('Unlimited (High)');
+    expect(formatCpuLimitSummary(1)).toBe('1 core');
+    expect(formatCpuLimitSummary(2.5, 'low')).toBe('2.5 cores (Low)');
+
+    const cappedGood = computeCpuUsageMetrics({
+      cpuPercent: 120,
+      cpuLimitCores: 4,
+      effectiveHostCores: 8,
+      runtime: 'docker',
+    });
+    expect(cappedGood.usedCores).toBe(1.2);
+    expect(cappedGood.capCores).toBe(4);
+    expect(cappedGood.barPercent).toBe(30);
+    expect(cappedGood.tone).toBe('good');
+    expect(cappedGood.throttled).toBe(false);
+    expect(cappedGood.headline).toBe('1.2 / 4 cores');
+
+    const cappedWarn = computeCpuUsageMetrics({
+      cpuPercent: 160,
+      cpuLimitCores: 2,
+      effectiveHostCores: 8,
+      runtime: 'docker',
+    });
+    expect(cappedWarn.barPercent).toBe(80);
+    expect(cappedWarn.tone).toBe('warn');
+    expect(cappedWarn.throttled).toBe(false);
+
+    const cappedDanger = computeCpuUsageMetrics({
+      cpuPercent: 195,
+      cpuLimitCores: 2,
+      effectiveHostCores: 8,
+      runtime: 'docker',
+    });
+    expect(cappedDanger.barPercent).toBe(98);
+    expect(cappedDanger.tone).toBe('danger');
+    expect(cappedDanger.throttled).toBe(true);
+    expect(cappedDanger.subtitle).toContain('Near/at cap');
+
+    const uncapped = computeCpuUsageMetrics({
+      cpuPercent: 300,
+      cpuLimitCores: null,
+      effectiveHostCores: 6,
+      runtime: 'docker',
+    });
+    expect(uncapped.usedCores).toBe(3);
+    expect(uncapped.capCores).toBeNull();
+    expect(uncapped.barPercent).toBe(50);
+    expect(uncapped.headline).toBe('3 cores');
+    expect(uncapped.subtitle).toContain('Unlimited');
+
+    const nativeMetrics = computeCpuUsageMetrics({
+      cpuPercent: 42.3,
+      cpuLimitCores: 2,
+      effectiveHostCores: 8,
+      runtime: 'native',
+    });
+    expect(nativeMetrics.usedCores).toBeNull();
+    expect(nativeMetrics.capCores).toBeNull();
+    expect(nativeMetrics.barPercent).toBe(42);
+    expect(nativeMetrics.headline).toBe('42.3%');
   });
 });

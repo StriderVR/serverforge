@@ -103,6 +103,7 @@ import type {
   TotpEnrollmentPayload,
   TotpStatus,
   UpdateInstanceConfigInput,
+  UpdateInstanceCpuInput,
   UpdaterReleaseOption,
   UpdaterStatus,
   UpnpInstanceStatus,
@@ -525,6 +526,14 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
+  updateInstanceCpu: (id: string, input: UpdateInstanceCpuInput) =>
+    request<{ ok: boolean; appliedLive: boolean; warning: string | null; instance: InstanceWithJoin }>(
+      `/api/instances/${id}/cpu`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }
+    ),
   startInstance: (id: string, input: Partial<StartInstanceInput> = {}) =>
     request<InstanceWithJoin>(`/api/instances/${id}/start`, {
       method: 'POST',

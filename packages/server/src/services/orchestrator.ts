@@ -9,6 +9,7 @@ import type {
   BackupPolicy,
   BackupRecord,
   ConnectionModeKind,
+  CpuPriority,
   CrashSummary,
   CreateInstanceInput,
   CustomModpackApplyMode,
@@ -34,8 +35,9 @@ import type {
   SwitchMinecraftLoaderInput,
   SwitchMinecraftLoaderResult,
   UpdateInstanceConfigInput,
+  UpdateInstanceCpuInput,
 } from '@serverforge/shared';
-import { BackupPolicySchema } from '@serverforge/shared';
+import { BackupPolicySchema, formatCpuCoresValue, formatCpuLimitSummary } from '@serverforge/shared';
 import type { CatalogService } from '../catalog/catalog-service.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
@@ -578,6 +580,22 @@ export class ServerOrchestrator extends EventEmitter {
       );
     }
     const memoryLimitMb = input.memoryLimitMb ?? Math.round(template.resources.recommendedRamGb * 1024);
+    const cpuLimitCores =
+      runtime === 'docker'
+        ? input.cpuLimitCores !== undefined
+          ? input.cpuLimitCores
+          : (settings.defaultCpuLimitCores ?? null)
+        : null;
+    const cpuPriority: CpuPriority =
+      runtime === 'docker' ? (input.cpuPriority ?? settings.defaultCpuPriority ?? 'normal') : 'normal';
+    if (runtime === 'docker' && cpuLimitCores != null) {
+      const maxCores = this.telemetry.getKnownMaxCpuCores();
+      if (cpuLimitCores > maxCores + 0.001) {
+        throw new GuardrailError(
+          `Requested CPU cap (${formatCpuCoresValue(cpuLimitCores)} cores) exceeds the ${maxCores} logical cores available on this host.`
+        );
+      }
+    }
     const now = new Date().toISOString();
 
     const instance: ServerInstance = {
@@ -590,6 +608,8 @@ export class ServerOrchestrator extends EventEmitter {
       ports,
       config,
       memoryLimitMb,
+      cpuLimitCores,
+      cpuPriority,
       autoStart: input.autoStart ?? false,
       autoRestartOnCrash: input.autoRestartOnCrash ?? true,
       discordEnabled: input.discordEnabled ?? true,
@@ -646,6 +666,8 @@ export class ServerOrchestrator extends EventEmitter {
     const ports = this.allocatePorts(template, input.ports);
     const config = this.buildInitialConfig(template, input.config ?? {});
     const memoryLimitMb = input.memoryLimitMb ?? Math.round(template.resources.recommendedRamGb * 1024);
+    const cpuLimitCores = runtime === 'docker' ? (input.cpuLimitCores ?? null) : null;
+    const cpuPriority: CpuPriority = runtime === 'docker' ? (input.cpuPriority ?? 'normal') : 'normal';
     const now = new Date().toISOString();
 
     let targetServerDir = resolvedSource;
@@ -684,6 +706,8 @@ export class ServerOrchestrator extends EventEmitter {
       ports,
       config,
       memoryLimitMb,
+      cpuLimitCores,
+      cpuPriority,
       autoStart: input.autoStart ?? false,
       autoRestartOnCrash: input.autoRestartOnCrash ?? true,
       discordEnabled: input.discordEnabled ?? true,
@@ -806,10 +830,29 @@ export class ServerOrchestrator extends EventEmitter {
     );
     const connectionModeChanged = prevMode !== nextMode;
 
+    const nextCpuLimitCores =
+      nextRuntime === 'docker'
+        ? patch.cpuLimitCores !== undefined
+          ? patch.cpuLimitCores
+          : (existing.cpuLimitCores ?? null)
+        : null;
+    const nextCpuPriority: CpuPriority =
+      nextRuntime === 'docker' ? (patch.cpuPriority ?? existing.cpuPriority ?? 'normal') : 'normal';
+    if (nextRuntime === 'docker' && nextCpuLimitCores != null) {
+      const maxCores = this.telemetry.getKnownMaxCpuCores();
+      if (nextCpuLimitCores > maxCores + 0.001) {
+        throw new GuardrailError(
+          `Requested CPU cap (${formatCpuCoresValue(nextCpuLimitCores)} cores) exceeds the ${maxCores} logical cores available on this host.`
+        );
+      }
+    }
+
     const updated = this.db.updateInstance(id, {
       name: patch.name?.trim() || existing.name,
       runtime: nextRuntime,
       memoryLimitMb: patch.memoryLimitMb ?? existing.memoryLimitMb,
+      cpuLimitCores: nextCpuLimitCores,
+      cpuPriority: nextCpuPriority,
       ports: nextPorts,
       autoStart: patch.autoStart ?? existing.autoStart,
       autoRestartOnCrash: patch.autoRestartOnCrash ?? existing.autoRestartOnCrash,
@@ -1531,6 +1574,19 @@ export class ServerOrchestrator extends EventEmitter {
       );
     }
 
+    // Guardrail 2b: Docker CPU core cap & optional OS reserve guardrail
+    if (instance.runtime === 'docker') {
+      const cpuCheck = await this.evaluateDockerCpuGuardrail({
+        cpuLimitCores: instance.cpuLimitCores ?? null,
+        excludeInstanceId: instance.id,
+        instanceName: instance.name,
+        enforceReserve: true,
+      });
+      if (cpuCheck.warning) {
+        this.appendLog(instance.id, `[Guardrail] ${cpuCheck.warning}`);
+      }
+    }
+
     // Guardrail 3: Active port conflict check (#226)
     for (const other of activeOthers) {
       for (const [portKey, port] of Object.entries(instance.ports)) {
@@ -2183,6 +2239,129 @@ export class ServerOrchestrator extends EventEmitter {
 
     this.emit('instance:update', this.enrichInstance(updated));
     return { instance: updated, restarted: false };
+  }
+
+  private async evaluateDockerCpuGuardrail(params: {
+    cpuLimitCores: number | null;
+    excludeInstanceId?: string;
+    instanceName: string;
+    enforceReserve: boolean;
+  }): Promise<{
+    warning: string | null;
+    cpuSnap: { hostCores: number; dockerCores: number | null; effectiveCores: number };
+    usableBudget: number;
+  }> {
+    const cpuSnap = await this.telemetry.getCpuSnapshot();
+    const settings = this.db.getSettings(this.config.publicHost);
+    const usableBudget = Number(Math.max(0.5, cpuSnap.effectiveCores - settings.hostCpuReserveCores).toFixed(2));
+    let warning: string | null = null;
+
+    if (params.cpuLimitCores != null) {
+      if (params.cpuLimitCores > cpuSnap.effectiveCores + 0.001) {
+        throw new GuardrailError(
+          `Requested CPU cap (${formatCpuCoresValue(params.cpuLimitCores)} cores) exceeds the ${cpuSnap.effectiveCores} logical cores available to Docker${cpuSnap.dockerCores && cpuSnap.dockerCores < cpuSnap.hostCores ? ` (WSL2/Docker cap on ${cpuSnap.hostCores}-core host)` : ''}.`
+        );
+      }
+
+      const otherCommitted = this.db
+        .listInstances()
+        .filter(
+          (other) =>
+            other.id !== params.excludeInstanceId &&
+            other.runtime === 'docker' &&
+            (other.status === 'running' || other.status === 'starting' || other.status === 'installing') &&
+            typeof other.cpuLimitCores === 'number' &&
+            other.cpuLimitCores > 0
+        )
+        .reduce((sum, other) => sum + (other.cpuLimitCores ?? 0), 0);
+
+      const projectedCommitted = Number((otherCommitted + params.cpuLimitCores).toFixed(2));
+      if (params.cpuLimitCores > usableBudget + 0.001) {
+        warning = `CPU cap for "${params.instanceName}" (${formatCpuCoresValue(params.cpuLimitCores)} cores) exceeds your ${usableBudget} core usable server budget (${cpuSnap.effectiveCores} available minus ${settings.hostCpuReserveCores} OS reserve).`;
+      } else if (projectedCommitted > usableBudget + 0.001) {
+        warning = `Starting or capping "${params.instanceName}" (${formatCpuCoresValue(params.cpuLimitCores)} cores) brings committed Docker CPU caps to ${projectedCommitted} cores across your ${usableBudget} core usable budget (${cpuSnap.effectiveCores} available minus ${settings.hostCpuReserveCores} OS reserve).`;
+      }
+
+      if (warning && params.enforceReserve && settings.enforceCpuReserveGuardrail) {
+        throw new GuardrailError(warning);
+      }
+    }
+
+    return { warning, cpuSnap, usableBudget };
+  }
+
+  async updateInstanceCpuResources(
+    idOrSlug: string,
+    input: UpdateInstanceCpuInput,
+    actor = 'admin'
+  ): Promise<{ instance: ServerInstance; appliedLive: boolean; warning: string | null }> {
+    const existing = this.db.getInstanceBySlugOrId(idOrSlug);
+    if (!existing) {
+      throw new Error(`Server instance "${idOrSlug}" not found.`);
+    }
+    if (existing.runtime !== 'docker') {
+      throw new Error(
+        `CPU core caps and priority presets require the Docker runtime. "${existing.name}" is currently using Local Native.`
+      );
+    }
+    if (existing.status === 'installing' || existing.status === 'stopping') {
+      throw new GuardrailError(
+        `Wait for "${existing.name}" to finish ${existing.status} before changing CPU limits.`
+      );
+    }
+
+    const nextCpuLimitCores =
+      input.cpuLimitCores !== undefined ? input.cpuLimitCores : (existing.cpuLimitCores ?? null);
+    const nextCpuPriority: CpuPriority = input.cpuPriority ?? existing.cpuPriority ?? 'normal';
+
+    const isActive = existing.status === 'running' || existing.status === 'starting';
+    const isIncreasingCap =
+      nextCpuLimitCores != null &&
+      (existing.cpuLimitCores == null || nextCpuLimitCores > existing.cpuLimitCores);
+    const { warning } = await this.evaluateDockerCpuGuardrail({
+      cpuLimitCores: nextCpuLimitCores,
+      excludeInstanceId: existing.id,
+      instanceName: existing.name,
+      enforceReserve: isActive && isIncreasingCap,
+    });
+
+    let appliedLive = false;
+    if (isActive) {
+      const adapter = await this.runtimeManager.resolveAdapter(existing.runtime);
+      if (adapter.updateCpuResources) {
+        const res = await adapter.updateCpuResources(
+          {
+            ...existing,
+            cpuLimitCores: nextCpuLimitCores,
+            cpuPriority: nextCpuPriority,
+          },
+          (line) => this.appendLog(existing.id, line)
+        );
+        appliedLive = res.appliedLive;
+      }
+    }
+
+    const updated = this.db.updateInstance(existing.id, {
+      cpuLimitCores: nextCpuLimitCores,
+      cpuPriority: nextCpuPriority,
+    });
+    if (!updated) {
+      throw new Error('Failed to update instance CPU configuration.');
+    }
+
+    const prevSummary = formatCpuLimitSummary(existing.cpuLimitCores, existing.cpuPriority);
+    const nextSummary = formatCpuLimitSummary(updated.cpuLimitCores, updated.cpuPriority);
+    this.db.addAuditLog({
+      actor,
+      source: 'web',
+      action: 'instance.cpu',
+      instanceId: updated.id,
+      details: `Updated CPU for ${updated.name}: ${prevSummary} -> ${nextSummary} (${appliedLive ? 'applied live' : 'saved for next start'})`,
+    });
+
+    const enriched = this.enrichInstance(updated);
+    this.emit('instance:update', enriched);
+    return { instance: enriched, appliedLive, warning };
   }
 
   private getBackupFilePath(instanceId: string, filename: string): string {

@@ -1,12 +1,17 @@
 import crypto from 'node:crypto';
+import os from 'node:os';
 import {
   buildConnectStepsForDisplay,
+  computeCpuUsageMetrics,
+  CPU_PRIORITY_LABELS,
+  formatCpuLimitSummary,
   type ConnectionModeKind,
   type CurseForgeModpackSummary,
   type DiscordCreateRequest,
   type DiscordCreateRequestReason,
   type GameTemplate,
   type HostMetrics,
+  type InstanceRuntimeStats,
   type MinecraftCrashAnalysis,
   type PublicHostSource,
   type RamRecommendation,
@@ -25,6 +30,28 @@ import {
   formatDownloadCountCompact,
   resolveDiscordModpackInput,
 } from './modpack-resolver.js';
+
+function formatDiscordCpuField(inst: ServerInstance, stats: InstanceRuntimeStats | null | undefined): string {
+  if (stats && inst.status === 'running') {
+    const metrics = computeCpuUsageMetrics({
+      cpuPercent: stats.cpuPercent,
+      cpuLimitCores: inst.cpuLimitCores,
+      effectiveHostCores: Math.max(1, os.cpus().length),
+      runtime: inst.runtime,
+    });
+    if (inst.runtime === 'docker') {
+      const prioritySuffix =
+        inst.cpuPriority && inst.cpuPriority !== 'normal' ? ` • ${CPU_PRIORITY_LABELS[inst.cpuPriority]}` : '';
+      return inst.cpuLimitCores != null
+        ? `${metrics.headline} (${metrics.barPercent}%)${prioritySuffix}`
+        : `${metrics.headline} (Unlimited)${prioritySuffix}`;
+    }
+    return metrics.headline;
+  }
+  return inst.runtime === 'docker'
+    ? formatCpuLimitSummary(inst.cpuLimitCores, inst.cpuPriority)
+    : 'Unbounded (Native)';
+}
 
 export interface DiscordActorContext {
   userId: string;
@@ -942,6 +969,17 @@ export class DiscordCommandHandler {
         value: stats.memoryMb > 0 ? `${stats.memoryMb} MB` : `${inst.memoryLimitMb} MB cap`,
         inline: true,
       });
+      fields.push({
+        name: 'CPU',
+        value: formatDiscordCpuField(inst, stats),
+        inline: true,
+      });
+    } else if (inst.runtime === 'docker') {
+      fields.push({
+        name: 'CPU Cap',
+        value: formatCpuLimitSummary(inst.cpuLimitCores, inst.cpuPriority),
+        inline: true,
+      });
     }
 
     const leaseLabel = formatLeaseStatusLabel(inst, template);
@@ -1549,7 +1587,12 @@ export class DiscordCommandHandler {
       } else if (inst.status === 'error' && inst.lastError) {
         details.push(truncateDiscordText(inst.lastError, 90));
       } else {
-        details.push(`${tpl?.shortName ?? inst.gameId} • ${Math.round(inst.memoryLimitMb / 1024)} GB RAM`);
+        const cpuSuffix =
+          inst.runtime === 'docker' &&
+          (inst.cpuLimitCores != null || (inst.cpuPriority && inst.cpuPriority !== 'normal'))
+            ? ` • CPU: ${formatCpuLimitSummary(inst.cpuLimitCores, inst.cpuPriority)}`
+            : '';
+        details.push(`${tpl?.shortName ?? inst.gameId} • ${Math.round(inst.memoryLimitMb / 1024)} GB RAM${cpuSuffix}`);
       }
 
       return {
@@ -1851,6 +1894,7 @@ export class DiscordCommandHandler {
             : `${stats.playerCount}/${stats.maxPlayers ?? '?'}`
           : 'Query unavailable';
       fields.push({ name: 'Players', value: playersStr, inline: true });
+      fields.push({ name: 'CPU', value: formatDiscordCpuField(inst, stats), inline: true });
       fields.push({ name: joinSummary.name, value: joinSummary.value, inline: false });
 
       const leaseLabel = formatLeaseStatusLabel(inst, template);
@@ -1864,9 +1908,11 @@ export class DiscordCommandHandler {
     } else if (effectiveStatus === 'error' && inst.lastError) {
       fields.push({ name: 'Last Error', value: truncateDiscordText(inst.lastError, 500), inline: false });
     } else {
+      const cpuSuffix =
+        inst.runtime === 'docker' ? ` • CPU: ${formatCpuLimitSummary(inst.cpuLimitCores, inst.cpuPriority)}` : '';
       fields.push({
         name: 'Resources',
-        value: `${template?.resources.minRamGb ?? '?'} GB min RAM • ${inst.memoryLimitMb} MB cap`,
+        value: `${template?.resources.minRamGb ?? '?'} GB min RAM • ${inst.memoryLimitMb} MB cap${cpuSuffix}`,
         inline: true,
       });
     }
@@ -2574,6 +2620,15 @@ export class DiscordCommandHandler {
             fields: [
               { name: 'Game', value: template.name, inline: true },
               { name: 'Memory Cap', value: `${Math.round(booted.memoryLimitMb / 1024)} GB`, inline: true },
+              ...(booted.runtime === 'docker'
+                ? [
+                    {
+                      name: 'CPU Cap',
+                      value: formatCpuLimitSummary(booted.cpuLimitCores, booted.cpuPriority),
+                      inline: true,
+                    },
+                  ]
+                : []),
               { name: 'Status', value: bootError ? '⚫ OFFLINE' : '🟢 ONLINE', inline: true },
             ],
           },
@@ -3610,7 +3665,12 @@ export class DiscordCommandHandler {
       inst.status === 'running' && inst.stats
         ? `${(inst.stats.memoryMb / 1024).toFixed(1)}/${(inst.memoryLimitMb / 1024).toFixed(1)} GB (${health.usagePercent}%)`
         : `${Math.round(inst.memoryLimitMb / 1024)} GB cap`;
-    const cpuStr = inst.status === 'running' && inst.stats ? `${inst.stats.cpuPercent.toFixed(1)}%` : '0%';
+    const cpuStr =
+      inst.runtime === 'docker'
+        ? formatDiscordCpuField(inst, inst.stats)
+        : inst.status === 'running' && inst.stats
+          ? `${inst.stats.cpuPercent.toFixed(1)}%`
+          : '0%';
     const playersStr =
       inst.status === 'running' && inst.stats
         ? inst.stats.playerCount !== null && inst.stats.playerCount !== undefined

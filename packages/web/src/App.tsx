@@ -711,6 +711,7 @@ export function App() {
           <InstanceDetailPage
             instanceId={selectedInstanceId}
             instanceSummary={instances.find((i) => i.id === selectedInstanceId) ?? null}
+            allInstances={instances}
             catalog={catalog}
             metrics={metrics}
             liveLogs={liveLogsByInstance[selectedInstanceId] ?? []}

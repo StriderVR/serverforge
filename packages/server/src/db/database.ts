@@ -4,6 +4,7 @@ import type {
   AuditLogEntry,
   BackupPolicy,
   BackupRecord,
+  CpuPriority,
   CrashSummary,
   DiscordCreateRequest,
   DiscordCreateRequestReason,
@@ -20,6 +21,18 @@ import type {
 } from '@serverforge/shared';
 import { BackupPolicySchema, SystemSettingsSchema } from '@serverforge/shared';
 import type { SecretVault } from '../services/secret-vault.js';
+
+function normalizeCpuLimitCores(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.round(num * 100) / 100;
+}
+
+function normalizeCpuPriority(val: unknown): CpuPriority {
+  if (val === 'low' || val === 'high' || val === 'normal') return val;
+  return 'normal';
+}
 
 export interface UserRecord {
   id: string;
@@ -149,6 +162,8 @@ export class AppDatabase {
         ports_json TEXT NOT NULL,
         config_json TEXT NOT NULL,
         memory_limit_mb INTEGER NOT NULL,
+        cpu_limit_cores REAL,
+        cpu_priority TEXT NOT NULL DEFAULT 'normal',
         auto_start INTEGER NOT NULL DEFAULT 0,
         auto_restart_on_crash INTEGER NOT NULL DEFAULT 1,
         discord_enabled INTEGER NOT NULL DEFAULT 1,
@@ -304,6 +319,12 @@ export class AppDatabase {
     }
     if (!colNames.has('flag_json')) {
       this.db.exec('ALTER TABLE instances ADD COLUMN flag_json TEXT;');
+    }
+    if (!colNames.has('cpu_limit_cores')) {
+      this.db.exec('ALTER TABLE instances ADD COLUMN cpu_limit_cores REAL;');
+    }
+    if (!colNames.has('cpu_priority')) {
+      this.db.exec("ALTER TABLE instances ADD COLUMN cpu_priority TEXT NOT NULL DEFAULT 'normal';");
     }
   }
 
@@ -627,6 +648,8 @@ export class AppDatabase {
       ports: JSON.parse(String(row.ports_json)),
       config,
       memoryLimitMb: Number(row.memory_limit_mb),
+      cpuLimitCores: normalizeCpuLimitCores(row.cpu_limit_cores),
+      cpuPriority: normalizeCpuPriority(row.cpu_priority),
       autoStart: Boolean(row.auto_start),
       autoRestartOnCrash: row.auto_restart_on_crash === undefined ? true : Boolean(row.auto_restart_on_crash),
       discordEnabled: Boolean(row.discord_enabled),
@@ -668,6 +691,8 @@ export class AppDatabase {
   createInstance(instance: ServerInstance): ServerInstance {
     const policy = BackupPolicySchema.parse(instance.backupPolicy ?? {});
     const upnpMode: UpnpMode = instance.upnpMode ?? 'inherit';
+    const cpuLimitCores = normalizeCpuLimitCores(instance.cpuLimitCores);
+    const cpuPriority = normalizeCpuPriority(instance.cpuPriority);
     const storedConfig = this.secretVault
       ? this.secretVault.encryptInstanceConfig(instance.config, instance.slug)
       : instance.config;
@@ -675,10 +700,10 @@ export class AppDatabase {
       .prepare(
         `INSERT INTO instances (
           id, slug, name, game_id, runtime, status, ports_json, config_json,
-          memory_limit_mb, auto_start, auto_restart_on_crash, discord_enabled, upnp_mode,
-          container_id, external_dir, launch_script, last_error, last_crash_json, flag_json,
-          backup_policy_json, created_at, updated_at, last_started_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          memory_limit_mb, cpu_limit_cores, cpu_priority, auto_start, auto_restart_on_crash,
+          discord_enabled, upnp_mode, container_id, external_dir, launch_script, last_error,
+          last_crash_json, flag_json, backup_policy_json, created_at, updated_at, last_started_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         instance.id,
@@ -690,6 +715,8 @@ export class AppDatabase {
         JSON.stringify(instance.ports),
         JSON.stringify(storedConfig),
         instance.memoryLimitMb,
+        cpuLimitCores,
+        cpuPriority,
         instance.autoStart ? 1 : 0,
         instance.autoRestartOnCrash === false ? 0 : 1,
         instance.discordEnabled ? 1 : 0,
@@ -707,6 +734,8 @@ export class AppDatabase {
       );
     return {
       ...instance,
+      cpuLimitCores,
+      cpuPriority,
       autoRestartOnCrash: instance.autoRestartOnCrash === false ? false : true,
       upnpMode,
       lastCrash: instance.lastCrash ?? null,
@@ -724,6 +753,8 @@ export class AppDatabase {
       ports: Record<string, number>;
       config: Record<string, string | number | boolean>;
       memoryLimitMb: number;
+      cpuLimitCores: number | null;
+      cpuPriority: CpuPriority;
       autoStart: boolean;
       autoRestartOnCrash: boolean;
       discordEnabled: boolean;
@@ -750,6 +781,8 @@ export class AppDatabase {
     const policy = BackupPolicySchema.parse(updated.backupPolicy ?? {});
     updated.backupPolicy = policy;
     updated.upnpMode = updated.upnpMode ?? 'inherit';
+    updated.cpuLimitCores = normalizeCpuLimitCores(updated.cpuLimitCores);
+    updated.cpuPriority = normalizeCpuPriority(updated.cpuPriority);
 
     const storedConfig = this.secretVault
       ? this.secretVault.encryptInstanceConfig(updated.config, updated.slug)
@@ -759,10 +792,10 @@ export class AppDatabase {
       .prepare(
         `UPDATE instances SET
           name = ?, runtime = ?, status = ?, ports_json = ?, config_json = ?,
-          memory_limit_mb = ?, auto_start = ?, auto_restart_on_crash = ?, discord_enabled = ?,
-          upnp_mode = ?, container_id = ?, external_dir = ?, launch_script = ?,
-          last_error = ?, last_crash_json = ?, flag_json = ?, backup_policy_json = ?,
-          updated_at = ?, last_started_at = ?
+          memory_limit_mb = ?, cpu_limit_cores = ?, cpu_priority = ?, auto_start = ?,
+          auto_restart_on_crash = ?, discord_enabled = ?, upnp_mode = ?, container_id = ?,
+          external_dir = ?, launch_script = ?, last_error = ?, last_crash_json = ?,
+          flag_json = ?, backup_policy_json = ?, updated_at = ?, last_started_at = ?
          WHERE id = ?`
       )
       .run(
@@ -772,6 +805,8 @@ export class AppDatabase {
         JSON.stringify(updated.ports),
         JSON.stringify(storedConfig),
         updated.memoryLimitMb,
+        updated.cpuLimitCores,
+        updated.cpuPriority,
         updated.autoStart ? 1 : 0,
         updated.autoRestartOnCrash === false ? 0 : 1,
         updated.discordEnabled ? 1 : 0,

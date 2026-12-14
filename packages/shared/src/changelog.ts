@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.5',
+    title: 'Docker CPU Core Caps, Scheduler Priority, Live Tuning & Host OS Reserve Guardrails',
+    summary:
+      'Gives you direct control over how much CPU your Docker game servers can consume, lets you tune both hard core caps and relative priority live without restarting running containers, protects Windows/Linux host responsiveness with configurable OS reserve guardrails, and accounts for WSL2/Docker Engine vCPU limits.',
+    added: [
+      'Per-Server Docker CPU Core Caps & Scheduler Priority: limit any Docker game server from 0.25 to 128 vCPUs (or leave Unlimited) using Linux CFS quotas (CpuPeriod + CpuQuota) and assign Low (512), Normal (1024), or High (2048) CPU contention priority shares across Deploy, Config, and Settings.',
+      'Restart-Free Live CPU Tuning (PATCH /api/instances/:id/cpu): click "Tune CPU Live" directly in the Server Detail telemetry strip or edit Docker CPU Allocation in the Config tab to change core caps or clear limits back to Unlimited live while players stay connected.',
+      'Segmented Host CPU Allocation Bar & Contention Preview: Overview, Instance Detail, Deploy, and Settings show a live CpuBudgetBar breaking down committed container vCPUs, available headroom, and Host OS reserve, plus a scheduler share split preview whenever multiple Docker servers run together.',
+      'Host OS CPU Reserve & Default Guardrails (Settings -> General & Guardrails): configure Host OS CPU Reserve (default 1 core), default CPU cap/priority for newly deployed Docker servers, and toggle soft warning vs hard blocking (enforceCpuReserveGuardrail), with automatic Docker Engine NCPU detection for WSL2 .wslconfig limits.',
+    ],
+    changed: [
+      'Live Usage Bars & Discord CPU Visibility: Server CPU tiles on Overview and Instance Detail render cores used vs. cap with near-cap throttling indicators, while Discord /server status embeds, persistent status panels, control cards, and the Admin Server Inspector surface Docker CPU usage, caps, and priority weights.',
+    ],
+  },
+  {
     version: '1.12.4',
     title: 'Unified Discord Admin Control Hub, 4-Tab Server Inspector & Post-Reset Splash Re-Anchoring',
     summary:
