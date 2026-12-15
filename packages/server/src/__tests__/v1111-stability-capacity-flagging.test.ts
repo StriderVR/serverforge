@@ -129,6 +129,16 @@ describe('ServerForge v1.11.1 — Stability, Smart Capacity, Flagging & CurseFor
     const sf = await createServerForgeApp({ dataDir, runtimeMode: 'mock', discordToken: '' });
     try {
       sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
+      sf.db.saveSettings({
+        discordEveryonePermissions: {
+          launch: true,
+          extend: true,
+          create: false,
+          stop: false,
+          flag: true,
+          admin: false,
+        },
+      });
       const inst = sf.orchestrator.createInstance({
         name: 'Community SMP',
         gameId: 'minecraft',
@@ -226,6 +236,16 @@ describe('ServerForge v1.11.1 — Stability, Smart Capacity, Flagging & CurseFor
     const dataDir = makeTempDir('sf-v1111-flag-');
     const sf = await createServerForgeApp({ dataDir, runtimeMode: 'mock', discordToken: '' });
     try {
+      sf.db.saveSettings({
+        discordEveryonePermissions: {
+          launch: true,
+          extend: true,
+          create: false,
+          stop: false,
+          flag: true,
+          admin: false,
+        },
+      });
       const inst = sf.orchestrator.createInstance({
         name: 'Modded World',
         gameId: 'minecraft',

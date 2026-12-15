@@ -854,6 +854,43 @@ maintenance:
       expect(stoppedStatus.instanceIdForButtons).toBeUndefined();
       expect(stoppedStatus.guideInstanceId).toBe(mc.id);
 
+      // Default @everyone is locked down — bare user gets ephemeral Permission Denied on sf:guide & /server guide
+      const deniedBtnReply = vi.fn().mockResolvedValue(undefined);
+      await sf.discord.handleButtonInteraction({
+        customId: `sf:guide:${mc.id}`,
+        channelId: 'ch-1',
+        user: { id: 'u-friend', username: 'Friend', tag: 'Friend' },
+        member: { roles: { cache: new Map() } },
+        memberPermissions: { has: () => false },
+        reply: deniedBtnReply,
+      } as unknown as ButtonInteraction);
+      expect(deniedBtnReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
+
+      const deniedSlashReply = vi.fn().mockResolvedValue(undefined);
+      await sf.discord.handleSlashCommand({
+        channelId: 'ch-1',
+        user: { id: 'u-friend', username: 'Friend', tag: 'Friend' },
+        member: { roles: { cache: new Map() } },
+        memberPermissions: { has: () => false },
+        options: {
+          getSubcommand: () => 'guide',
+          getString: (optName: string) => (optName === 'name' ? mc.slug : null),
+        },
+        reply: deniedSlashReply,
+      } as unknown as ChatInputCommandInteraction);
+      expect(deniedSlashReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
+
+      // Grant player role to u-friend and verify sf:guide button & /server guide command
+      sf.db.saveSettings({
+        discordRolePermissions: [
+          {
+            roleId: 'role-gamers',
+            roleName: 'Gamers',
+            permissions: { launch: true, extend: true, create: false, stop: false, flag: true, admin: false },
+          },
+        ],
+      });
+
       // Simulate clicking sf:guide:<id> button on Live Status Panel / status card
       const deferReply = vi.fn().mockResolvedValue(undefined);
       const editReply = vi.fn().mockResolvedValue(undefined);
@@ -864,7 +901,7 @@ maintenance:
         customId: `sf:guide:${mc.id}`,
         channelId: 'ch-1',
         user: { id: 'u-friend', username: 'Friend', tag: 'Friend' },
-        member: { roles: { cache: new Map() } },
+        member: { roles: { cache: new Map([['role-gamers', { id: 'role-gamers' }]]) } },
         memberPermissions: { has: () => false },
         deferReply,
         editReply,
@@ -890,7 +927,7 @@ maintenance:
       const mockSlashInteraction = {
         channelId: 'ch-1',
         user: { id: 'u-friend', username: 'Friend', tag: 'Friend' },
-        member: { roles: { cache: new Map() } },
+        member: { roles: { cache: new Map([['role-gamers', { id: 'role-gamers' }]]) } },
         memberPermissions: { has: () => false },
         options: {
           getSubcommand: () => 'guide',

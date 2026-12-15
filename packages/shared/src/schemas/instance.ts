@@ -323,11 +323,11 @@ export type DiscordRolePermissionFlags = z.infer<typeof DiscordRolePermissionFla
 export type DiscordPermissionKey = keyof DiscordRolePermissionFlags;
 
 export const DEFAULT_DISCORD_EVERYONE_PERMISSIONS: DiscordRolePermissionFlags = {
-  launch: true,
-  extend: true,
+  launch: false,
+  extend: false,
   create: false,
   stop: false,
-  flag: true,
+  flag: false,
   admin: false,
 };
 

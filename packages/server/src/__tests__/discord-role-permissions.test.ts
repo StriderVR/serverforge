@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
+  AutocompleteInteraction,
   ButtonInteraction,
   ChatInputCommandInteraction,
   ModalSubmitInteraction,
@@ -12,11 +13,13 @@ import { DEFAULT_DISCORD_EVERYONE_PERMISSIONS } from '@serverforge/shared';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
 import {
   buildPermissionDeniedOutcome,
+  hasAnyDiscordInteractionAccess,
   hasDiscordAdminAccess,
   hasDiscordBootAccess,
   hasDiscordCreateAccess,
   hasDiscordExtendAccess,
   hasDiscordFlagAccess,
+  hasDiscordServerCardAccess,
   resolveDiscordPermissions,
   type DiscordActorContext,
 } from '../discord/discord-handlers.js';
@@ -145,10 +148,22 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
     }
   });
 
-  it('enforces default @everyone permissions: view/launch/extend/flag allowed, Create New Server & Stop hard-blocked', async () => {
+  it('locks down @everyone by default across all Splash Screen buttons & /server commands, while permitting configured player roles', async () => {
     const sf = await makeApp();
     sf.db.saveSettings({
       discordRolePermissions: [
+        {
+          roleId: 'role-player',
+          roleName: 'Gamers',
+          permissions: {
+            launch: true,
+            extend: true,
+            create: false,
+            stop: false,
+            flag: true,
+            admin: false,
+          },
+        },
         {
           roleId: 'role-server-forger',
           roleName: 'Server Forger',
@@ -172,24 +187,156 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
       startImmediately: false,
     });
 
-    const member = makeActor('u-member', 'RegularMember', ['role-regular'], false);
+    const unprivileged = makeActor('u-guest', 'GuestMember', ['role-regular'], false);
+    const player = makeActor('u-member', 'RegularMember', ['role-player'], false);
     const settings = sf.db.getSettings(sf.config.publicHost);
 
+    // Default @everyone has ALL 6 flags OFF
+    expect(DEFAULT_DISCORD_EVERYONE_PERMISSIONS).toEqual({
+      launch: false,
+      extend: false,
+      create: false,
+      stop: false,
+      flag: false,
+      admin: false,
+    });
     expect(settings.discordEveryonePermissions).toEqual(DEFAULT_DISCORD_EVERYONE_PERMISSIONS);
-    expect(hasDiscordBootAccess(member, settings)).toBe(true);
-    expect(hasDiscordExtendAccess(member, settings)).toBe(true);
-    expect(hasDiscordFlagAccess(member, settings)).toBe(true);
-    expect(hasDiscordCreateAccess(member, settings)).toBe(false);
-    expect(hasDiscordAdminAccess(member, settings)).toBe(false);
+    expect(hasAnyDiscordInteractionAccess(unprivileged, settings)).toBe(false);
+    expect(hasDiscordServerCardAccess(unprivileged, settings)).toBe(false);
+    expect(hasDiscordBootAccess(unprivileged, settings)).toBe(false);
+    expect(hasDiscordExtendAccess(unprivileged, settings)).toBe(false);
+    expect(hasDiscordFlagAccess(unprivileged, settings)).toBe(false);
+    expect(hasDiscordCreateAccess(unprivileged, settings)).toBe(false);
+    expect(hasDiscordAdminAccess(unprivileged, settings)).toBe(false);
 
-    // Regular member can open Launch Picker, select server, start it, and click How to Connect
-    const launchPicker = sf.discord.handler.buildLaunchPickerPayload(member, 0);
-    expect(launchPicker.selectMenu?.options.map((o) => o.value)).toEqual([mc.id]);
+    // Splash screen remains readable in channel and notes authorized roles
+    const splash = sf.discord.handler.buildStatusPanelPayload(0);
+    expect(splash.description).toContain('authorized roles only');
 
-    const startRes = await sf.discord.handler.handleStart(member, mc.id);
+    // ALL Splash Screen buttons & picker interactions are hard-blocked for unprivileged users
+    const blockedButtonIds = [
+      'sf:launch_open',
+      'sf:launch_page:1',
+      'sf:create_open',
+      'sf:panel_refresh',
+      'sf:panel_page:1',
+      `sf:card_open:${mc.id}`,
+      `sf:card_start:${mc.id}`,
+      `sf:card_guide:${mc.id}`,
+      `sf:card_back:${mc.id}`,
+      `sf:card_refresh:${mc.id}`,
+      `sf:guide:${mc.id}`,
+    ];
+    for (const cid of blockedButtonIds) {
+      const replyFn = vi.fn().mockResolvedValue(undefined);
+      const deferFn = vi.fn().mockResolvedValue(undefined);
+      const updateFn = vi.fn().mockResolvedValue(undefined);
+      await sf.discord.handleButtonInteraction({
+        customId: cid,
+        channelId: 'ch-app',
+        user: { id: 'u-guest', username: 'GuestMember', tag: 'GuestMember' },
+        ...makeDiscordMember(['role-regular'], false),
+        reply: replyFn,
+        deferUpdate: deferFn,
+        deferReply: deferFn,
+        update: updateFn,
+      } as unknown as ButtonInteraction);
+      expect(deferFn).not.toHaveBeenCalled();
+      expect(updateFn).not.toHaveBeenCalled();
+      expect(replyFn).toHaveBeenCalledTimes(1);
+      const callArg = replyFn.mock.calls[0][0] as {
+        ephemeral: boolean;
+        embeds: Array<{ toJSON(): { title?: string; description?: string } }>;
+      };
+      expect(callArg.ephemeral).toBe(true);
+      expect(callArg.embeds[0].toJSON().title).toBe('Permission Denied');
+    }
+
+    // Raw select menus & modals & /server commands & autocomplete are blocked for unprivileged users
+    const serverPickReply = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleSelectMenuInteraction({
+      customId: 'sf:select_server',
+      channelId: 'ch-app',
+      values: [mc.id],
+      user: { id: 'u-guest', username: 'GuestMember', tag: 'GuestMember' },
+      ...makeDiscordMember(['role-regular'], false),
+      reply: serverPickReply,
+    } as unknown as StringSelectMenuInteraction);
+    expect(serverPickReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
+
+    const createPickReply = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleSelectMenuInteraction({
+      customId: 'sf:create_game_pick',
+      channelId: 'ch-app',
+      values: ['factorio'],
+      user: { id: 'u-guest', username: 'GuestMember', tag: 'GuestMember' },
+      ...makeDiscordMember(['role-regular'], false),
+      reply: createPickReply,
+    } as unknown as StringSelectMenuInteraction);
+    expect(createPickReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
+
+    const modalReply = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleModalSubmitInteraction({
+      customId: 'sf:modal_create:factorio',
+      channelId: 'ch-app',
+      user: { id: 'u-guest', username: 'GuestMember', tag: 'GuestMember' },
+      ...makeDiscordMember(['role-regular'], false),
+      fields: { getTextInputValue: () => 'Sneaky Factory' },
+      reply: modalReply,
+    } as unknown as ModalSubmitInteraction);
+    expect(modalReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
+
+    for (const sub of ['list', 'status', 'guide', 'start', 'create'] as const) {
+      const slashReply = vi.fn().mockResolvedValue(undefined);
+      await sf.discord.handleSlashCommand({
+        channelId: 'ch-app',
+        user: { id: 'u-guest', username: 'GuestMember', tag: 'GuestMember' },
+        ...makeDiscordMember(['role-regular'], false),
+        options: {
+          getSubcommand: () => sub,
+          getString: () => mc.slug,
+        },
+        reply: slashReply,
+      } as unknown as ChatInputCommandInteraction);
+      expect(slashReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
+    }
+
+    const autoRespond = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleAutocompleteInteraction({
+      user: { id: 'u-guest', username: 'GuestMember', tag: 'GuestMember' },
+      ...makeDiscordMember(['role-regular'], false),
+      options: { getFocused: () => ({ name: 'name', value: '' }) },
+      respond: autoRespond,
+    } as unknown as AutocompleteInteraction);
+    expect(autoRespond).toHaveBeenCalledWith([]);
+
+    // Member with player role CAN open Launch Picker, Refresh, select server, start it, and click How to Connect
+    expect(hasAnyDiscordInteractionAccess(player, settings)).toBe(true);
+    expect(hasDiscordServerCardAccess(player, settings)).toBe(true);
+    expect(hasDiscordBootAccess(player, settings)).toBe(true);
+    expect(hasDiscordExtendAccess(player, settings)).toBe(true);
+    expect(hasDiscordFlagAccess(player, settings)).toBe(true);
+    expect(hasDiscordCreateAccess(player, settings)).toBe(false);
+
+    const playerLaunchReply = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleButtonInteraction({
+      customId: 'sf:launch_open',
+      channelId: 'ch-app',
+      user: { id: 'u-member', username: 'RegularMember', tag: 'RegularMember' },
+      ...makeDiscordMember(['role-player'], false),
+      reply: playerLaunchReply,
+    } as unknown as ButtonInteraction);
+    expect(playerLaunchReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ephemeral: true,
+        embeds: expect.arrayContaining([expect.anything()]),
+      })
+    );
+
+    const startRes = await sf.discord.handler.handleStart(player, mc.id);
     expect(startRes.ok).toBe(true);
 
-    const card = sf.discord.handler.buildServerCardPayload(member, mc.id);
+    const card = sf.discord.handler.buildServerCardPayload(player, mc.id);
     const cardButtons = card.buttonRows.flat().map((b) => b.customId);
     expect(cardButtons).toContain(`sf:card_guide:${mc.id}`);
     expect(cardButtons).toContain(`sf:card_refresh:${mc.id}`);
@@ -197,16 +344,15 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
     expect(cardButtons).toContain(`sf:card_flag_modal:${mc.id}`);
     expect(cardButtons).not.toContain(`sf:card_stop:${mc.id}`);
 
-    // Clicking Create New Server button is hard-blocked ephemerally and mentions <@&role-server-forger>
+    // Player role WITHOUT create is still hard-blocked on Create New Server & cites <@&role-server-forger>
     const createOpenReply = vi.fn().mockResolvedValue(undefined);
     await sf.discord.handleButtonInteraction({
       customId: 'sf:create_open',
       channelId: 'ch-app',
       user: { id: 'u-member', username: 'RegularMember', tag: 'RegularMember' },
-      ...makeDiscordMember(['role-regular'], false),
+      ...makeDiscordMember(['role-player'], false),
       reply: createOpenReply,
     } as unknown as ButtonInteraction);
-    expect(createOpenReply).toHaveBeenCalledTimes(1);
     const openCall = createOpenReply.mock.calls[0][0] as {
       ephemeral: boolean;
       embeds: Array<{ toJSON(): { title?: string; description?: string } }>;
@@ -215,44 +361,21 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
     expect(openCall.embeds[0].toJSON().title).toBe('Permission Denied');
     expect(openCall.embeds[0].toJSON().description).toContain('<@&role-server-forger>');
 
-    // Raw select menu, modal submit, and /server create are also hard-blocked without queuing approval
-    const selectReply = vi.fn().mockResolvedValue(undefined);
-    await sf.discord.handleSelectMenuInteraction({
-      customId: 'sf:create_game_pick',
-      channelId: 'ch-app',
-      values: ['factorio'],
+    // Autocomplete returns choices for player role
+    const playerAuto = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleAutocompleteInteraction({
       user: { id: 'u-member', username: 'RegularMember', tag: 'RegularMember' },
-      ...makeDiscordMember(['role-regular'], false),
-      reply: selectReply,
-    } as unknown as StringSelectMenuInteraction);
-    expect(selectReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
-
-    const modalReply = vi.fn().mockResolvedValue(undefined);
-    await sf.discord.handleModalSubmitInteraction({
-      customId: 'sf:modal_create:factorio',
-      channelId: 'ch-app',
-      user: { id: 'u-member', username: 'RegularMember', tag: 'RegularMember' },
-      ...makeDiscordMember(['role-regular'], false),
-      fields: { getTextInputValue: () => 'Sneaky Factory' },
-      reply: modalReply,
-    } as unknown as ModalSubmitInteraction);
-    expect(modalReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
-
-    const slashCreateReply = vi.fn().mockResolvedValue(undefined);
-    await sf.discord.handleSlashCommand({
-      channelId: 'ch-app',
-      user: { id: 'u-member', username: 'RegularMember', tag: 'RegularMember' },
-      ...makeDiscordMember(['role-regular'], false),
-      options: { getSubcommand: () => 'create' },
-      reply: slashCreateReply,
-    } as unknown as ChatInputCommandInteraction);
-    expect(slashCreateReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
+      ...makeDiscordMember(['role-player'], false),
+      options: { getFocused: () => ({ name: 'name', value: '' }) },
+      respond: playerAuto,
+    } as unknown as AutocompleteInteraction);
+    expect(playerAuto.mock.calls[0][0]).toHaveLength(1);
 
     // Zero approval queue spam generated
     expect(sf.db.listDiscordCreateRequests('pending')).toHaveLength(0);
 
-    // Stop is denied for regular member
-    const stopRes = await sf.discord.handler.handleStop(member, mc.id);
+    // Stop is denied for player role
+    const stopRes = await sf.discord.handler.handleStop(player, mc.id);
     expect(stopRes.ok).toBe(false);
     expect(stopRes.title).toBe('Permission Denied');
   });
@@ -281,7 +404,19 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
     const forger = makeActor('u-forger', 'Builder', ['role-server-forger'], false);
     const settings = sf.db.getSettings(sf.config.publicHost);
     expect(hasDiscordCreateAccess(forger, settings)).toBe(true);
+    expect(hasDiscordServerCardAccess(forger, settings)).toBe(false);
     expect(hasDiscordAdminAccess(forger, settings)).toBe(false);
+
+    // Create-only role is blocked from sf:launch_open (needs launch/extend/stop/flag or admin)
+    const launchDeniedReply = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleButtonInteraction({
+      customId: 'sf:launch_open',
+      channelId: 'ch-app',
+      user: { id: 'u-forger', username: 'Builder', tag: 'Builder' },
+      ...makeDiscordMember(['role-server-forger'], false),
+      reply: launchDeniedReply,
+    } as unknown as ButtonInteraction);
+    expect(launchDeniedReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
 
     // Clicking sf:create_open opens the Step 1 Game Picker ephemerally
     const createOpenReply = vi.fn().mockResolvedValue(undefined);
@@ -460,12 +595,49 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
     expect(buildPermissionDeniedOutcome('create', 'create new servers', settings).description).toContain(
       '<@&role-admin>'
     );
+
+    // extractActor reads raw member._roles even when role cache misses it, and excludes guild @everyone ID
+    const rawRoleReply = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleButtonInteraction({
+      customId: 'sf:launch_open',
+      channelId: 'ch-app',
+      guildId: 'guild-1',
+      user: { id: 'u-raw', username: 'RawRole', tag: 'RawRole' },
+      member: {
+        _roles: ['role-launcher'],
+        roles: { cache: new Map([['guild-1', { id: 'guild-1' }]]) },
+      },
+      memberPermissions: { has: () => false },
+      reply: rawRoleReply,
+    } as unknown as ButtonInteraction);
+    const rawReplyArg = rawRoleReply.mock.calls[0][0] as {
+      embeds: Array<{ toJSON(): { title?: string } }>;
+    };
+    expect(rawReplyArg.embeds[0].toJSON().title).toBe('Launch an Existing Server');
+
+    const guildIdOnlyReply = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleButtonInteraction({
+      customId: 'sf:launch_open',
+      channelId: 'ch-app',
+      guildId: 'role-launcher',
+      user: { id: 'u-everyone', username: 'EveryoneOnly', tag: 'EveryoneOnly' },
+      member: {
+        _roles: [],
+        roles: { cache: new Map([['role-launcher', { id: 'role-launcher' }]]) },
+      },
+      memberPermissions: { has: () => false },
+      reply: guildIdOnlyReply,
+    } as unknown as ButtonInteraction);
+    const guildReplyArg = guildIdOnlyReply.mock.calls[0][0] as {
+      embeds: Array<{ toJSON(): { title?: string } }>;
+    };
+    expect(guildReplyArg.embeds[0].toJSON().title).toBe('Permission Denied');
   });
 
   it('migrates legacy discordAllowedRoleIds/discordAdminRoleIds cleanly and syncs PUT /api/settings', async () => {
     const sf = await makeApp();
 
-    // Case 1: Legacy DB row with restricted discordAllowedRoleIds + discordAdminRoleIds
+    // Case 1: Legacy DB row with restricted discordAllowedRoleIds + discordAdminRoleIds keeps @everyone locked down
     sf.db.db
       .prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)')
       .run(
@@ -478,14 +650,7 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
       );
 
     const migrated = sf.db.getSettings('play.example.com');
-    expect(migrated.discordEveryonePermissions).toEqual({
-      launch: false,
-      extend: false,
-      create: false,
-      stop: false,
-      flag: true,
-      admin: false,
-    });
+    expect(migrated.discordEveryonePermissions).toEqual(DEFAULT_DISCORD_EVERYONE_PERMISSIONS);
     expect(migrated.discordRolePermissions).toEqual([
       {
         roleId: 'role-gamers',
@@ -497,7 +662,7 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
       },
     ]);
 
-    // Case 2: Legacy DB row with empty discordAllowedRoleIds defaults @everyone to launch/extend/flag ON, create/stop/admin OFF
+    // Case 2: Legacy DB row with empty discordAllowedRoleIds keeps @everyone locked down (all false)
     sf.db.db
       .prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)')
       .run(
