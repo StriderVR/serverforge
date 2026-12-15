@@ -71,28 +71,34 @@ describe('Manual Update Player Warning Countdowns (v1.9.5)', () => {
       },
     });
 
+    const parseTellrawText = (cmd: string) => {
+      expect(cmd.startsWith('tellraw @a ')).toBe(true);
+      const parsed = JSON.parse(cmd.slice('tellraw @a '.length)) as { text: string };
+      return parsed.text;
+    };
+
     expect(cd.warningMinutes).toEqual([15, 5, 1]);
     expect(cd.firedWarningMinutes).toEqual([15]);
     expect(sentCmds).toHaveLength(1);
-    expect(sentCmds[0]).toMatch(/^say .*15 minutes.*v1\.9\.5/);
+    expect(parseTellrawText(sentCmds[0])).toMatch(/^\[ServerForge\] .*15 minutes.*v1\.9\.5/);
     expect(executed).toBe(false);
 
     // 10 minutes elapsed -> 5m warning fires
     await sf.updateCountdowns.runTick(new Date(t0.getTime() + 10 * 60_000));
     expect(sentCmds).toHaveLength(2);
-    expect(sentCmds[1]).toMatch(/^say .*5 minutes.*v1\.9\.5/);
+    expect(parseTellrawText(sentCmds[1])).toMatch(/^\[ServerForge\] .*5 minutes.*v1\.9\.5/);
     expect(executed).toBe(false);
 
     // 14 minutes elapsed -> 1m warning fires
     await sf.updateCountdowns.runTick(new Date(t0.getTime() + 14 * 60_000));
     expect(sentCmds).toHaveLength(3);
-    expect(sentCmds[2]).toMatch(/^say .*1 minute.*v1\.9\.5/);
+    expect(parseTellrawText(sentCmds[2])).toMatch(/^\[ServerForge\] .*1 minute.*v1\.9\.5/);
     expect(executed).toBe(false);
 
     // 15 minutes elapsed -> final "now" broadcast + executes callback
     await sf.updateCountdowns.runTick(new Date(t0.getTime() + 15 * 60_000));
     expect(sentCmds).toHaveLength(4);
-    expect(sentCmds[3]).toMatch(/^say .*restarting now.*v1\.9\.5/i);
+    expect(parseTellrawText(sentCmds[3])).toMatch(/^\[ServerForge\] .*restarting now.*v1\.9\.5/i);
     expect(executed).toBe(true);
     expect(sf.updateCountdowns.list()).toHaveLength(0);
     expect(notices.map((n) => n.kind)).toEqual(['warning', 'warning', 'warning', 'executing']);

@@ -1419,7 +1419,7 @@ export class DiscordCommandHandler {
       };
     }
 
-    const cleanMessage = message.replace(/[\r\n]+/g, ' ').trim();
+    const cleanMessage = message.replace(/[\r\n\0\x00-\x1f\x7f]+/g, ' ').trim();
     if (!cleanMessage) {
       return {
         ok: false,
@@ -1451,12 +1451,19 @@ export class DiscordCommandHandler {
       };
     }
 
-    const command =
-      inst.gameId === 'ark-survival-ascended' || inst.gameId === 'palworld'
-        ? `Broadcast [Discord/${actor.username}] ${cleanMessage}`
+    const isMinecraft =
+      inst.gameId === 'minecraft' ||
+      inst.gameId === 'minecraft-curseforge' ||
+      inst.gameId === 'minecraft-modrinth' ||
+      inst.gameId === 'minecraft-custom';
+    const taggedMessage = `[Discord/${actor.username}] ${cleanMessage}`;
+    const command = isMinecraft
+      ? `tellraw @a ${JSON.stringify({ text: taggedMessage })}`
+      : inst.gameId === 'ark-survival-ascended' || inst.gameId === 'palworld'
+        ? `Broadcast ${taggedMessage}`
         : inst.gameId === 'factorio'
-          ? `[Discord/${actor.username}] ${cleanMessage}`
-          : `say [Discord/${actor.username}] ${cleanMessage}`;
+          ? taggedMessage
+          : `say ${taggedMessage}`;
 
     try {
       const reply = await this.orchestrator.sendCommand(inst.id, command, actor.username);

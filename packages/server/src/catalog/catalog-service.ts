@@ -140,15 +140,24 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
   ],
 };
 
+const MINECRAFT_DEFAULT_MAINTENANCE = {
+  broadcastCommand: 'tellraw @a {"text":"{message}"}',
+  escapeJson: true,
+  playerCount: 'query' as const,
+};
+
 export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
-  Record<string, { broadcastCommand: string; playerCount: 'query' | 'unsupported'; escapeSpacesWith?: string }>
+  Record<
+    string,
+    { broadcastCommand: string; playerCount: 'query' | 'unsupported'; escapeSpacesWith?: string; escapeJson?: boolean }
+  >
 > = {
   'ark-survival-ascended': { broadcastCommand: 'ServerChat {message}', playerCount: 'query' },
   factorio: { broadcastCommand: '{message}', playerCount: 'query' },
-  minecraft: { broadcastCommand: 'say {message}', playerCount: 'query' },
-  'minecraft-curseforge': { broadcastCommand: 'say {message}', playerCount: 'query' },
-  'minecraft-modrinth': { broadcastCommand: 'say {message}', playerCount: 'query' },
-  'minecraft-custom': { broadcastCommand: 'say {message}', playerCount: 'query' },
+  minecraft: MINECRAFT_DEFAULT_MAINTENANCE,
+  'minecraft-curseforge': MINECRAFT_DEFAULT_MAINTENANCE,
+  'minecraft-modrinth': MINECRAFT_DEFAULT_MAINTENANCE,
+  'minecraft-custom': MINECRAFT_DEFAULT_MAINTENANCE,
   palworld: { broadcastCommand: 'Broadcast {message}', escapeSpacesWith: '_', playerCount: 'query' },
   'project-zomboid': { broadcastCommand: 'servermsg "{message}"', playerCount: 'query' },
   rust: { broadcastCommand: 'say {message}', playerCount: 'query' },
@@ -433,6 +442,10 @@ export class CatalogService {
           }
           if (!template.query.listPlayersCountRegex) {
             template.query.listPlayersCountRegex = 'There are (\\d+) of a max';
+          }
+          if (template.maintenance.broadcastCommand === 'say {message}') {
+            template.maintenance.broadcastCommand = MINECRAFT_DEFAULT_MAINTENANCE.broadcastCommand;
+            template.maintenance.escapeJson = true;
           }
         }
         // Backfill live player-count query settings on upgraded pre-v1.10.6 built-in YAMLs

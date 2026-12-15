@@ -612,4 +612,49 @@ maintenance:
     expect(upgraded.getTemplate('windrose')?.playerEvents?.joinRegex).toBeTruthy();
     expect(upgraded.getTemplate('windrose')?.maintenance.playerCount).toBe('query');
   });
+
+  it('uses tellraw @a for built-in Minecraft templates and migrates legacy say {message} YAMLs on disk', () => {
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-mc-custom-'));
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-mc-legacy-'));
+    tempDirs.push(customDir, legacyDir);
+
+    const builtInDir = path.join(WORKSPACE_ROOT, 'catalog', 'games');
+    const currentCatalog = new CatalogService(builtInDir, customDir);
+    for (const id of ['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'minecraft-custom']) {
+      const tpl = currentCatalog.getTemplate(id);
+      expect(tpl?.maintenance.broadcastCommand).toBe('tellraw @a {"text":"{message}"}');
+      expect(tpl?.maintenance.escapeJson).toBe(true);
+    }
+
+    // Simulate upgraded installation with legacy "say {message}" on disk for minecraft.yaml
+    // and a user-tweaked non-default command for minecraft-custom.yaml
+    for (const file of fs.readdirSync(builtInDir).filter((f) => f.endsWith('.yaml'))) {
+      const doc = YAML.parse(fs.readFileSync(path.join(builtInDir, file), 'utf8')) as Record<string, any>;
+      if (doc.id === 'minecraft' || doc.id === 'minecraft-curseforge') {
+        doc.maintenance = { broadcastCommand: 'say {message}', playerCount: 'query' };
+      } else if (doc.id === 'minecraft-custom') {
+        doc.maintenance = {
+          broadcastCommand: 'tellraw @a {"text":"[Custom] {message}","color":"gold"}',
+          escapeJson: true,
+          playerCount: 'query',
+        };
+      }
+      fs.writeFileSync(path.join(legacyDir, file), YAML.stringify(doc), 'utf8');
+    }
+
+    const upgraded = new CatalogService(legacyDir, customDir);
+    expect(upgraded.getTemplate('minecraft')?.maintenance).toEqual({
+      broadcastCommand: 'tellraw @a {"text":"{message}"}',
+      escapeJson: true,
+      playerCount: 'query',
+    });
+    expect(upgraded.getTemplate('minecraft-curseforge')?.maintenance).toEqual({
+      broadcastCommand: 'tellraw @a {"text":"{message}"}',
+      escapeJson: true,
+      playerCount: 'query',
+    });
+    expect(upgraded.getTemplate('minecraft-custom')?.maintenance.broadcastCommand).toBe(
+      'tellraw @a {"text":"[Custom] {message}","color":"gold"}'
+    );
+  });
 });

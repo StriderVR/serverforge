@@ -63,8 +63,11 @@ export function buildBroadcastCommand(spec: MaintenanceSpec, message: string): s
   }
   const clean = sanitizeBroadcastMessage(message);
   if (!clean) return null;
-  const escaped = spec.escapeSpacesWith ? clean.replace(/ /g, spec.escapeSpacesWith) : clean;
-  return spec.broadcastCommand.replace(/\{message\}/g, escaped);
+  let escaped = spec.escapeSpacesWith ? clean.replace(/ /g, spec.escapeSpacesWith) : clean;
+  if (spec.escapeJson) {
+    escaped = JSON.stringify(escaped).slice(1, -1);
+  }
+  return spec.broadcastCommand.replace(/\{message\}/g, () => escaped);
 }
 
 export class MaintenanceService extends EventEmitter {

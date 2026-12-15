@@ -148,13 +148,22 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
     await sf.orchestrator.startInstance(mc.id);
     await sf.orchestrator.startInstance(pal.id);
 
+    const sendCmdSpy = vi.spyOn(sf.orchestrator, 'sendCommand');
+
     // /server say works for Minecraft and Palworld
-    const sayMc = await sf.discord.handler.handleSay(admin, mc.slug, 'Server event starting!');
+    const sayMc = await sf.discord.handler.handleSay(admin, mc.slug, 'Server event "starting"!');
     expect(sayMc.ok).toBe(true);
-    expect(sayMc.description).toContain('Server event starting!');
+    expect(sayMc.description).toContain('Server event "starting"!');
+    expect(sendCmdSpy).toHaveBeenCalledWith(
+      mc.id,
+      'tellraw @a {"text":"[Discord/Owner] Server event \\"starting\\"!"}',
+      'Owner'
+    );
 
     const sayPal = await sf.discord.handler.handleSay(admin, pal.slug, 'Boss raid in 5m');
     expect(sayPal.ok).toBe(true);
+    expect(sendCmdSpy).toHaveBeenCalledWith(pal.id, 'Broadcast [Discord/Owner] Boss raid in 5m', 'Owner');
+    sendCmdSpy.mockRestore();
 
     // /server whitelist rejects non-Minecraft servers and invalid player names
     const badGame = await sf.discord.handler.handleWhitelist(admin, pal.slug, 'add', 'Steve');

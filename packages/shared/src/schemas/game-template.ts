@@ -106,6 +106,7 @@ export const MaintenanceSpecSchema = z.object({
   broadcastCommand: MaintenanceBroadcastCommandSchema,
   playerCount: z.enum(['query', 'unsupported']),
   escapeSpacesWith: z.string().max(4).optional(),
+  escapeJson: z.boolean().optional(),
 });
 export type MaintenanceSpec = z.infer<typeof MaintenanceSpecSchema>;
 
