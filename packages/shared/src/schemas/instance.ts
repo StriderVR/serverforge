@@ -311,6 +311,33 @@ export const DEFAULT_DAILY_REBOOT_DELAYED_MESSAGE =
 export const DEFAULT_DAILY_REBOOT_FINAL_MESSAGE = 'RESTARTING IN 1 MINUTE.';
 export const DEFAULT_DAILY_REBOOT_NOW_MESSAGE = "RESTARTING NOW. We'll be back in a few minutes!";
 
+export const DiscordRolePermissionFlagsSchema = z.object({
+  launch: z.boolean().default(false),
+  extend: z.boolean().default(false),
+  create: z.boolean().default(false),
+  stop: z.boolean().default(false),
+  flag: z.boolean().default(false),
+  admin: z.boolean().default(false),
+});
+export type DiscordRolePermissionFlags = z.infer<typeof DiscordRolePermissionFlagsSchema>;
+export type DiscordPermissionKey = keyof DiscordRolePermissionFlags;
+
+export const DEFAULT_DISCORD_EVERYONE_PERMISSIONS: DiscordRolePermissionFlags = {
+  launch: true,
+  extend: true,
+  create: false,
+  stop: false,
+  flag: true,
+  admin: false,
+};
+
+export const DiscordRolePermissionEntrySchema = z.object({
+  roleId: z.string().trim().min(1),
+  roleName: z.string().trim().max(100).optional(),
+  permissions: DiscordRolePermissionFlagsSchema,
+});
+export type DiscordRolePermissionEntry = z.infer<typeof DiscordRolePermissionEntrySchema>;
+
 export const SystemSettingsSchema = z.object({
   publicHost: z.string().default('localhost'),
   publicHostMode: PublicHostModeSchema.default('auto'),
@@ -327,11 +354,17 @@ export const SystemSettingsSchema = z.object({
   discordGuildId: z.string().default(''),
   discordAllowedRoleIds: z.array(z.string()).default([]),
   discordAdminRoleIds: z.array(z.string()).default([]),
+  discordEveryonePermissions: DiscordRolePermissionFlagsSchema.default({
+    ...DEFAULT_DISCORD_EVERYONE_PERMISSIONS,
+  }),
+  discordRolePermissions: z.array(DiscordRolePermissionEntrySchema).default([]),
   discordNotifyChannelId: z.string().default(''),
   discordAdminChannelId: z.string().default(''),
   discordAdminPanelMessageId: z.string().default(''),
   discordStatusPanelChannelId: z.string().default(''),
   discordStatusPanelMessageId: z.string().default(''),
+  discordReadOnlyStatusChannelId: z.string().default(''),
+  discordReadOnlyStatusMessageId: z.string().default(''),
   discordPlayerActivityEnabled: z.boolean().default(true),
   discordAdminFeedPlayerActivity: z.boolean().default(true),
   discordAdminFeedServerAudit: z.boolean().default(true),
@@ -651,6 +684,7 @@ export interface DiscordDiscoveryStatus {
   roles: DiscordRoleSummary[];
   statusPanelActive: boolean;
   adminPanelActive?: boolean;
+  readOnlyStatusActive?: boolean;
 }
 
 export const HostMetricsSchema = z.object({

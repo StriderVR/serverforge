@@ -974,6 +974,9 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     if (discord.getStatus().connected && updated.discordStatusPanelChannelId) {
       discord.scheduleStatusPanelUpdate();
     }
+    if (discord.getStatus().connected && updated.discordReadOnlyStatusChannelId) {
+      discord.scheduleReadOnlyStatusUpdate();
+    }
     if (discord.getStatus().connected && (updated.discordAdminChannelId || updated.discordNotifyChannelId)) {
       discord.scheduleAdminHubUpdate({
         ensureLast: updated.discordAdminChannelId !== previous.discordAdminChannelId,
@@ -1141,6 +1144,25 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     } catch (err) {
       return reply.status(400).send({
         error: err instanceof Error ? err.message : 'Failed to post Discord App Splash Screen',
+      });
+    }
+  });
+
+  app.post('/api/discord/readonly-panel', { preHandler: requireAuth }, async (req, reply) => {
+    const body = req.body as { channelId?: string; repost?: boolean } | undefined;
+    try {
+      const res = await discord.postOrUpdateReadOnlyStatusPanel(body?.channelId, Boolean(body?.repost));
+      db.addAuditLog({
+        actor: req.authUser?.username || 'admin',
+        source: 'web',
+        action: 'discord.readonly_panel',
+        instanceId: null,
+        details: `${res.updatedExisting ? 'Refreshed' : 'Posted'} buttonless Read-Only Status Embed in channel ${res.channelId}`,
+      });
+      return res;
+    } catch (err) {
+      return reply.status(400).send({
+        error: err instanceof Error ? err.message : 'Failed to post Read-Only Status Embed',
       });
     }
   });

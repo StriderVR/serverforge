@@ -13,20 +13,26 @@ import {
   LayoutGrid,
   Lock,
   Plug,
+  Plus,
   RefreshCw,
   Send,
   Shield,
   Sparkles,
+  Trash2,
   Unplug,
   X,
 } from 'lucide-react';
-import type {
-  DiscordCreateRequest,
-  DiscordDiscoveryStatus,
-  GameTemplate,
-  HostMetrics,
-  SystemSettings,
-  SystemSettingsResponse,
+import {
+  DEFAULT_DISCORD_EVERYONE_PERMISSIONS,
+  type DiscordCreateRequest,
+  type DiscordDiscoveryStatus,
+  type DiscordPermissionKey,
+  type DiscordRolePermissionEntry,
+  type DiscordRolePermissionFlags,
+  type GameTemplate,
+  type HostMetrics,
+  type SystemSettings,
+  type SystemSettingsResponse,
 } from '@serverforge/shared';
 import { api } from '../../api';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -37,34 +43,33 @@ interface DiscordBotTabProps {
   metrics: HostMetrics | null;
   settings: SystemSettingsResponse;
   discordStatus: DiscordDiscoveryStatus | null;
-  allowedRolesText: string;
-  adminRolesText: string;
-  onAllowedRolesChange: (value: string) => void;
-  onAdminRolesChange: (value: string) => void;
   onChange: (patch: Partial<SystemSettings>) => void;
   onSyncSavedSetting: (patch: Partial<SystemSettingsResponse>) => void;
   onDiscordStatusUpdated: (status: DiscordDiscoveryStatus) => void;
   onToast: PushToastFn;
 }
 
-function parseIds(txt: string): string[] {
-  return txt
-    .split(/[,\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function toggleRoleId(currentText: string, roleId: string): string {
-  const list = parseIds(currentText);
-  const exists = list.includes(roleId);
-  const next = exists ? list.filter((id) => id !== roleId) : [...list, roleId];
-  return next.join(', ');
-}
+const PERMISSION_COLUMNS: Array<{
+  key: DiscordPermissionKey;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'launch', label: 'Launch', hint: 'Boot offline servers from Launch Server or /server start' },
+  { key: 'extend', label: 'Extend', hint: 'Extend empty-server idle grace timer (+30m / modal / /server extend)' },
+  { key: 'create', label: 'Create', hint: 'Click Create New Server or run /server create (subject to guardrails)' },
+  { key: 'stop', label: 'Stop', hint: 'Save & Stop running servers from Server Card or /server stop' },
+  { key: 'flag', label: 'Flag', hint: 'Flag broken or misbehaving servers for Admin review' },
+  {
+    key: 'admin',
+    label: 'Admin',
+    hint: 'Full control: all permissions above + Backup, Broadcast, Whitelist, Approvals & Admin Hub',
+  },
+];
 
 const SLASH_COMMANDS: Array<{
   cmd: string;
   desc: string;
-  role: 'Everyone' | 'Allowed Role' | 'Admin';
+  role: 'Everyone' | 'Launch' | 'Extend' | 'Stop' | 'Create' | 'Admin';
 }> = [
   { cmd: '/server list', desc: 'List all Discord-enabled servers, join info & slots (private reply)', role: 'Everyone' },
   { cmd: '/server status <name>', desc: 'Check live players, memory & idle auto-shutdown state', role: 'Everyone' },
@@ -76,16 +81,18 @@ const SLASH_COMMANDS: Array<{
   {
     cmd: '/server start <name> [idle_minutes]',
     desc: 'Boot a server (stays up while players are connected; auto-stops once empty)',
-    role: 'Allowed Role',
+    role: 'Launch',
   },
-  { cmd: '/server extend <name> [minutes]', desc: 'Add extra empty-server idle grace time (default +30m)', role: 'Allowed Role' },
-  { cmd: '/server stop <name>', desc: 'Gracefully save & stop (starter or Admin)', role: 'Allowed Role' },
+  { cmd: '/server extend <name> [minutes]', desc: 'Add extra empty-server idle grace time (default +30m)', role: 'Extend' },
+  { cmd: '/server stop <name>', desc: 'Gracefully save & stop a running server', role: 'Stop' },
   {
     cmd: '/server create <game> <name> [modpack]',
-    desc: 'Instant-deploy for Admins & first-of-type Allowed Roles; otherwise queues Admin approval',
-    role: 'Allowed Role',
+    desc: 'Instant-deploy with defaults or queue Admin approval (for authorized Create roles)',
+    role: 'Create',
   },
   { cmd: '/server panel', desc: 'Post or re-anchor the updating App Splash Screen in this channel', role: 'Admin' },
+  { cmd: '/server status-panel', desc: 'Post or refresh the buttonless Read-Only Status Embed in this channel', role: 'Admin' },
+  { cmd: '/server admin-panel', desc: 'Post or re-anchor the unified Admin Control Hub in this channel', role: 'Admin' },
   { cmd: '/server backup <name> [note]', desc: 'Create a world backup snapshot ZIP from Discord', role: 'Admin' },
   { cmd: '/server say <name> <message>', desc: 'Broadcast an in-game announcement via RCON/REST', role: 'Admin' },
   { cmd: '/server whitelist <name> <action> [player]', desc: 'Add, remove, or list Minecraft whitelist players', role: 'Admin' },
@@ -95,10 +102,6 @@ export function DiscordBotTab({
   metrics,
   settings,
   discordStatus,
-  allowedRolesText,
-  adminRolesText,
-  onAllowedRolesChange,
-  onAdminRolesChange,
   onChange,
   onSyncSavedSetting,
   onDiscordStatusUpdated,
@@ -116,6 +119,10 @@ export function DiscordBotTab({
   const [syncingCommands, setSyncingCommands] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
   const [postingPanel, setPostingPanel] = useState(false);
+  const [postingReadOnly, setPostingReadOnly] = useState(false);
+  const [selectedRoleToAdd, setSelectedRoleToAdd] = useState('');
+  const [manualRoleId, setManualRoleId] = useState('');
+  const [manualRoleName, setManualRoleName] = useState('');
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [catalogGames, setCatalogGames] = useState<GameTemplate[]>([]);
@@ -159,8 +166,6 @@ export function DiscordBotTab({
     void loadCreateRequests();
   }, [loadCreateRequests]);
 
-  const allowedSet = new Set(parseIds(allowedRolesText));
-  const adminSet = new Set(parseIds(adminRolesText));
   const botTag = discordStatus?.botTag ?? metrics?.discordBotTag ?? null;
   const channels = discordStatus?.channels ?? [];
   const roles = discordStatus?.roles ?? [];
@@ -171,6 +176,73 @@ export function DiscordBotTab({
   const allowedGamesList = settings.discordUserCreateAllowedGames ?? [];
   const pendingRequests = createRequests.filter((r) => r.status === 'pending');
   const resolvedRequests = createRequests.filter((r) => r.status !== 'pending');
+
+  const everyonePerms: DiscordRolePermissionFlags =
+    settings.discordEveryonePermissions ?? DEFAULT_DISCORD_EVERYONE_PERMISSIONS;
+  const rolePermissions: DiscordRolePermissionEntry[] = settings.discordRolePermissions ?? [];
+  const configuredRoleIds = new Set(rolePermissions.map((r) => r.roleId));
+  const availableRolesToAdd = roles.filter((r) => !configuredRoleIds.has(r.id));
+  const effectiveRoleToAdd = availableRolesToAdd.some((r) => r.id === selectedRoleToAdd)
+    ? selectedRoleToAdd
+    : (availableRolesToAdd[0]?.id ?? '');
+
+  const toggleEveryonePermission = (key: DiscordPermissionKey) => {
+    onChange({
+      discordEveryonePermissions: {
+        ...everyonePerms,
+        [key]: !everyonePerms[key],
+      },
+    });
+  };
+
+  const toggleRolePermission = (roleId: string, key: DiscordPermissionKey) => {
+    onChange({
+      discordRolePermissions: rolePermissions.map((entry) =>
+        entry.roleId === roleId
+          ? {
+              ...entry,
+              permissions: {
+                ...entry.permissions,
+                [key]: !entry.permissions[key],
+              },
+            }
+          : entry
+      ),
+    });
+  };
+
+  const handleAddRoleEntry = (roleId: string, roleName?: string) => {
+    const cleanId = roleId.trim();
+    if (!cleanId) return;
+    if (rolePermissions.some((r) => r.roleId === cleanId)) {
+      onToast('info', 'That Discord role is already in the permissions matrix.');
+      return;
+    }
+    const cleanName = roleName?.trim();
+    onChange({
+      discordRolePermissions: [
+        ...rolePermissions,
+        {
+          roleId: cleanId,
+          ...(cleanName ? { roleName: cleanName } : {}),
+          permissions: {
+            launch: false,
+            extend: false,
+            create: true,
+            stop: false,
+            flag: false,
+            admin: false,
+          },
+        },
+      ],
+    });
+  };
+
+  const handleRemoveRoleEntry = (roleId: string) => {
+    onChange({
+      discordRolePermissions: rolePermissions.filter((r) => r.roleId !== roleId),
+    });
+  };
 
   const toggleAllowedGame = (gameId: string) => {
     const exists = allowedGamesList.includes(gameId);
@@ -346,6 +418,26 @@ export function DiscordBotTab({
       onToast('error', err instanceof Error ? err.message : 'Failed to post App Splash Screen');
     } finally {
       setPostingPanel(false);
+    }
+  };
+
+  const handlePostReadOnlyPanel = async (repost = false) => {
+    setPostingReadOnly(true);
+    try {
+      const res = await api.postDiscordReadOnlyPanel(settings.discordReadOnlyStatusChannelId || undefined, repost);
+      onSyncSavedSetting({
+        discordReadOnlyStatusChannelId: res.channelId,
+        discordReadOnlyStatusMessageId: res.messageId,
+      });
+      await refreshStatus(true);
+      onToast(
+        'success',
+        res.updatedExisting ? 'Read-Only Status Embed refreshed in-place!' : 'Read-Only Status Embed posted!'
+      );
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Failed to post Read-Only Status Embed');
+    } finally {
+      setPostingReadOnly(false);
     }
   };
 
@@ -624,17 +716,24 @@ export function DiscordBotTab({
 
       {/* Panel 2 & 3: Two-Channel Setup + Role Permissions & Self-Service Guardrails */}
       <div className="settings-grid-two">
-        {/* Left: Two-Channel Architecture (Player App Channel + Optional Admin Channel) */}
+        {/* Left: Channel Architecture (Player App Channel, Admin Channel & Optional Read-Only Status Channel) */}
         <section className="panel">
-          <div className="panel-header">
+          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <LayoutGrid size={16} /> Server &amp; Two-Channel Setup
+              <LayoutGrid size={16} /> Server &amp; Channel Setup
             </h2>
-            {discordStatus?.statusPanelActive && (
-              <span className="badge badge-running">
-                <span className="badge-dot" /> SPLASH LIVE
-              </span>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {discordStatus?.statusPanelActive && (
+                <span className="badge badge-running">
+                  <span className="badge-dot" /> SPLASH LIVE
+                </span>
+              )}
+              {discordStatus?.readOnlyStatusActive && (
+                <span className="badge badge-running">
+                  <span className="badge-dot" /> READ-ONLY LIVE
+                </span>
+              )}
+            </div>
           </div>
           <div className="panel-body">
             {isConnected && guilds.length === 0 && (
@@ -1006,11 +1105,82 @@ export function DiscordBotTab({
                   }
                 />
               </div>
+
+              {/* Channel 3: Optional Read-Only Status Channel (Buttonless Live Embed) (#245) */}
+              <div
+                className="field full"
+                style={{
+                  marginTop: 6,
+                  paddingTop: 14,
+                  borderTop: '1px solid var(--border-subtle)',
+                }}
+              >
+                <label htmlFor="set-readonly-channel">3. Optional Read-Only Status Channel (Buttonless Live Embed)</label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {channels.length > 0 ? (
+                    <select
+                      id="set-readonly-channel"
+                      className="select"
+                      style={{ flex: '1 1 160px', minWidth: 0 }}
+                      value={settings.discordReadOnlyStatusChannelId}
+                      onChange={(e) => onChange({ discordReadOnlyStatusChannelId: e.target.value })}
+                    >
+                      <option value="">— Disabled (optional) —</option>
+                      {channels.map((ch) => (
+                        <option key={`ro-${ch.id}`} value={ch.id} disabled={!ch.canSend}>
+                          #{ch.name}
+                          {ch.categoryName ? ` (${ch.categoryName})` : ''}
+                          {!ch.canSend
+                            ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]`
+                            : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="set-readonly-channel"
+                      className="input mono"
+                      style={{ flex: '1 1 160px', minWidth: 0 }}
+                      value={settings.discordReadOnlyStatusChannelId}
+                      onChange={(e) => onChange({ discordReadOnlyStatusChannelId: e.target.value })}
+                      placeholder="Optional Read-Only Status Channel ID"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={!isConnected || postingReadOnly || !settings.discordReadOnlyStatusChannelId}
+                    onClick={() => void handlePostReadOnlyPanel(false)}
+                  >
+                    <LayoutGrid size={12} />{' '}
+                    {postingReadOnly
+                      ? 'Posting...'
+                      : discordStatus?.readOnlyStatusActive
+                        ? 'Refresh Status'
+                        : 'Post Read-Only Status'}
+                  </button>
+                  {discordStatus?.readOnlyStatusActive && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!isConnected || postingReadOnly || !settings.discordReadOnlyStatusChannelId}
+                      onClick={() => void handlePostReadOnlyPanel(true)}
+                      title="Post a fresh buttonless Read-Only Status Embed in this channel"
+                    >
+                      Repost New
+                    </button>
+                  )}
+                </div>
+                <span className="field-hint">
+                  Maintains a single auto-updating, strictly buttonless live server status &amp; join-address embed for
+                  public channels where members should only view live status without interacting.
+                </span>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Right: Role Permissions & Self-Service Creation Guardrails */}
+        {/* Right: Role Permissions Matrix & Self-Service Creation Guardrails */}
         <section className="panel">
           <div className="panel-header">
             <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1019,164 +1189,210 @@ export function DiscordBotTab({
           </div>
           <div className="panel-body">
             <p className="settings-card-desc">
-              Pick which Discord roles can boot/create servers or access in-card Admin Controls. Discord Server
-              Administrators always have full Admin access automatically.
+              Link Discord roles (such as <code className="mono">@Server Forger</code>) directly to ServerForge
+              actions. Permissions are additive across <code className="mono">@everyone</code> and every role a member
+              holds. Viewing the Hub, clicking <strong>Refresh</strong>, and opening <strong>How to Connect</strong>{' '}
+              are always open to channel members. Discord Server Administrators always have full Admin access.
             </p>
 
-            {roles.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 8 }}>
-                    Allowed Roles{' '}
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
-                      (Boot, Extend Idle Grace &amp; First-of-Type Create)
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-                    {roles.map((role) => {
-                      const active = allowedSet.has(role.id);
-                      return (
-                        <button
-                          key={`allow-${role.id}`}
-                          type="button"
-                          onClick={() => onAllowedRolesChange(toggleRoleId(allowedRolesText, role.id))}
+            <div className="table-scroll">
+              <table className="discord-perm-matrix" aria-label="Discord role permissions matrix">
+                <thead>
+                  <tr>
+                    <th>Discord Role</th>
+                    {PERMISSION_COLUMNS.map((col) => (
+                      <th key={col.key} title={col.hint}>
+                        {col.label}
+                      </th>
+                    ))}
+                    <th style={{ width: 38 }} aria-label="Remove role" />
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="discord-perm-everyone-row">
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600 }}>
+                        <span
                           style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            padding: '5px 10px',
-                            borderRadius: 999,
-                            fontSize: 12.5,
-                            cursor: 'pointer',
-                            border: active ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
-                            background: active ? 'rgba(99, 102, 241, 0.2)' : 'var(--bg-elevated)',
-                            color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            background: '#818cf8',
+                            display: 'inline-block',
+                            flexShrink: 0,
                           }}
-                        >
-                          <span
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: '50%',
-                              background: role.colorHex,
-                              display: 'inline-block',
-                            }}
+                        />
+                        <span>@everyone</span>
+                        <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>(Default)</span>
+                      </div>
+                    </td>
+                    {PERMISSION_COLUMNS.map((col) => {
+                      const isLockedByAdmin = col.key !== 'admin' && everyonePerms.admin;
+                      const checked = isLockedByAdmin || Boolean(everyonePerms[col.key]);
+                      return (
+                        <td key={`everyone-${col.key}`} className="discord-perm-cell">
+                          <input
+                            type="checkbox"
+                            aria-label={`@everyone ${col.label}`}
+                            title={isLockedByAdmin ? 'Included in Admin' : col.hint}
+                            checked={checked}
+                            disabled={isLockedByAdmin}
+                            onChange={() => toggleEveryonePermission(col.key)}
                           />
-                          @{role.name}
-                          {active && <Check size={12} />}
-                        </button>
+                        </td>
                       );
                     })}
-                  </div>
-                </div>
+                    <td className="discord-perm-cell" />
+                  </tr>
 
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 8 }}>
-                    Admin Roles{' '}
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
-                      (In-Card Admin Row, Instant Create, Approvals &amp; Panel)
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-                    {roles.map((role) => {
-                      const active = adminSet.has(role.id);
-                      return (
-                        <button
-                          key={`admin-${role.id}`}
-                          type="button"
-                          onClick={() => onAdminRolesChange(toggleRoleId(adminRolesText, role.id))}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            padding: '5px 10px',
-                            borderRadius: 999,
-                            fontSize: 12.5,
-                            cursor: 'pointer',
-                            border: active ? '1px solid #f59e0b' : '1px solid var(--border-subtle)',
-                            background: active ? 'rgba(245, 158, 11, 0.18)' : 'var(--bg-elevated)',
-                            color: active ? '#fde68a' : 'var(--text-secondary)',
-                          }}
-                        >
-                          <span
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: '50%',
-                              background: role.colorHex,
-                              display: 'inline-block',
-                            }}
-                          />
-                          @{role.name}
-                          {active && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="form-grid">
-                <div className="field full">
-                  <label htmlFor="set-allowed-roles">Allowed Role IDs (comma-separated)</label>
-                  <input
-                    id="set-allowed-roles"
-                    className="input mono"
-                    value={allowedRolesText}
-                    onChange={(e) => onAllowedRolesChange(e.target.value)}
-                    placeholder="Connect & invite bot to pick roles visually, or paste IDs"
-                  />
-                  <span className="field-hint">
-                    Members with these roles can boot servers, extend idle grace, and deploy first-of-type servers.
-                  </span>
-                </div>
+                  {rolePermissions.map((entry) => {
+                    const liveRole = roles.find((r) => r.id === entry.roleId);
+                    const displayName = liveRole?.name ?? entry.roleName ?? entry.roleId;
+                    const colorHex = liveRole?.colorHex ?? '#94a3b8';
+                    return (
+                      <tr key={entry.roleId}>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                            <span
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: '50%',
+                                background: colorHex,
+                                display: 'inline-block',
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span style={{ fontWeight: 500 }}>
+                              {liveRole || entry.roleName ? `@${displayName}` : displayName}
+                            </span>
+                            {!liveRole && (
+                              <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {entry.roleName ? `(${entry.roleId})` : '(ID)'}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        {PERMISSION_COLUMNS.map((col) => {
+                          const isLockedByAdmin = col.key !== 'admin' && entry.permissions.admin;
+                          const checked = isLockedByAdmin || Boolean(entry.permissions[col.key]);
+                          return (
+                            <td key={`${entry.roleId}-${col.key}`} className="discord-perm-cell">
+                              <input
+                                type="checkbox"
+                                aria-label={`${displayName} ${col.label}`}
+                                title={isLockedByAdmin ? 'Included in Admin' : col.hint}
+                                checked={checked}
+                                disabled={isLockedByAdmin}
+                                onChange={() => toggleRolePermission(entry.roleId, col.key)}
+                              />
+                            </td>
+                          );
+                        })}
+                        <td className="discord-perm-cell">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ padding: '3px 6px' }}
+                            title={`Remove @${displayName} from permissions matrix`}
+                            aria-label={`Remove ${displayName}`}
+                            onClick={() => handleRemoveRoleEntry(entry.roleId)}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-                <div className="field full">
-                  <label htmlFor="set-admin-roles">Admin Role IDs (comma-separated)</label>
-                  <input
-                    id="set-admin-roles"
-                    className="input mono"
-                    value={adminRolesText}
-                    onChange={(e) => onAdminRolesChange(e.target.value)}
-                    placeholder="Optional admin override role IDs"
-                  />
-                  <span className="field-hint">
-                    Unlocks in-card Admin Controls (Backup, Broadcast, Whitelist, Make Permanent), instant server
-                    creation, and approval queue decisions.
-                  </span>
-                </div>
+            {rolePermissions.length === 0 && (
+              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)' }}>
+                No custom Discord roles linked yet. Add a role below (e.g. <code className="mono">@Server Forger</code>)
+                to grant <strong>Create</strong>, <strong>Stop</strong>, or <strong>Admin</strong> permissions.
               </div>
             )}
 
-            {roles.length > 0 && (
-              <details style={{ marginTop: 14, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                <summary style={{ cursor: 'pointer', color: 'var(--text-muted)' }}>
-                  Edit raw Role IDs manually
-                </summary>
-                <div className="form-grid" style={{ marginTop: 10 }}>
-                  <div className="field full">
-                    <label htmlFor="set-allowed-roles">Allowed Role IDs</label>
-                    <input
-                      id="set-allowed-roles"
-                      className="input mono"
-                      value={allowedRolesText}
-                      onChange={(e) => onAllowedRolesChange(e.target.value)}
-                      placeholder="123456789012345678, 987654321098765432"
-                    />
-                  </div>
-                  <div className="field full">
-                    <label htmlFor="set-admin-roles">Admin Role IDs</label>
-                    <input
-                      id="set-admin-roles"
-                      className="input mono"
-                      value={adminRolesText}
-                      onChange={(e) => onAdminRolesChange(e.target.value)}
-                      placeholder="Optional admin override role IDs"
-                    />
-                  </div>
-                </div>
-              </details>
-            )}
+            {/* Add Discord Role from Guild Discovery */}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, alignItems: 'center' }}>
+              {roles.length > 0 ? (
+                availableRolesToAdd.length > 0 ? (
+                  <>
+                    <select
+                      aria-label="Select Discord role to add"
+                      className="select"
+                      style={{ flex: '1 1 200px', minWidth: 0 }}
+                      value={effectiveRoleToAdd}
+                      onChange={(e) => setSelectedRoleToAdd(e.target.value)}
+                    >
+                      {availableRolesToAdd.map((role) => (
+                        <option key={role.id} value={role.id}>
+                          @{role.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={!effectiveRoleToAdd}
+                      onClick={() => {
+                        const match = availableRolesToAdd.find((r) => r.id === effectiveRoleToAdd);
+                        if (match) {
+                          handleAddRoleEntry(match.id, match.name);
+                          setSelectedRoleToAdd('');
+                        }
+                      }}
+                    >
+                      <Plus size={13} /> Add Role
+                    </button>
+                  </>
+                ) : (
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    All non-managed Discord roles from your server are already in the matrix.
+                  </span>
+                )
+              ) : (
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  Connect &amp; invite your bot to pick Discord roles from a dropdown, or add a Role ID manually below.
+                </span>
+              )}
+            </div>
+
+            <details style={{ marginTop: 10, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              <summary style={{ cursor: 'pointer', color: 'var(--text-muted)' }}>Add Role by Raw ID</summary>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                <input
+                  className="input mono"
+                  style={{ flex: '1 1 170px', minWidth: 0 }}
+                  value={manualRoleId}
+                  onChange={(e) => setManualRoleId(e.target.value)}
+                  placeholder="Discord Role ID (e.g. 123456789012345678)"
+                />
+                <input
+                  className="input"
+                  style={{ flex: '1 1 140px', minWidth: 0 }}
+                  value={manualRoleName}
+                  onChange={(e) => setManualRoleName(e.target.value)}
+                  placeholder="Label (optional, e.g. Server Forger)"
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!manualRoleId.trim()}
+                  onClick={() => {
+                    const cleanId = manualRoleId.trim();
+                    if (!cleanId) return;
+                    handleAddRoleEntry(cleanId, manualRoleName.trim() || undefined);
+                    setManualRoleId('');
+                    setManualRoleName('');
+                  }}
+                >
+                  <Plus size={12} /> Add ID
+                </button>
+              </div>
+            </details>
 
             {/* Self-Service Server Creation Guardrails & Restricted Servers (#46, #221, #222, #223) */}
             <div
@@ -1195,7 +1411,7 @@ export function DiscordBotTab({
                 id="toggle-user-first-create"
                 checked={settings.discordAllowUserFirstCreate}
                 label="Allow Self-Service Instant Deploy & Auto-Boot"
-                description="Users with Player App Channel access (or Allowed Roles if set) can instantly deploy & auto-boot new servers using game defaults. Turn off to route all non-admin creations to Admin Approval."
+                description="Roles with Create permission above can instantly deploy & auto-boot new servers using game defaults. Turn off to route all non-admin creations to Admin Approval."
                 onChange={(checked) => onChange({ discordAllowUserFirstCreate: checked })}
               />
 
@@ -1642,15 +1858,19 @@ export function DiscordBotTab({
                       background:
                         item.role === 'Admin'
                           ? 'rgba(245, 158, 11, 0.16)'
-                          : item.role === 'Allowed Role'
+                          : item.role === 'Create' || item.role === 'Stop'
                             ? 'rgba(99, 102, 241, 0.18)'
-                            : 'rgba(148, 163, 184, 0.16)',
+                            : item.role === 'Launch' || item.role === 'Extend'
+                              ? 'rgba(16, 185, 129, 0.16)'
+                              : 'rgba(148, 163, 184, 0.16)',
                       color:
                         item.role === 'Admin'
                           ? '#fcd34d'
-                          : item.role === 'Allowed Role'
+                          : item.role === 'Create' || item.role === 'Stop'
                             ? '#a5b4fc'
-                            : 'var(--text-secondary)',
+                            : item.role === 'Launch' || item.role === 'Extend'
+                              ? '#6ee7b7'
+                              : 'var(--text-secondary)',
                     }}
                   >
                     {item.role}

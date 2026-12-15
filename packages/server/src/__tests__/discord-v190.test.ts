@@ -497,11 +497,21 @@ describe('v1.9.0 Discord App Experience, Admin Channel, Self-Service Creation, A
       diskSpy.mockRestore();
       sf.db.saveSettings({ discordUserCreateMinFreeDiskGb: 0 });
 
-      // 6. Non-Allowed Role queues with reason 'non_allowed_role' and respects 3-pending spam cap
-      const q1 = await sf.discord.handler.handleCreateSubmission(stranger, { gameId: 'minecraft', name: 'Req 1' });
-      const q2 = await sf.discord.handler.handleCreateSubmission(stranger, { gameId: 'minecraft', name: 'Req 2' });
-      const q3 = await sf.discord.handler.handleCreateSubmission(stranger, { gameId: 'minecraft', name: 'Req 3' });
-      const q4 = await sf.discord.handler.handleCreateSubmission(stranger, { gameId: 'minecraft', name: 'Req 4' });
+      // 6. Unauthorized stranger without Create permission is hard-blocked; authorized creator respects 3-pending spam cap
+      const deniedStranger = await sf.discord.handler.handleCreateSubmission(stranger, {
+        gameId: 'minecraft',
+        name: 'Req Denied',
+      });
+      expect(deniedStranger.kind).toBe('error');
+      if (deniedStranger.kind === 'error') {
+        expect(deniedStranger.outcome.title).toBe('Permission Denied');
+      }
+
+      const friend2 = makeMockActor('u-sam', 'Sam', ['role-gamers'], false);
+      const q1 = await sf.discord.handler.handleCreateSubmission(friend2, { gameId: 'factorio', name: 'Req 1' });
+      const q2 = await sf.discord.handler.handleCreateSubmission(friend2, { gameId: 'factorio', name: 'Req 2' });
+      const q3 = await sf.discord.handler.handleCreateSubmission(friend2, { gameId: 'factorio', name: 'Req 3' });
+      const q4 = await sf.discord.handler.handleCreateSubmission(friend2, { gameId: 'factorio', name: 'Req 4' });
       expect(q1.kind).toBe('queued_approval');
       expect(q2.kind).toBe('queued_approval');
       expect(q3.kind).toBe('queued_approval');

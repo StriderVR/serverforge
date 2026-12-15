@@ -397,6 +397,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...(channelId ? { channelId } : {}), repost }),
     }),
+  postDiscordReadOnlyPanel: (channelId?: string, repost = false) =>
+    request<{ ok: boolean; channelId: string; messageId: string; updatedExisting: boolean }>(
+      '/api/discord/readonly-panel',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...(channelId ? { channelId } : {}), repost }),
+      }
+    ),
   syncDiscordAdminLogCards: (channelId?: string, repost = false) =>
     request<{
       ok: boolean;

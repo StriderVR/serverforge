@@ -102,7 +102,17 @@ describe('Discord v1.11.0 UX, Boot Access, RAM Dropdown, Policy Toggles & Restri
 
   it('builds configurable RAM dropdown (2-32 GB) with Recommended default and rejects out-of-bounds RAM without silent 64 GB clamping (#222)', async () => {
     const sf = await makeApp();
-    sf.db.saveSettings({ discordUserMinRamGb: 2, discordUserMaxRamGb: 32 });
+    sf.db.saveSettings({
+      discordUserMinRamGb: 2,
+      discordUserMaxRamGb: 32,
+      discordRolePermissions: [
+        {
+          roleId: 'role-member',
+          roleName: 'Server Forger',
+          permissions: { launch: true, extend: true, create: true, stop: false, flag: true, admin: false },
+        },
+      ],
+    });
     const settings = sf.db.getSettings('localhost');
     const cfTemplate = sf.catalog.getTemplate('minecraft-curseforge')!;
 
@@ -112,6 +122,23 @@ describe('Discord v1.11.0 UX, Boot Access, RAM Dropdown, Policy Toggles & Restri
     expect(ramDropdown.defaultGb).toBe(cfTemplate.resources.recommendedRamGb);
     expect(ramDropdown.options.find((o) => o.isDefault)?.gb).toBe(cfTemplate.resources.recommendedRamGb);
     expect(ramDropdown.options.find((o) => o.gb === 16)?.requiresApproval).toBe(true);
+
+    // Non-creator without create permission is hard-blocked upfront
+    const nonCreator: DiscordActorContext = {
+      userId: 'user-2',
+      username: 'Guest',
+      roleIds: [],
+      isGuildAdmin: false,
+      channelId: 'ch-app',
+    };
+    const deniedCreate = await sf.discord.handler.handleCreateSubmission(nonCreator, {
+      gameId: 'factorio',
+      name: 'Blocked Factory',
+    });
+    expect(deniedCreate.kind).toBe('error');
+    if (deniedCreate.kind === 'error') {
+      expect(deniedCreate.outcome.title).toBe('Permission Denied');
+    }
 
     // Requesting 100 GB as regular user is rejected cleanly instead of silently clamped to 64 GB
     const tooHigh = await sf.discord.handler.handleCreateSubmission(regularMember, {
@@ -141,7 +168,13 @@ describe('Discord v1.11.0 UX, Boot Access, RAM Dropdown, Policy Toggles & Restri
   it('auto-boots instantly deployed servers, enforces online server threshold & duplicate-game toggle, and supports Search Game picker (#223, #224)', async () => {
     const sf = await makeApp();
     sf.db.saveSettings({
-      discordAllowedRoleIds: [],
+      discordRolePermissions: [
+        {
+          roleId: 'role-member',
+          roleName: 'Server Forger',
+          permissions: { launch: true, extend: true, create: true, stop: false, flag: true, admin: false },
+        },
+      ],
       discordAllowUserFirstCreate: true,
       discordRequireApprovalForDuplicates: true,
       discordApprovalOnlineServerThreshold: 2,
