@@ -92,7 +92,8 @@ lifecycle:
   saveCommand: "save-all"
   stopCommand: "stop"
 maintenance:
-  broadcastCommand: "say {message}"
+  broadcastCommand: 'tellraw @a {"text":"{message}"}'
+  escapeJson: true
   playerCount: query
 configFields:
   - key: SERVER_TYPE

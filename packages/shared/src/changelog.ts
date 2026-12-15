@@ -29,6 +29,16 @@ export const RELEASE_NOTES: ReleaseNoteEntry[] = [
     ],
   },
   {
+    version: '1.12.8',
+    title: 'Clean Minecraft In-Game Broadcasts (No [Rcon] Tag)',
+    summary:
+      'Switches Minecraft in-game update warnings, scheduled reboot notices, and Discord /server say broadcasts from the built-in say command to tellraw @a so players see clean [ServerForge] and [Discord] messages without Minecraft prepending [Rcon].',
+    changed: [
+      'Clean Minecraft Update & Maintenance Warnings: all built-in Minecraft templates (Standard, CurseForge, Modrinth, Custom) now broadcast via JSON-escaped tellraw @a instead of say, removing the redundant [Rcon] prefix from in-game chat while automatically migrating existing on-disk Minecraft catalog YAMLs on upgrade.',
+      'Clean Discord /server say Announcements on Minecraft: /server say now delivers JSON-escaped tellraw @a messages to Minecraft servers so players see [Discord/Username] directly without [Rcon] in front of it.',
+    ],
+  },
+  {
     version: '1.12.7',
     title: 'Discord Role-Based Permissions Matrix & Read-Only Status Channel',
     summary:

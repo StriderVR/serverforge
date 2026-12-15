@@ -46,6 +46,15 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
       buildBroadcastCommand({ broadcastCommand: 'say {message}', playerCount: 'query' }, 'SERVER RESTART IN 5 MINUTE(S) at 06:00.')
     ).toBe('say SERVER RESTART IN 5 MINUTE(S) at 06:00.');
 
+    const tellrawCmd = buildBroadcastCommand(
+      { broadcastCommand: 'tellraw @a {"text":"{message}"}', escapeJson: true, playerCount: 'query' },
+      'Quote "test" \\ path $& ok'
+    );
+    expect(tellrawCmd).toBe('tellraw @a {"text":"Quote \\"test\\" \\\\ path $& ok"}');
+    expect(JSON.parse(tellrawCmd!.slice('tellraw @a '.length))).toEqual({
+      text: 'Quote "test" \\ path $& ok',
+    });
+
     expect(
       buildBroadcastCommand(
         { broadcastCommand: 'Broadcast {message}', escapeSpacesWith: '_', playerCount: 'query' },
@@ -114,7 +123,9 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
       kind: 'warning',
       message: 'SERVER RESTART IN 15 MINUTE(S) at 06:00.',
     });
-    expect(mcLogs.some((l) => l.includes('> say SERVER RESTART IN 15 MINUTE(S) at 06:00.'))).toBe(true);
+    expect(
+      mcLogs.some((l) => l.includes('> tellraw @a {"text":"SERVER RESTART IN 15 MINUTE(S) at 06:00."}'))
+    ).toBe(true);
     // Satisfactory has broadcastCommand: unsupported -> no in-game console command sent
     expect(satLogs.some((l) => l.includes('SERVER RESTART'))).toBe(false);
 
@@ -137,7 +148,9 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
       kind: 'rebooting',
       message: "RESTARTING NOW. We'll be back in a few minutes!",
     });
-    expect(mcLogs.some((l) => l.includes("> say RESTARTING NOW. We'll be back in a few minutes!"))).toBe(true);
+    expect(
+      mcLogs.some((l) => l.includes('> tellraw @a {"text":"RESTARTING NOW. We\'ll be back in a few minutes!"}'))
+    ).toBe(true);
     expect(sf.orchestrator.getInstance(mc.id)?.status).toBe('stopped');
     expect(sf.orchestrator.getInstance(sat.id)?.status).toBe('stopped');
 
