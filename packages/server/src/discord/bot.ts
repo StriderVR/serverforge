@@ -50,10 +50,14 @@ import type { InstanceAuditEvent, ServerOrchestrator } from '../services/orchest
 import {
   buildAdminFullLogsPayload,
   buildDiscordRamDropdownOptions,
+  buildPermissionDeniedOutcome,
   canUserInstantCreateGame,
   DiscordCommandHandler,
   formatPlayerActivityMessage,
   hasDiscordAdminAccess,
+  hasDiscordCreateAccess,
+  hasDiscordExtendAccess,
+  hasDiscordFlagAccess,
   parseExtendDurationInput,
   sanitizeConsoleLineForDiscord,
   type AdminInspectorPayload,
@@ -340,6 +344,11 @@ export function buildServerSlashCommands() {
       )
       .addSubcommand((sub) =>
         sub
+          .setName('status-panel')
+          .setDescription('Post or refresh the buttonless Read-Only Status Embed in this channel (Admin)')
+      )
+      .addSubcommand((sub) =>
+        sub
           .setName('admin-panel')
           .setDescription('Post or refresh the live unified Admin Control Hub in this channel (Admin)')
       )
@@ -435,6 +444,7 @@ export class DiscordBotService {
   private applicationId: string | null = null;
   private lastError: string | null = null;
   private panelDebounceTimer: NodeJS.Timeout | null = null;
+  private readOnlyStatusDebounceTimer: NodeJS.Timeout | null = null;
   private adminHubDebounceTimer: NodeJS.Timeout | null = null;
   private pendingAdminHubEnsureLast = false;
   private panelRefreshInterval: NodeJS.Timeout | null = null;
@@ -442,6 +452,7 @@ export class DiscordBotService {
   private currentAdminHubPage = 0;
   private adminHubSyncQueue: Promise<unknown> = Promise.resolve();
   private statusPanelSyncQueue: Promise<unknown> = Promise.resolve();
+  private readOnlyStatusSyncQueue: Promise<unknown> = Promise.resolve();
   private cachedHostMetrics: { fetchedAt: number; data: HostMetrics | null } | null = null;
   private readyResolvers: Array<(ready: boolean) => void> = [];
   private startupAnchorDeferred = false;
@@ -510,6 +521,7 @@ export class DiscordBotService {
     if (this.maintenanceBanner === clean) return;
     this.maintenanceBanner = clean;
     this.scheduleStatusPanelUpdate();
+    this.scheduleReadOnlyStatusUpdate();
     this.scheduleAdminHubUpdate();
   }
 
@@ -658,6 +670,9 @@ export class DiscordBotService {
       ),
       adminPanelActive: Boolean(
         this.getAdminChannelId() && settings.discordAdminPanelMessageId
+      ),
+      readOnlyStatusActive: Boolean(
+        settings.discordReadOnlyStatusChannelId && settings.discordReadOnlyStatusMessageId
       ),
     };
   }
@@ -912,6 +927,12 @@ export class DiscordBotService {
     return next;
   }
 
+  private enqueueReadOnlyStatusSync<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.readOnlyStatusSyncQueue.then(fn, fn);
+    this.readOnlyStatusSyncQueue = next.catch(() => {});
+    return next;
+  }
+
   private enqueueAdminHubSync<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.adminHubSyncQueue.then(fn, fn);
     this.adminHubSyncQueue = next.catch(() => {});
@@ -1051,6 +1072,7 @@ export class DiscordBotService {
 
   scheduleStatusPanelUpdate(): void {
     this.updateBotPresence();
+    this.scheduleReadOnlyStatusUpdate();
     if (!this.client || !this.connected) return;
     const settings = this.db.getSettings(this.config.publicHost);
     if (!settings.discordStatusPanelChannelId || !settings.discordStatusPanelMessageId) return;
@@ -1065,6 +1087,103 @@ export class DiscordBotService {
       });
     }, 2000);
     this.panelDebounceTimer.unref?.();
+  }
+
+  async postOrUpdateReadOnlyStatusPanel(
+    channelIdOverride?: string,
+    forceNewMessage = false,
+    options: { ensureLast?: boolean } = {}
+  ): Promise<{ ok: boolean; channelId: string; messageId: string; updatedExisting: boolean }> {
+    return this.enqueueReadOnlyStatusSync(async () => {
+      if (!this.client || !this.connected) {
+        throw new Error('Discord bot is not connected. Connect your bot first.');
+      }
+
+      const settings = this.db.getSettings(this.config.publicHost);
+      const targetChannelId = (channelIdOverride ?? settings.discordReadOnlyStatusChannelId).trim();
+      if (!targetChannelId) {
+        throw new Error('Select a Read-Only Status Channel first.');
+      }
+
+      const ch = (await this.client.channels.fetch(targetChannelId)) as TextBasedChannel | null;
+      if (!ch || !('send' in ch)) {
+        throw new Error(`Channel ${targetChannelId} was not found or cannot receive messages.`);
+      }
+
+      const payload = this.handler.buildReadOnlyStatusEmbedPayload(this.maintenanceBanner);
+      const embed = new EmbedBuilder()
+        .setTitle(payload.title)
+        .setDescription(payload.description)
+        .setColor(payload.color)
+        .setFooter({ text: payload.footerText })
+        .setTimestamp();
+      if (payload.fields.length > 0) {
+        embed.addFields(payload.fields);
+      }
+
+      const hasExistingInChannel = Boolean(
+        settings.discordReadOnlyStatusMessageId && settings.discordReadOnlyStatusChannelId === targetChannelId
+      );
+
+      if (!forceNewMessage && hasExistingInChannel && 'messages' in ch) {
+        let shouldEdit = true;
+        if (options.ensureLast) {
+          const isLast = await this.isMessageLastInChannel(ch, settings.discordReadOnlyStatusMessageId);
+          if (!isLast) {
+            await this.deleteMessageSafely(ch, settings.discordReadOnlyStatusMessageId);
+            shouldEdit = false;
+          }
+        }
+        if (shouldEdit) {
+          try {
+            const existingMsg = await ch.messages.fetch(settings.discordReadOnlyStatusMessageId);
+            await existingMsg.edit({ embeds: [embed], components: [] });
+            return {
+              ok: true,
+              channelId: targetChannelId,
+              messageId: existingMsg.id,
+              updatedExisting: true,
+            };
+          } catch {
+            // Message was deleted in Discord — fall through and post a fresh read-only embed
+          }
+        }
+      } else if (forceNewMessage && hasExistingInChannel) {
+        await this.deleteMessageSafely(ch, settings.discordReadOnlyStatusMessageId);
+      }
+
+      const sent = await ch.send({ embeds: [embed], components: [] });
+      this.db.saveSettings(
+        {
+          discordReadOnlyStatusChannelId: targetChannelId,
+          discordReadOnlyStatusMessageId: sent.id,
+        },
+        this.config.publicHost
+      );
+      return {
+        ok: true,
+        channelId: targetChannelId,
+        messageId: sent.id,
+        updatedExisting: false,
+      };
+    });
+  }
+
+  scheduleReadOnlyStatusUpdate(): void {
+    if (!this.client || !this.connected) return;
+    const settings = this.db.getSettings(this.config.publicHost);
+    if (!settings.discordReadOnlyStatusChannelId || !settings.discordReadOnlyStatusMessageId) return;
+
+    if (this.readOnlyStatusDebounceTimer) {
+      clearTimeout(this.readOnlyStatusDebounceTimer);
+    }
+    this.readOnlyStatusDebounceTimer = setTimeout(() => {
+      this.readOnlyStatusDebounceTimer = null;
+      void this.postOrUpdateReadOnlyStatusPanel(undefined, false).catch((err) => {
+        console.error('[DiscordBot] Auto-updating read-only status embed failed:', err);
+      });
+    }, 2000);
+    this.readOnlyStatusDebounceTimer.unref?.();
   }
 
   private async getCachedHostMetrics(force = false): Promise<HostMetrics | null> {
@@ -1281,6 +1400,11 @@ export class DiscordBotService {
         console.warn('[DiscordBot] Failed to anchor Player App Splash Screen:', err);
       });
     }
+    if (settings.discordReadOnlyStatusChannelId) {
+      await this.postOrUpdateReadOnlyStatusPanel(undefined, false, { ensureLast: true }).catch((err) => {
+        console.warn('[DiscordBot] Failed to anchor Read-Only Status Embed:', err);
+      });
+    }
     if (this.getAdminChannelId()) {
       await this.postOrUpdateAdminHub({ ensureLast: true }).catch((err) => {
         console.warn('[DiscordBot] Failed to anchor Admin Control Hub:', err);
@@ -1476,12 +1600,15 @@ export class DiscordBotService {
   private startBackgroundTimers(): void {
     this.stopBackgroundTimers();
 
-    // Refresh both live splash screens every 60s for idle countdowns, host metrics, and player counts
+    // Refresh live splash screens every 60s for idle countdowns, host metrics, and player counts
     this.panelRefreshInterval = setInterval(() => {
       if (!this.client || !this.connected) return;
       const settings = this.db.getSettings(this.config.publicHost);
       if (settings.discordStatusPanelChannelId && settings.discordStatusPanelMessageId) {
         void this.postOrUpdateStatusPanel(undefined, false).catch(() => {});
+      }
+      if (settings.discordReadOnlyStatusChannelId && settings.discordReadOnlyStatusMessageId) {
+        void this.postOrUpdateReadOnlyStatusPanel(undefined, false).catch(() => {});
       }
       if (this.getAdminChannelId() && settings.discordAdminPanelMessageId) {
         void this.postOrUpdateAdminHub({ ensureLast: false }).catch(() => {});
@@ -1495,6 +1622,10 @@ export class DiscordBotService {
     if (this.panelDebounceTimer) {
       clearTimeout(this.panelDebounceTimer);
       this.panelDebounceTimer = null;
+    }
+    if (this.readOnlyStatusDebounceTimer) {
+      clearTimeout(this.readOnlyStatusDebounceTimer);
+      this.readOnlyStatusDebounceTimer = null;
     }
     if (this.adminHubDebounceTimer) {
       clearTimeout(this.adminHubDebounceTimer);
@@ -2080,6 +2211,22 @@ export class DiscordBotService {
     }
 
     // 2. Step 1 Game Picker -> transitions in-place to Step 2 (RAM Dropdown + Same-Game Detection) (#222, #224, #236)
+    if (
+      customId === 'sf:create_game_pick' ||
+      customId === 'sf:create_pick_game' ||
+      customId.startsWith('sf:create_ram_pick:') ||
+      customId.startsWith('sf:modpack_pick:')
+    ) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordCreateAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('create', 'create new servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
+    }
+
     if (customId === 'sf:create_game_pick' || customId === 'sf:create_pick_game') {
       this.pruneExpiredCreateDrafts();
       // Enforce single active Create draft per user so older open ephemeral windows cannot spam-create (#236)
@@ -2131,6 +2278,14 @@ export class DiscordBotService {
 
     // 0. Search Game Modal in Step 1 (#224)
     if (customId === 'sf:modal_game_search') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordCreateAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('create', 'create new servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       const query = interaction.fields.getTextInputValue('query').trim();
       const picker = this.handler.buildCreateGamePickerPayload(actor, { searchQuery: query, page: 0 });
       if (interaction.isFromMessage()) {
@@ -2254,6 +2409,14 @@ export class DiscordBotService {
 
     // 3. New Server Modal from 2-Step Wizard (RAM comes from dropdown draft) (#46, #87, #89, #222)
     if (customId.startsWith('sf:modal_create_draft:') || customId.startsWith('sf:modal_create:')) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordCreateAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('create', 'create new servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferReply({ ephemeral: true });
       let gameId: string;
       let ramGb: number | undefined;
@@ -2728,6 +2891,24 @@ export class DiscordBotService {
       return;
     }
 
+    if (
+      action === 'create_open' ||
+      action === 'create_back_step1' ||
+      action === 'create_game_clear_search' ||
+      action === 'create_game_search_modal' ||
+      action === 'create_game_page' ||
+      action === 'create_name_modal'
+    ) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordCreateAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('create', 'create new servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
+    }
+
     if (action === 'create_open') {
       const picker = this.handler.buildCreateGamePickerPayload(actor);
       await interaction.reply({ ...this.buildPickerReply(picker), ephemeral: true });
@@ -2825,6 +3006,14 @@ export class DiscordBotService {
     }
 
     if (action === 'card_extend_modal' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordExtendAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('extend', 'extend server idle timers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       const inst = this.orchestrator.getInstance(targetId);
       if (!inst) {
         await interaction.reply({ content: 'Server not found.', ephemeral: true });
@@ -3003,6 +3192,14 @@ export class DiscordBotService {
     }
 
     if (action === 'card_flag_modal' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordFlagAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('flag', 'flag server issues', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       const inst = this.orchestrator.getInstance(targetId);
       if (!inst) {
         await interaction.reply({ content: 'Server not found.', ephemeral: true });
@@ -3264,6 +3461,29 @@ export class DiscordBotService {
       return;
     }
 
+    if (sub === 'status-panel') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordAdminAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed({
+              title: 'Admin Permission Required',
+              description: 'Only Discord admins or configured Admin Roles can post the Read-Only Status Embed.',
+              color: 0xef4444,
+            }),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
+      await interaction.deferReply({ ephemeral: true });
+      const res = await this.postOrUpdateReadOnlyStatusPanel(interaction.channelId, true);
+      await interaction.editReply({
+        content: `Live auto-updating buttonless Read-Only Status Embed posted in <#${res.channelId}>.`,
+      });
+      return;
+    }
+
     if (sub === 'admin-panel') {
       const settings = this.db.getSettings(this.config.publicHost);
       if (!hasDiscordAdminAccess(actor, settings)) {
@@ -3294,6 +3514,14 @@ export class DiscordBotService {
     }
 
     if (sub === 'create') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordCreateAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('create', 'create new servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferReply({ ephemeral: true });
       const gameId = interaction.options.getString('game', true);
       const name = interaction.options.getString('name', true);

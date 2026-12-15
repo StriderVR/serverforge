@@ -9,6 +9,8 @@ import type {
   DiscordCreateRequest,
   DiscordCreateRequestReason,
   DiscordCreateRequestStatus,
+  DiscordRolePermissionEntry,
+  DiscordRolePermissionFlags,
   InstanceStatus,
   RuntimeKind,
   ServerFlagInfo,
@@ -19,8 +21,34 @@ import type {
   UpnpMode,
   UpnpProtocolKind,
 } from '@serverforge/shared';
-import { BackupPolicySchema, SystemSettingsSchema } from '@serverforge/shared';
+import {
+  BackupPolicySchema,
+  DEFAULT_DISCORD_EVERYONE_PERMISSIONS,
+  SystemSettingsSchema,
+} from '@serverforge/shared';
 import type { SecretVault } from '../services/secret-vault.js';
+
+function dedupeDiscordRolePermissions(entries: DiscordRolePermissionEntry[]): DiscordRolePermissionEntry[] {
+  const map = new Map<string, DiscordRolePermissionEntry>();
+  for (const entry of entries) {
+    const roleId = String(entry.roleId ?? '').trim();
+    if (!roleId) continue;
+    const roleName = entry.roleName?.trim();
+    map.set(roleId, {
+      roleId,
+      ...(roleName ? { roleName } : {}),
+      permissions: {
+        launch: Boolean(entry.permissions?.launch),
+        extend: Boolean(entry.permissions?.extend),
+        create: Boolean(entry.permissions?.create),
+        stop: Boolean(entry.permissions?.stop),
+        flag: Boolean(entry.permissions?.flag),
+        admin: Boolean(entry.permissions?.admin),
+      },
+    });
+  }
+  return Array.from(map.values());
+}
 
 function normalizeCpuLimitCores(val: unknown): number | null {
   if (val === null || val === undefined || val === '') return null;
@@ -542,6 +570,72 @@ export class AppDatabase {
       ) {
         migratedObj.discordAdminFeedSecurityMaintenance = migratedObj.discordSecurityAlertsEnabled;
       }
+      // Seamless migration from legacy Discord role buckets (#245)
+      if (
+        migratedObj.discordEveryonePermissions === undefined &&
+        migratedObj.discordRolePermissions === undefined
+      ) {
+        const legacyAllowed = Array.isArray(migratedObj.discordAllowedRoleIds)
+          ? Array.from(
+              new Set(
+                migratedObj.discordAllowedRoleIds
+                  .filter((id): id is string => typeof id === 'string')
+                  .map((id) => id.trim())
+                  .filter(Boolean)
+              )
+            )
+          : [];
+        const legacyAdmin = Array.isArray(migratedObj.discordAdminRoleIds)
+          ? Array.from(
+              new Set(
+                migratedObj.discordAdminRoleIds
+                  .filter((id): id is string => typeof id === 'string')
+                  .map((id) => id.trim())
+                  .filter(Boolean)
+              )
+            )
+          : [];
+
+        const roleMap = new Map<string, DiscordRolePermissionEntry>();
+        for (const id of legacyAllowed) {
+          roleMap.set(id, {
+            roleId: id,
+            permissions: {
+              launch: true,
+              extend: true,
+              create: true,
+              stop: false,
+              flag: true,
+              admin: false,
+            },
+          });
+        }
+        for (const id of legacyAdmin) {
+          roleMap.set(id, {
+            roleId: id,
+            permissions: {
+              launch: true,
+              extend: true,
+              create: true,
+              stop: true,
+              flag: true,
+              admin: true,
+            },
+          });
+        }
+        migratedObj.discordRolePermissions = Array.from(roleMap.values());
+        migratedObj.discordEveryonePermissions =
+          legacyAllowed.length > 0
+            ? {
+                launch: false,
+                extend: false,
+                create: false,
+                stop: false,
+                flag: true,
+                admin: false,
+              }
+            : { ...DEFAULT_DISCORD_EVERYONE_PERMISSIONS };
+      }
       const parsed = SystemSettingsSchema.parse(migratedObj);
       const trimmedDefault = defaultPublicHost.trim();
       if (
@@ -580,6 +674,14 @@ export class AppDatabase {
       }
     }
 
+    if (
+      patch.discordReadOnlyStatusChannelId !== undefined &&
+      patch.discordReadOnlyStatusChannelId !== current.discordReadOnlyStatusChannelId &&
+      patch.discordReadOnlyStatusMessageId === undefined
+    ) {
+      normalizedPatch.discordReadOnlyStatusMessageId = '';
+    }
+
     if (patch.discordAdminFeedPlayerActivity !== undefined) {
       normalizedPatch.discordPlayerActivityEnabled = patch.discordAdminFeedPlayerActivity;
     } else if (patch.discordPlayerActivityEnabled !== undefined) {
@@ -590,6 +692,116 @@ export class AppDatabase {
       normalizedPatch.discordSecurityAlertsEnabled = patch.discordAdminFeedSecurityMaintenance;
     } else if (patch.discordSecurityAlertsEnabled !== undefined) {
       normalizedPatch.discordAdminFeedSecurityMaintenance = patch.discordSecurityAlertsEnabled;
+    }
+
+    // Bidirectional sync between Discord Role Permissions Matrix and legacy role ID arrays (#245)
+    if (patch.discordEveryonePermissions !== undefined || patch.discordRolePermissions !== undefined) {
+      const nextEveryone: DiscordRolePermissionFlags = {
+        ...current.discordEveryonePermissions,
+        ...(patch.discordEveryonePermissions ?? {}),
+      };
+      const nextEntries = dedupeDiscordRolePermissions(
+        patch.discordRolePermissions ?? current.discordRolePermissions
+      );
+      normalizedPatch.discordEveryonePermissions = nextEveryone;
+      normalizedPatch.discordRolePermissions = nextEntries;
+      normalizedPatch.discordAdminRoleIds = nextEntries
+        .filter((e) => e.permissions.admin)
+        .map((e) => e.roleId);
+      normalizedPatch.discordAllowedRoleIds = nextEveryone.launch
+        ? []
+        : nextEntries
+            .filter((e) => e.permissions.launch || e.permissions.admin)
+            .map((e) => e.roleId);
+    } else if (patch.discordAllowedRoleIds !== undefined || patch.discordAdminRoleIds !== undefined) {
+      const nextEveryone: DiscordRolePermissionFlags = { ...current.discordEveryonePermissions };
+      const roleMap = new Map<string, DiscordRolePermissionEntry>();
+      for (const entry of current.discordRolePermissions) {
+        roleMap.set(entry.roleId, {
+          roleId: entry.roleId,
+          ...(entry.roleName ? { roleName: entry.roleName } : {}),
+          permissions: { ...entry.permissions },
+        });
+      }
+
+      if (patch.discordAllowedRoleIds !== undefined) {
+        const nextAllowed = Array.from(
+          new Set(patch.discordAllowedRoleIds.map((s) => s.trim()).filter(Boolean))
+        );
+        const prevAllowed = new Set(current.discordAllowedRoleIds);
+        if (nextAllowed.length > 0) {
+          nextEveryone.launch = false;
+          nextEveryone.extend = false;
+          for (const oldId of prevAllowed) {
+            if (!nextAllowed.includes(oldId)) {
+              const existing = roleMap.get(oldId);
+              if (existing && !existing.permissions.admin) {
+                existing.permissions.launch = false;
+                existing.permissions.extend = false;
+                existing.permissions.create = false;
+              }
+            }
+          }
+          for (const id of nextAllowed) {
+            const existing = roleMap.get(id);
+            roleMap.set(id, {
+              roleId: id,
+              ...(existing?.roleName ? { roleName: existing.roleName } : {}),
+              permissions: {
+                launch: true,
+                extend: true,
+                create: true,
+                stop: existing?.permissions.stop ?? false,
+                flag: true,
+                admin: existing?.permissions.admin ?? false,
+              },
+            });
+          }
+        } else {
+          nextEveryone.launch = true;
+          nextEveryone.extend = true;
+        }
+      }
+
+      if (patch.discordAdminRoleIds !== undefined) {
+        const nextAdmin = Array.from(
+          new Set(patch.discordAdminRoleIds.map((s) => s.trim()).filter(Boolean))
+        );
+        const prevAdmin = new Set(current.discordAdminRoleIds);
+        for (const oldId of prevAdmin) {
+          if (!nextAdmin.includes(oldId)) {
+            const existing = roleMap.get(oldId);
+            if (existing) {
+              existing.permissions.admin = false;
+            }
+          }
+        }
+        for (const id of nextAdmin) {
+          const existing = roleMap.get(id);
+          roleMap.set(id, {
+            roleId: id,
+            ...(existing?.roleName ? { roleName: existing.roleName } : {}),
+            permissions: {
+              launch: true,
+              extend: true,
+              create: true,
+              stop: true,
+              flag: true,
+              admin: true,
+            },
+          });
+        }
+      }
+
+      for (const [roleId, entry] of roleMap.entries()) {
+        const p = entry.permissions;
+        if (!p.launch && !p.extend && !p.create && !p.stop && !p.flag && !p.admin) {
+          roleMap.delete(roleId);
+        }
+      }
+
+      normalizedPatch.discordEveryonePermissions = nextEveryone;
+      normalizedPatch.discordRolePermissions = Array.from(roleMap.values());
     }
 
     const merged = SystemSettingsSchema.parse({ ...current, ...normalizedPatch });

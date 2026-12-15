@@ -14,6 +14,20 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.12.7',
+    title: 'Discord Role-Based Permissions Matrix & Read-Only Status Channel',
+    summary:
+      'Adds a web-configurable Discord Role-to-Permissions Matrix in Settings -> Discord Bot so general members can view active servers and launch/join existing ones while restricting server creation (such as Create New Server and /server create) to designated Discord roles like @Server Forger, alongside an optional buttonless Read-Only Status Channel.',
+    added: [
+      'Web-Configurable Discord Role-to-Permissions Matrix (Settings -> Discord Bot): configure pinned @everyone defaults (Launch, Extend, Flag enabled; Create, Stop, Admin disabled by default) and add guild roles from live Discord role discovery (or raw Role ID fallback) with 6 additive permissions (Launch, Extend, Create, Stop, Flag, Admin). Discord Server Administrators always retain full Admin access.',
+      'Hard-Gated Server Creation (Create New Server & /server create): verifies Create permission upfront before opening the creation wizard or queueing Approval requests, replying to unauthorized members with a clean ephemeral Permission Denied message citing authorized roles. Non-admin roles granted Create still follow existing self-service guardrails and Admin Approval triggers.',
+      'Optional Read-Only Status Channel (POST /api/discord/readonly-panel & /server status-panel): configure a dedicated public status channel that posts and automatically refreshes a strictly buttonless live server status and join-address embed for view-only members.',
+    ],
+    changed: [
+      'Granular Discord Button & Command Enforcement with Seamless Upgrade Migration: Server Card controls (Extend, Stop, Flag) and slash commands (/server start, extend, stop, flag) enforce per-action role permissions while Hub viewing, Refresh, Server Cards, and How to Connect remain open to all channel members. Legacy discordAllowedRoleIds and discordAdminRoleIds settings migrate automatically into the role matrix on startup with bidirectional sync preserved.',
+    ],
+  },
+  {
     version: '1.12.6',
     title: 'Accurate Docker RAM Monitoring, Dynamic Minecraft JVM Heap & Smart RAM Advisor',
     summary:

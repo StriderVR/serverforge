@@ -62,14 +62,19 @@ describe('ServerForge v1.11.2 — Anti-Spam, Crash Cleanup, Extend Modal & Admin
     try {
       sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
       // Force approval queue (self-service disabled) with 5m request timeout
-      sf.db.saveSettings(
-        {
-          discordAllowUserFirstCreate: false,
-          discordRequestCooldownMinutes: 5,
-          discordUserCreateMinFreeDiskGb: 0,
+      sf.db.saveSettings({
+        discordEveryonePermissions: {
+          launch: true,
+          extend: true,
+          create: true,
+          stop: false,
+          flag: true,
+          admin: false,
         },
-        '127.0.0.1'
-      );
+        discordAllowUserFirstCreate: false,
+        discordRequestCooldownMinutes: 5,
+        discordUserCreateMinFreeDiskGb: 0,
+      }, '127.0.0.1');
 
       const player = makeRegularActor('u-req', 'Requester');
       const handler = new DiscordCommandHandler(sf.config, sf.db, sf.catalog, sf.orchestrator);
@@ -113,7 +118,20 @@ describe('ServerForge v1.11.2 — Anti-Spam, Crash Cleanup, Extend Modal & Admin
     const sf = await createServerForgeApp({ dataDir, runtimeMode: 'mock', discordToken: '' });
     try {
       sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
-      sf.db.saveSettings({ discordUserCreateMinFreeDiskGb: 0 }, '127.0.0.1');
+      sf.db.saveSettings(
+        {
+          discordEveryonePermissions: {
+            launch: true,
+            extend: true,
+            create: true,
+            stop: false,
+            flag: true,
+            admin: false,
+          },
+          discordUserCreateMinFreeDiskGb: 0,
+        },
+        '127.0.0.1'
+      );
 
       const player = makeRegularActor('u-boot', 'Builder');
       const handler = new DiscordCommandHandler(sf.config, sf.db, sf.catalog, sf.orchestrator);

@@ -1616,6 +1616,63 @@ pre,
   -webkit-overflow-scrolling: touch;
 }
 
+.discord-perm-matrix {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.discord-perm-matrix th,
+.discord-perm-matrix td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+.discord-perm-matrix thead th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: center;
+  white-space: nowrap;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.discord-perm-matrix thead th:first-child,
+.discord-perm-matrix tbody td:first-child {
+  text-align: left;
+  min-width: 155px;
+}
+
+.discord-perm-matrix tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.discord-perm-matrix tbody tr.discord-perm-everyone-row {
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.discord-perm-matrix tbody td.discord-perm-cell {
+  text-align: center;
+  width: 56px;
+}
+
+.discord-perm-matrix input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.discord-perm-matrix input[type='checkbox']:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
 .templates-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);

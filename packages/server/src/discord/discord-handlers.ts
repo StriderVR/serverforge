@@ -4,12 +4,15 @@ import {
   buildConnectStepsForDisplay,
   computeCpuUsageMetrics,
   CPU_PRIORITY_LABELS,
+  DEFAULT_DISCORD_EVERYONE_PERMISSIONS,
   formatCpuLimitSummary,
   isMinecraftGameId,
   type ConnectionModeKind,
   type CurseForgeModpackSummary,
   type DiscordCreateRequest,
   type DiscordCreateRequestReason,
+  type DiscordPermissionKey,
+  type DiscordRolePermissionFlags,
   type GameTemplate,
   type HostMetrics,
   type InstanceRuntimeStats,
@@ -379,16 +382,116 @@ function buildGuideSteps(
   return lines.join('\n');
 }
 
+const ALL_DISCORD_PERMISSIONS: DiscordRolePermissionFlags = {
+  launch: true,
+  extend: true,
+  create: true,
+  stop: true,
+  flag: true,
+  admin: true,
+};
+
+export function resolveDiscordPermissions(
+  actor: DiscordActorContext,
+  settings: SystemSettings
+): DiscordRolePermissionFlags {
+  if (actor.isGuildAdmin) {
+    return { ...ALL_DISCORD_PERMISSIONS };
+  }
+  const base = settings.discordEveryonePermissions ?? DEFAULT_DISCORD_EVERYONE_PERMISSIONS;
+  const eff: DiscordRolePermissionFlags = {
+    launch: Boolean(base.launch),
+    extend: Boolean(base.extend),
+    create: Boolean(base.create),
+    stop: Boolean(base.stop),
+    flag: Boolean(base.flag),
+    admin: Boolean(base.admin),
+  };
+  if (eff.admin || (settings.discordAdminRoleIds ?? []).some((r) => actor.roleIds.includes(r))) {
+    return { ...ALL_DISCORD_PERMISSIONS };
+  }
+  for (const entry of settings.discordRolePermissions ?? []) {
+    if (!actor.roleIds.includes(entry.roleId)) continue;
+    if (entry.permissions.admin) {
+      return { ...ALL_DISCORD_PERMISSIONS };
+    }
+    if (entry.permissions.launch) eff.launch = true;
+    if (entry.permissions.extend) eff.extend = true;
+    if (entry.permissions.create) eff.create = true;
+    if (entry.permissions.stop) eff.stop = true;
+    if (entry.permissions.flag) eff.flag = true;
+  }
+  return eff;
+}
+
+export function hasDiscordPermission(
+  actor: DiscordActorContext,
+  permission: DiscordPermissionKey,
+  settings: SystemSettings
+): boolean {
+  const perms = resolveDiscordPermissions(actor, settings);
+  return perms.admin || Boolean(perms[permission]);
+}
+
 export function hasDiscordAdminAccess(actor: DiscordActorContext, settings: SystemSettings): boolean {
-  if (actor.isGuildAdmin) return true;
-  return settings.discordAdminRoleIds.some((r) => actor.roleIds.includes(r));
+  return hasDiscordPermission(actor, 'admin', settings);
 }
 
 export function hasDiscordBootAccess(actor: DiscordActorContext, settings: SystemSettings): boolean {
-  if (hasDiscordAdminAccess(actor, settings)) return true;
-  // When no specific Allowed Roles are configured, anyone with access to the Player App Channel can boot servers (#221)
-  if (settings.discordAllowedRoleIds.length === 0) return true;
-  return settings.discordAllowedRoleIds.some((r) => actor.roleIds.includes(r));
+  return hasDiscordPermission(actor, 'launch', settings);
+}
+
+export function hasDiscordExtendAccess(actor: DiscordActorContext, settings: SystemSettings): boolean {
+  return hasDiscordPermission(actor, 'extend', settings);
+}
+
+export function hasDiscordCreateAccess(actor: DiscordActorContext, settings: SystemSettings): boolean {
+  return hasDiscordPermission(actor, 'create', settings);
+}
+
+export function hasDiscordFlagAccess(actor: DiscordActorContext, settings: SystemSettings): boolean {
+  return hasDiscordPermission(actor, 'flag', settings);
+}
+
+export function getDiscordRoleIdsForPermission(
+  permission: DiscordPermissionKey,
+  settings: SystemSettings
+): string[] {
+  const ids = new Set<string>();
+  for (const entry of settings.discordRolePermissions ?? []) {
+    const id = entry.roleId.trim();
+    if (!id) continue;
+    if (entry.permissions[permission] || entry.permissions.admin) {
+      ids.add(id);
+    }
+  }
+  for (const adminId of settings.discordAdminRoleIds ?? []) {
+    const id = adminId.trim();
+    if (id) ids.add(id);
+  }
+  return Array.from(ids);
+}
+
+export function buildPermissionDeniedOutcome(
+  permission: DiscordPermissionKey,
+  actionLabel: string,
+  settings: SystemSettings
+): CommandOutcome {
+  const allowedRoleIds = getDiscordRoleIdsForPermission(permission, settings);
+  const roleHint =
+    allowedRoleIds.length > 0
+      ? ` Required role: ${allowedRoleIds
+          .slice(0, 5)
+          .map((id) => `<@&${id}>`)
+          .join(', ')} (or Discord Admin).`
+      : ' Only Discord Server Administrators or roles configured in ServerForge Settings can perform this action.';
+  return {
+    ok: false,
+    title: 'Permission Denied',
+    description: `You do not have permission to ${actionLabel}.${roleHint}`,
+    color: COLOR_RED,
+    ephemeral: true,
+  };
 }
 
 /**
@@ -409,7 +512,7 @@ export function canStopFromDiscord(
   _instance: ServerInstance,
   settings: SystemSettings
 ): boolean {
-  return hasDiscordAdminAccess(actor, settings);
+  return hasDiscordPermission(actor, 'stop', settings);
 }
 
 /**
@@ -574,7 +677,7 @@ export function canUserInstantCreateGame(
   if (hasDiscordAdminAccess(actor, settings)) {
     return { mode: 'instant_admin' };
   }
-  if (!hasDiscordBootAccess(actor, settings)) {
+  if (!hasDiscordCreateAccess(actor, settings)) {
     return { mode: 'approval_required', reason: 'non_allowed_role' };
   }
   if (!settings.discordAllowUserFirstCreate) {
@@ -734,14 +837,7 @@ export class DiscordCommandHandler {
   ): Promise<CommandOutcome> {
     const settings = this.db.getSettings(this.config.publicHost);
     if (!hasDiscordBootAccess(actor, settings)) {
-      return {
-        ok: false,
-        title: 'Permission Denied',
-        description:
-          'You do not have a Discord role authorized to boot game servers. Ask an admin to add your role in ServerForge Settings.',
-        color: COLOR_RED,
-        ephemeral: true,
-      };
+      return buildPermissionDeniedOutcome('launch', 'start game servers', settings);
     }
 
     const existing = this.orchestrator.getInstance(serverIdentifier);
@@ -819,14 +915,8 @@ export class DiscordCommandHandler {
 
   handleExtend(actor: DiscordActorContext, serverIdentifier: string, extraMinutes = 30): CommandOutcome {
     const settings = this.db.getSettings(this.config.publicHost);
-    if (!hasDiscordBootAccess(actor, settings)) {
-      return {
-        ok: false,
-        title: 'Permission Denied',
-        description: 'You are not authorized to extend server idle grace timers.',
-        color: COLOR_RED,
-        ephemeral: true,
-      };
+    if (!hasDiscordExtendAccess(actor, settings)) {
+      return buildPermissionDeniedOutcome('extend', 'extend server idle timers', settings);
     }
 
     const inst = this.orchestrator.getInstance(serverIdentifier);
@@ -908,11 +998,19 @@ export class DiscordCommandHandler {
     }
 
     if (!canStopFromDiscord(actor, inst, settings)) {
+      const stopRoleIds = getDiscordRoleIdsForPermission('stop', settings);
+      if (stopRoleIds.length > 0) {
+        const denied = buildPermissionDeniedOutcome('stop', 'stop running servers', settings);
+        return {
+          ...denied,
+          description: `${denied.description} If there is an issue, click **🚩 Flag** to alert an Admin.`,
+        };
+      }
       return {
         ok: false,
         title: 'Permission Denied',
         description:
-          'Only Discord Admins can stop a running server. If there is an issue, click **🚩 Flag** to alert an Admin.',
+          'Only Discord Admins can stop a running server unless granted Stop permission in ServerForge Settings. If there is an issue, click **🚩 Flag** to alert an Admin.',
         color: COLOR_RED,
         ephemeral: true,
       };
@@ -1651,6 +1749,116 @@ export class DiscordCommandHandler {
   }
 
   /**
+   * Builds a strictly buttonless read-only status embed for an optional public status channel (#245).
+   * Restricted servers are omitted.
+   */
+  buildReadOnlyStatusEmbedPayload(maintenanceBanner?: string | null): ReadOnlyStatusEmbedPayload {
+    const settings = this.db.getSettings(this.config.publicHost);
+    const restrictedIds = new Set(settings.discordRestrictedInstanceIds ?? []);
+    const instances = this.orchestrator
+      .listInstances()
+      .filter((i) => i.discordEnabled && !restrictedIds.has(i.id));
+    const running = this.orchestrator.getRunningCount();
+
+    const bannerLines: string[] = [];
+    if (maintenanceBanner && maintenanceBanner.trim()) {
+      bannerLines.push(`⚠️ **Host Notice:** ${maintenanceBanner.trim()}`);
+    }
+
+    if (instances.length === 0) {
+      return {
+        title: `ServerForge — Live Server Status (${running}/${settings.maxConcurrentServers} Online)`,
+        description: truncateDiscordText(
+          [...bannerLines, 'No public Discord-enabled game servers are currently deployed.'].join('\n\n'),
+          DISCORD_EMBED_DESC_MAX
+        ),
+        color: COLOR_SLATE,
+        fields: [],
+        footerText: `ServerForge v${this.config.appVersion} • Auto-updates live • Read-only status`,
+      };
+    }
+
+    const rank = (s: ServerInstance['status']) =>
+      s === 'running' ? 0 : s === 'starting' || s === 'installing' ? 1 : s === 'error' ? 2 : 3;
+    const prioritized = [...instances].sort((a, b) => {
+      const diff = rank(a.status) - rank(b.status);
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    });
+
+    const activeCountdowns: string[] = [];
+    for (const inst of prioritized) {
+      if (inst.status === 'running' && inst.activeLease?.emptySince) {
+        const mins = getEmptyStopMinutesRemaining(inst);
+        if (mins !== null && mins <= settings.warningBeforeStopMinutes) {
+          activeCountdowns.push(
+            `⏳ **${inst.name}** is empty — auto-stopping in **${Math.max(1, mins)}m**`
+          );
+        }
+      }
+    }
+    if (activeCountdowns.length > 0) {
+      bannerLines.push(...activeCountdowns.slice(0, 3));
+    }
+
+    const shown = prioritized.slice(0, 25);
+    const fields = shown.map((inst) => {
+      const tpl = this.catalog.getTemplate(inst.gameId);
+      const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(inst));
+      const statusLabel =
+        inst.status === 'running'
+          ? '🟢 ONLINE'
+          : inst.status === 'starting' || inst.status === 'installing'
+            ? `🟡 ${inst.status.toUpperCase()}`
+            : inst.status === 'error'
+              ? '🔴 ERROR'
+              : '⚫ OFFLINE';
+
+      const details: string[] = [statusLabel];
+      if (inst.status === 'running') {
+        details.push(joinSummary.inlineValue);
+        if (inst.stats?.playerCount !== null && inst.stats?.playerCount !== undefined) {
+          details.push(`Players: **${inst.stats.playerCount}/${inst.stats.maxPlayers ?? '?'}**`);
+        }
+        const leaseLabel = formatLeaseStatusLabel(inst, tpl);
+        if (leaseLabel) {
+          details.push(leaseLabel);
+        }
+      } else if (inst.status === 'error' && inst.lastError) {
+        details.push(truncateDiscordText(inst.lastError, 90));
+      } else {
+        const cpuSuffix =
+          inst.runtime === 'docker' &&
+          (inst.cpuLimitCores != null || (inst.cpuPriority && inst.cpuPriority !== 'normal'))
+            ? ` • CPU: ${formatCpuLimitSummary(inst.cpuLimitCores, inst.cpuPriority)}`
+            : '';
+        details.push(`${tpl?.shortName ?? inst.gameId} • ${Math.round(inst.memoryLimitMb / 1024)} GB RAM${cpuSuffix}`);
+      }
+
+      return {
+        name: truncateDiscordText(`${inst.name} (\`${inst.slug}\`)`, DISCORD_FIELD_NAME_MAX),
+        value: truncateDiscordText(details.join(' • '), DISCORD_FIELD_VALUE_MAX),
+        inline: false,
+      };
+    });
+
+    const overflowNote =
+      prioritized.length > 25 ? `Showing top 25 of ${prioritized.length} servers.` : null;
+    const descParts = [
+      ...bannerLines,
+      'Live read-only server status and join details. Use the Game Server Hub channel or `/server` commands to interact.',
+      ...(overflowNote ? [overflowNote] : []),
+    ];
+
+    return {
+      title: `ServerForge — Live Server Status (${running}/${settings.maxConcurrentServers} Online)`,
+      description: truncateDiscordText(descParts.join('\n\n'), DISCORD_EMBED_DESC_MAX),
+      color: running > 0 ? COLOR_GREEN : COLOR_SLATE,
+      fields,
+      footerText: `ServerForge v${this.config.appVersion} • Auto-updates live • Read-only status`,
+    };
+  }
+
+  /**
    * Builds the private ephemeral server picker opened when a user clicks "▶ Launch Server" (#224).
    * Filters out Restricted Servers for non-Admin users (#221).
    */
@@ -1661,13 +1869,18 @@ export class DiscordCommandHandler {
       .filter((i) => i.discordEnabled && canAccessDiscordInstance(actor, i.id, settings));
 
     if (instances.length === 0) {
+      const canCreate = hasDiscordCreateAccess(actor, settings);
       return {
         title: 'Launch an Existing Server',
-        description: 'No servers are currently available to launch. Click **➕ Create New Server** to deploy one.',
+        description: canCreate
+          ? 'No servers are currently available to launch. Click **➕ Create New Server** to deploy one.'
+          : 'No servers are currently available to launch. Ask an authorized server creator or admin to deploy one.',
         color: COLOR_SLATE,
         fields: [],
         selectMenu: null,
-        buttonRows: [[{ customId: 'sf:create_open', label: '➕ Create New Server', style: 'primary' }]],
+        buttonRows: canCreate
+          ? [[{ customId: 'sf:create_open', label: '➕ Create New Server', style: 'primary' }]]
+          : [],
         page: 0,
         totalPages: 1,
       };
@@ -1868,7 +2081,9 @@ export class DiscordCommandHandler {
     const template = this.catalog.getTemplate(inst.gameId);
     const isAdmin = hasDiscordAdminAccess(actor, settings);
     const canBoot = hasDiscordBootAccess(actor, settings);
+    const canExtend = hasDiscordExtendAccess(actor, settings);
     const canStop = canStopFromDiscord(actor, inst, settings);
+    const canFlag = hasDiscordFlagAccess(actor, settings);
     const joinSummary = formatJoinSummaryField(this.orchestrator.getJoinAddressInfo(inst));
     const effectiveStatus = options.isBooting ? 'starting' : inst.status;
 
@@ -1961,7 +2176,7 @@ export class DiscordCommandHandler {
         });
       }
     } else if (effectiveStatus === 'running') {
-      if (inst.activeLease && canBoot) {
+      if (inst.activeLease && canExtend) {
         playerRow.push({
           customId: `sf:card_extend_modal:${inst.id}`,
           label: '⏱️ Extend Idle Grace',
@@ -1988,7 +2203,7 @@ export class DiscordCommandHandler {
       style: 'secondary',
       disabled: Boolean(options.isBooting),
     });
-    if (playerRow.length < 5) {
+    if (playerRow.length < 5 && (inst.flag || canFlag)) {
       playerRow.push(
         inst.flag
           ? {
@@ -2077,6 +2292,13 @@ export class DiscordCommandHandler {
     reason: string
   ): { ok: boolean; instance: ServerInstance | null; message: string } {
     const settings = this.db.getSettings(this.config.publicHost);
+    if (!hasDiscordFlagAccess(actor, settings)) {
+      return {
+        ok: false,
+        instance: null,
+        message: buildPermissionDeniedOutcome('flag', 'flag server issues', settings).description,
+      };
+    }
     const inst = this.orchestrator.getInstance(instanceId);
     if (!inst || !inst.discordEnabled || !canAccessDiscordInstance(actor, inst.id, settings)) {
       return { ok: false, instance: null, message: 'Server not found or unavailable.' };
@@ -2353,6 +2575,12 @@ export class DiscordCommandHandler {
     }
   ): Promise<CreateSubmissionOutcome> {
     const settings = this.db.getSettings(this.config.publicHost);
+    if (!hasDiscordCreateAccess(actor, settings)) {
+      return {
+        kind: 'error',
+        outcome: buildPermissionDeniedOutcome('create', 'create new servers', settings),
+      };
+    }
     const isAdminEarly = hasDiscordAdminAccess(actor, settings);
     if (!isAdminEarly) {
       const bootingId = this.bootingCreatedInstanceByUser.get(actor.userId);
@@ -4050,6 +4278,14 @@ export interface StatusPanelPayload {
   buttonRows: StatusPanelButtonSpec[][];
   page: number;
   totalPages: number;
+}
+
+export interface ReadOnlyStatusEmbedPayload {
+  title: string;
+  description: string;
+  color: number;
+  fields: Array<{ name: string; value: string; inline?: boolean }>;
+  footerText: string;
 }
 
 export interface ServerCardPayload {

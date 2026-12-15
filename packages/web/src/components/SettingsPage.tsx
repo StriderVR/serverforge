@@ -38,13 +38,6 @@ interface SettingsPageProps {
   onToast: PushToastFn;
 }
 
-function parseRoleIds(txt: string): string[] {
-  return txt
-    .split(/[,\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
 export function SettingsPage({
   metrics,
   updaterStatus,
@@ -63,8 +56,6 @@ export function SettingsPage({
   const [maintenance, setMaintenance] = useState<MaintenanceStatus | null>(null);
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null);
   const [discordStatus, setDiscordStatus] = useState<DiscordDiscoveryStatus | null>(null);
-  const [allowedRolesText, setAllowedRolesText] = useState('');
-  const [adminRolesText, setAdminRolesText] = useState('');
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
   const [diagLogs, setDiagLogs] = useState<AppDiagnosticEvent[]>([]);
@@ -99,8 +90,6 @@ export function SettingsPage({
     setMaintenance(maint);
     if (net) setNetworkStatus(net);
     if (disc) setDiscordStatus(disc);
-    setAllowedRolesText(s.discordAllowedRoleIds.join(', '));
-    setAdminRolesText(s.discordAdminRoleIds.join(', '));
     setAuditLogs(logs);
     setDiagLogs(diag);
   };
@@ -111,13 +100,8 @@ export function SettingsPage({
 
   const hasUnsavedChanges = useMemo(() => {
     if (!settings || !savedSnapshot) return false;
-    const currentNormalized: SystemSettingsResponse = {
-      ...settings,
-      discordAllowedRoleIds: parseRoleIds(allowedRolesText),
-      discordAdminRoleIds: parseRoleIds(adminRolesText),
-    };
-    return JSON.stringify(currentNormalized) !== JSON.stringify(savedSnapshot);
-  }, [settings, savedSnapshot, allowedRolesText, adminRolesText]);
+    return JSON.stringify(settings) !== JSON.stringify(savedSnapshot);
+  }, [settings, savedSnapshot]);
 
   const diagErrorCount = useMemo(
     () => diagLogs.filter((ev) => ev.level === 'error').length,
@@ -137,8 +121,6 @@ export function SettingsPage({
   const handleDiscard = () => {
     if (!savedSnapshot) return;
     setSettings(savedSnapshot);
-    setAllowedRolesText(savedSnapshot.discordAllowedRoleIds.join(', '));
-    setAdminRolesText(savedSnapshot.discordAdminRoleIds.join(', '));
     onToast('info', 'Unsaved changes discarded.');
   };
 
@@ -146,15 +128,9 @@ export function SettingsPage({
     if (!settings) return;
     setSaving(true);
     try {
-      const saved = await api.saveSettings({
-        ...settings,
-        discordAllowedRoleIds: parseRoleIds(allowedRolesText),
-        discordAdminRoleIds: parseRoleIds(adminRolesText),
-      });
+      const saved = await api.saveSettings(settings);
       setSettings(saved);
       setSavedSnapshot(saved);
-      setAllowedRolesText(saved.discordAllowedRoleIds.join(', '));
-      setAdminRolesText(saved.discordAdminRoleIds.join(', '));
       const [maint, net, disc] = await Promise.all([
         api.getMaintenanceStatus(),
         api.getNetworkStatus().catch(() => null),
@@ -320,10 +296,6 @@ export function SettingsPage({
           metrics={metrics}
           settings={settings}
           discordStatus={discordStatus}
-          allowedRolesText={allowedRolesText}
-          adminRolesText={adminRolesText}
-          onAllowedRolesChange={setAllowedRolesText}
-          onAdminRolesChange={setAdminRolesText}
           onChange={patchSettings}
           onSyncSavedSetting={syncSavedSetting}
           onDiscordStatusUpdated={(status) => {
