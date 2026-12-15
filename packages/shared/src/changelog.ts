@@ -14,7 +14,7 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
-    version: '1.13.0',
+    version: '1.12.7',
     title: 'Discord Role-Based Permissions Matrix & Read-Only Status Channel',
     summary:
       'Adds a web-configurable Discord Role-to-Permissions Matrix in Settings -> Discord Bot so general members can view active servers and launch/join existing ones while restricting server creation (such as Create New Server and /server create) to designated Discord roles like @Server Forger, alongside an optional buttonless Read-Only Status Channel.',
