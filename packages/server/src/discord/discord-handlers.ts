@@ -453,15 +453,55 @@ export function hasDiscordFlagAccess(actor: DiscordActorContext, settings: Syste
   return hasDiscordPermission(actor, 'flag', settings);
 }
 
+export type DiscordDeniedTarget = DiscordPermissionKey | 'interact' | 'server_card';
+
+export function hasAnyDiscordInteractionAccess(
+  actor: DiscordActorContext,
+  settings: SystemSettings
+): boolean {
+  const perms = resolveDiscordPermissions(actor, settings);
+  return (
+    perms.admin ||
+    perms.launch ||
+    perms.extend ||
+    perms.create ||
+    perms.stop ||
+    perms.flag
+  );
+}
+
+export function hasDiscordServerCardAccess(
+  actor: DiscordActorContext,
+  settings: SystemSettings
+): boolean {
+  const perms = resolveDiscordPermissions(actor, settings);
+  return perms.admin || perms.launch || perms.extend || perms.stop || perms.flag;
+}
+
 export function getDiscordRoleIdsForPermission(
-  permission: DiscordPermissionKey,
+  permission: DiscordDeniedTarget,
   settings: SystemSettings
 ): string[] {
   const ids = new Set<string>();
   for (const entry of settings.discordRolePermissions ?? []) {
     const id = entry.roleId.trim();
     if (!id) continue;
-    if (entry.permissions[permission] || entry.permissions.admin) {
+    const grants =
+      permission === 'interact'
+        ? entry.permissions.admin ||
+          entry.permissions.launch ||
+          entry.permissions.extend ||
+          entry.permissions.create ||
+          entry.permissions.stop ||
+          entry.permissions.flag
+        : permission === 'server_card'
+          ? entry.permissions.admin ||
+            entry.permissions.launch ||
+            entry.permissions.extend ||
+            entry.permissions.stop ||
+            entry.permissions.flag
+          : entry.permissions[permission] || entry.permissions.admin;
+    if (grants) {
       ids.add(id);
     }
   }
@@ -473,7 +513,7 @@ export function getDiscordRoleIdsForPermission(
 }
 
 export function buildPermissionDeniedOutcome(
-  permission: DiscordPermissionKey,
+  permission: DiscordDeniedTarget,
   actionLabel: string,
   settings: SystemSettings
 ): CommandOutcome {
@@ -1738,9 +1778,14 @@ export class DiscordCommandHandler {
       { customId: 'sf:panel_refresh', label: 'Refresh', style: 'secondary' },
     ]);
 
+    const everyoneOpen = Object.values(
+      settings.discordEveryonePermissions ?? DEFAULT_DISCORD_EVERYONE_PERMISSIONS
+    ).some(Boolean);
     const descParts = [
       ...bannerLines,
-      'Click **▶ Launch Server** to start or connect to an existing server, or **➕ Create New Server** to deploy a new one. All controls open privately for you.',
+      everyoneOpen
+        ? 'Click **▶ Launch Server** to start or connect to an existing server, or **➕ Create New Server** to deploy a new one. All controls open privately for you.'
+        : 'Click **▶ Launch Server** to start or connect to an existing server, or **➕ Create New Server** to deploy a new one (authorized roles only). All controls open privately for you.',
     ];
 
     return {

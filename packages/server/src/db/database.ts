@@ -624,17 +624,7 @@ export class AppDatabase {
           });
         }
         migratedObj.discordRolePermissions = Array.from(roleMap.values());
-        migratedObj.discordEveryonePermissions =
-          legacyAllowed.length > 0
-            ? {
-                launch: false,
-                extend: false,
-                create: false,
-                stop: false,
-                flag: true,
-                admin: false,
-              }
-            : { ...DEFAULT_DISCORD_EVERYONE_PERMISSIONS };
+        migratedObj.discordEveryonePermissions = { ...DEFAULT_DISCORD_EVERYONE_PERMISSIONS };
       }
       const parsed = SystemSettingsSchema.parse(migratedObj);
       const trimmedDefault = defaultPublicHost.trim();
@@ -729,19 +719,19 @@ export class AppDatabase {
           new Set(patch.discordAllowedRoleIds.map((s) => s.trim()).filter(Boolean))
         );
         const prevAllowed = new Set(current.discordAllowedRoleIds);
+        for (const oldId of prevAllowed) {
+          if (!nextAllowed.includes(oldId)) {
+            const existing = roleMap.get(oldId);
+            if (existing && !existing.permissions.admin) {
+              existing.permissions.launch = false;
+              existing.permissions.extend = false;
+              existing.permissions.create = false;
+            }
+          }
+        }
         if (nextAllowed.length > 0) {
           nextEveryone.launch = false;
           nextEveryone.extend = false;
-          for (const oldId of prevAllowed) {
-            if (!nextAllowed.includes(oldId)) {
-              const existing = roleMap.get(oldId);
-              if (existing && !existing.permissions.admin) {
-                existing.permissions.launch = false;
-                existing.permissions.extend = false;
-                existing.permissions.create = false;
-              }
-            }
-          }
           for (const id of nextAllowed) {
             const existing = roleMap.get(id);
             roleMap.set(id, {
@@ -757,9 +747,6 @@ export class AppDatabase {
               },
             });
           }
-        } else {
-          nextEveryone.launch = true;
-          nextEveryone.extend = true;
         }
       }
 

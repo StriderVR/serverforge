@@ -1673,6 +1673,191 @@ pre,
   opacity: 0.7;
 }
 
+.discord-conn-bar-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.discord-conn-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.discord-conn-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid hsla(34, 92%, 54%, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.discord-conn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.discord-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.discord-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.discord-subtab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.discord-subtab-btn.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.discord-roles-lower-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.discord-feeds-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.discord-guardrail-toggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.discord-guardrail-numbers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.discord-tester-embed {
+  padding: 13px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.discord-tester-embed-inner {
+  border-left: 3px solid var(--status-online);
+  padding-left: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.discord-tester-servers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.discord-tester-server-item {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.discord-tester-reply {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid transparent;
+}
+
+.discord-tester-reply-denied {
+  background: var(--status-danger-soft);
+  border-color: hsla(0, 74%, 58%, 0.38);
+}
+
+.discord-tester-reply-allowed {
+  background: var(--status-online-soft);
+  border-color: hsla(152, 66%, 45%, 0.38);
+}
+
+.discord-cmd-table {
+  width: 100%;
+  min-width: 540px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.discord-cmd-table th,
+.discord-cmd-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.discord-cmd-table thead th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--bg-elevated);
+}
+
+.discord-cmd-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
 .templates-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
@@ -1727,7 +1912,12 @@ pre,
 
   .form-grid,
   .settings-grid-two,
-  .templates-grid {
+  .templates-grid,
+  .discord-roles-lower-grid,
+  .discord-feeds-grid,
+  .discord-guardrail-toggles,
+  .discord-guardrail-numbers,
+  .discord-tester-servers {
     grid-template-columns: 1fr;
   }
 
@@ -1836,12 +2026,14 @@ pre,
   }
 
   .tabs::-webkit-scrollbar,
-  .settings-tabs::-webkit-scrollbar {
+  .settings-tabs::-webkit-scrollbar,
+  .discord-subtabs::-webkit-scrollbar {
     display: none;
   }
 
   .tab-btn,
-  .settings-tab-btn {
+  .settings-tab-btn,
+  .discord-subtab-btn {
     flex: 0 0 auto;
     white-space: nowrap;
     min-height: 44px;

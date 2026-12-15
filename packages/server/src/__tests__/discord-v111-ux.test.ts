@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ButtonInteraction } from 'discord.js';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
 import {
   buildDiscordRamDropdownOptions,
@@ -51,9 +52,17 @@ describe('Discord v1.11.0 UX, Boot Access, RAM Dropdown, Policy Toggles & Restri
     channelId: 'ch-app',
   };
 
-  it('allows channel members to boot existing servers when Allowed Roles is empty, and locks Restricted Servers to Admins (#221)', async () => {
+  it('blocks unprivileged members by default, allows configured player role to boot, and locks Restricted Servers to Admins (#221)', async () => {
     const sf = await makeApp();
-    sf.db.saveSettings({ discordAllowedRoleIds: [] });
+    sf.db.saveSettings({
+      discordRolePermissions: [
+        {
+          roleId: 'role-member',
+          roleName: 'Gamers',
+          permissions: { launch: true, extend: true, create: false, stop: false, flag: true, admin: false },
+        },
+      ],
+    });
 
     const mc = sf.orchestrator.createInstance({
       name: 'Public SMP',
@@ -73,7 +82,27 @@ describe('Discord v1.11.0 UX, Boot Access, RAM Dropdown, Policy Toggles & Restri
     sf.db.saveSettings({ discordRestrictedInstanceIds: [priv.id] });
     const settings = sf.db.getSettings('localhost');
 
-    // Regular member can boot Public SMP even with empty discordAllowedRoleIds
+    // Member with NO configured role is locked out by default
+    const guestActor: DiscordActorContext = {
+      userId: 'user-guest',
+      username: 'Guest',
+      roleIds: [],
+      isGuildAdmin: false,
+      channelId: 'ch-app',
+    };
+    expect(hasDiscordBootAccess(guestActor, settings)).toBe(false);
+    const guestLaunchReply = vi.fn().mockResolvedValue(undefined);
+    await sf.discord.handleButtonInteraction({
+      customId: 'sf:launch_open',
+      channelId: 'ch-app',
+      user: { id: 'user-guest', username: 'Guest', tag: 'Guest' },
+      member: { roles: { cache: new Map() } },
+      memberPermissions: { has: () => false },
+      reply: guestLaunchReply,
+    } as unknown as ButtonInteraction);
+    expect(guestLaunchReply).toHaveBeenCalledWith(expect.objectContaining({ ephemeral: true }));
+
+    // Configured player role can boot Public SMP
     expect(hasDiscordBootAccess(regularMember, settings)).toBe(true);
     expect(canAccessDiscordInstance(regularMember, mc.id, settings)).toBe(true);
 

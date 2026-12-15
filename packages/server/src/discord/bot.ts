@@ -18,6 +18,7 @@ import {
   StringSelectMenuOptionBuilder,
   TextInputBuilder,
   TextInputStyle,
+  type AutocompleteInteraction,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Guild,
@@ -54,10 +55,14 @@ import {
   canUserInstantCreateGame,
   DiscordCommandHandler,
   formatPlayerActivityMessage,
+  hasAnyDiscordInteractionAccess,
   hasDiscordAdminAccess,
+  hasDiscordBootAccess,
   hasDiscordCreateAccess,
   hasDiscordExtendAccess,
   hasDiscordFlagAccess,
+  hasDiscordPermission,
+  hasDiscordServerCardAccess,
   parseExtendDurationInput,
   sanitizeConsoleLineForDiscord,
   type AdminInspectorPayload,
@@ -1640,14 +1645,28 @@ export class DiscordBotService {
 
   private extractActor(interaction: Interaction): DiscordActorContext {
     const member = interaction.member;
-    let roleIds: string[] = [];
+    const guildId = interaction.guildId ?? null;
+    const roleSet = new Set<string>();
     let isGuildAdmin = false;
 
-    if (member && 'roles' in member) {
+    const addRoleId = (raw: unknown) => {
+      if (typeof raw !== 'string') return;
+      const trimmed = raw.trim();
+      if (!trimmed || (guildId && trimmed === guildId)) return;
+      roleSet.add(trimmed);
+    };
+
+    if (member && 'roles' in member && member.roles) {
       if (Array.isArray(member.roles)) {
-        roleIds = member.roles;
-      } else if ('cache' in member.roles) {
-        roleIds = Array.from(member.roles.cache.keys());
+        for (const id of member.roles) addRoleId(id);
+      } else {
+        const rawRoles = (member as { _roles?: unknown })._roles;
+        if (Array.isArray(rawRoles)) {
+          for (const id of rawRoles) addRoleId(id);
+        }
+        if ('cache' in member.roles && member.roles.cache) {
+          for (const id of member.roles.cache.keys()) addRoleId(id);
+        }
       }
     }
     if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
@@ -1657,7 +1676,7 @@ export class DiscordBotService {
     return {
       userId: interaction.user.id,
       username: interaction.user.username,
-      roleIds,
+      roleIds: Array.from(roleSet),
       isGuildAdmin,
       channelId: interaction.channelId,
     };
@@ -1841,12 +1860,7 @@ export class DiscordBotService {
     client.on('interactionCreate', async (interaction) => {
       try {
         if (interaction.isAutocomplete()) {
-          const focused = interaction.options.getFocused(true);
-          if (focused.name === 'game') {
-            await interaction.respond(this.handler.getGameAutocompleteChoices(String(focused.value)));
-          } else {
-            await interaction.respond(this.handler.getAutocompleteChoices(String(focused.value)));
-          }
+          await this.handleAutocompleteInteraction(interaction);
           return;
         }
 
@@ -2188,6 +2202,21 @@ export class DiscordBotService {
     };
   }
 
+  async handleAutocompleteInteraction(interaction: AutocompleteInteraction): Promise<void> {
+    const actor = this.extractActor(interaction);
+    const settings = this.db.getSettings(this.config.publicHost);
+    if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+      await interaction.respond([]);
+      return;
+    }
+    const focused = interaction.options.getFocused(true);
+    if (focused.name === 'game') {
+      await interaction.respond(this.handler.getGameAutocompleteChoices(String(focused.value)));
+    } else {
+      await interaction.respond(this.handler.getAutocompleteChoices(String(focused.value)));
+    }
+  }
+
   async handleSelectMenuInteraction(interaction: StringSelectMenuInteraction): Promise<void> {
     const actor = this.extractActor(interaction);
     const customId = interaction.customId;
@@ -2196,6 +2225,14 @@ export class DiscordBotService {
 
     // 1. Existing server selector -> opens ONE private ephemeral Server Card (#191, #224)
     if (customId === 'sf:select_server') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordServerCardAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('server_card', 'view or control servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       if (interaction.message?.flags?.has?.('Ephemeral')) {
         await interaction.deferUpdate();
       } else {
@@ -2341,6 +2378,14 @@ export class DiscordBotService {
 
     // 2b. Flag Issue Modal (#232)
     if (customId.startsWith('sf:modal_flag:')) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordFlagAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('flag', 'flag server issues', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       const instanceId = customId.slice('sf:modal_flag:'.length);
       const reason = interaction.fields.getTextInputValue('reason').trim();
       const res = this.handler.handleFlagSubmission(actor, instanceId, reason);
@@ -2361,6 +2406,14 @@ export class DiscordBotService {
 
     // 2c. Extend Idle Grace Modal (m for minutes, h for hours, whole numbers only, #238)
     if (customId.startsWith('sf:modal_extend:')) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordExtendAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('extend', 'extend server idle timers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       const instanceId = customId.slice('sf:modal_extend:'.length);
       const rawDuration = interaction.fields.getTextInputValue('duration');
       const parsed = parseExtendDurationInput(rawDuration);
@@ -2866,12 +2919,32 @@ export class DiscordBotService {
 
     // --- Splash Screen utility buttons ---
     if (action === 'panel_refresh') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed(buildPermissionDeniedOutcome('interact', 'refresh the Game Server Hub', settings)),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferUpdate();
       await this.postOrUpdateStatusPanel(interaction.channelId, false);
       return;
     }
 
     if (action === 'panel_page' && targetId !== undefined) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed(buildPermissionDeniedOutcome('interact', 'navigate Game Server Hub pages', settings)),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferUpdate();
       const nextPage = Number.parseInt(targetId, 10) || 0;
       await this.postOrUpdateStatusPanel(interaction.channelId, false, nextPage);
@@ -2879,12 +2952,36 @@ export class DiscordBotService {
     }
 
     if (action === 'launch_open') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordServerCardAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed(
+              buildPermissionDeniedOutcome('server_card', 'launch or view existing servers', settings)
+            ),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
       const picker = this.handler.buildLaunchPickerPayload(actor, 0);
       await interaction.reply({ ...this.buildPickerReply(picker), ephemeral: true });
       return;
     }
 
     if (action === 'launch_page' && targetId !== undefined) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordServerCardAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed(
+              buildPermissionDeniedOutcome('server_card', 'launch or view existing servers', settings)
+            ),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
       const nextPage = Number.parseInt(targetId, 10) || 0;
       const picker = this.handler.buildLaunchPickerPayload(actor, nextPage);
       await interaction.update(this.buildPickerReply(picker));
@@ -2946,6 +3043,14 @@ export class DiscordBotService {
     }
 
     if (action === 'card_open' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordServerCardAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('server_card', 'open server controls', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferUpdate();
       const inst = this.orchestrator.getInstance(targetId);
       if (inst && inst.status === 'running') {
@@ -2958,6 +3063,14 @@ export class DiscordBotService {
 
     // --- Ephemeral Server Card in-place buttons (#191, #192) ---
     if (action === 'card_start' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordBootAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('launch', 'start game servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       // Acknowledge immediately and show live booting state inside the SAME ephemeral message
       const bootingCard = this.handler.buildServerCardPayload(actor, targetId, {
         isBooting: true,
@@ -2978,6 +3091,14 @@ export class DiscordBotService {
     }
 
     if (action === 'card_stop' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordPermission(actor, 'stop', settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('stop', 'stop running servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       const stoppingCard = this.handler.buildServerCardPayload(actor, targetId, {
         notice: 'Saving world and shutting down…',
         noticeTone: 'info',
@@ -2994,6 +3115,14 @@ export class DiscordBotService {
     }
 
     if (action === 'card_extend' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordExtendAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('extend', 'extend server idle timers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferUpdate();
       const outcome = this.handler.handleExtend(actor, targetId, 30);
       const card = this.handler.buildServerCardPayload(actor, targetId, {
@@ -3078,6 +3207,18 @@ export class DiscordBotService {
     }
 
     if (action === 'card_guide' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed(
+              buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)
+            ),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferUpdate();
       const outcome = await this.handler.handleGuide(targetId);
       await interaction.editReply({
@@ -3090,6 +3231,16 @@ export class DiscordBotService {
     }
 
     if ((action === 'card_back' || action === 'card_refresh') && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed(buildPermissionDeniedOutcome('interact', 'refresh server controls', settings)),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferUpdate();
       const inst = this.orchestrator.getInstance(targetId);
       if (inst && inst.status === 'running') {
@@ -3293,6 +3444,14 @@ export class DiscordBotService {
 
     // --- Modpack disambiguation cancel (#89) ---
     if (action === 'modpack_cancel' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordCreateAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('create', 'create new servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       const outcome = this.handler.cancelModpackDraft(actor, targetId);
       await interaction.update({
         embeds: [this.buildEmbed(outcome)],
@@ -3333,6 +3492,18 @@ export class DiscordBotService {
 
     // --- Legacy button compatibility (strictly ephemeral for zero clutter, #191) ---
     if (action === 'guide' && targetId) {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed(
+              buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)
+            ),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferReply({ ephemeral: true });
       const outcome = await this.handler.handleGuide(targetId);
       await interaction.editReply({
@@ -3433,6 +3604,14 @@ export class DiscordBotService {
 
     // Strict zero-clutter: ALL /server slash commands reply ephemerally by default (#191)
     if (sub === 'list') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('interact', 'view the server list', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       const outcome = this.handler.handleList();
       await interaction.reply({ embeds: [this.buildEmbed(outcome)], ephemeral: true });
       return;
@@ -3548,6 +3727,14 @@ export class DiscordBotService {
     const serverName = interaction.options.getString('name', true);
 
     if (sub === 'start') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordBootAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('launch', 'start game servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferReply({ ephemeral: true });
       const idleMins = interaction.options.getInteger('idle_minutes') ?? undefined;
       const outcome = await this.handler.handleStart(actor, serverName, idleMins);
@@ -3571,6 +3758,14 @@ export class DiscordBotService {
     }
 
     if (sub === 'stop') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasDiscordPermission(actor, 'stop', settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('stop', 'stop running servers', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferReply({ ephemeral: true });
       const outcome = await this.handler.handleStop(actor, serverName);
       await interaction.editReply({ embeds: [this.buildEmbed(outcome)] });
@@ -3579,6 +3774,14 @@ export class DiscordBotService {
     }
 
     if (sub === 'status') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('interact', 'check server status', settings))],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferReply({ ephemeral: true });
       const outcome = await this.handler.handleStatus(serverName);
       await interaction.editReply({
@@ -3589,6 +3792,18 @@ export class DiscordBotService {
     }
 
     if (sub === 'guide') {
+      const settings = this.db.getSettings(this.config.publicHost);
+      if (!hasAnyDiscordInteractionAccess(actor, settings)) {
+        await interaction.reply({
+          embeds: [
+            this.buildEmbed(
+              buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)
+            ),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
       await interaction.deferReply({ ephemeral: true });
       const outcome = await this.handler.handleGuide(serverName);
       await interaction.editReply({

@@ -14,6 +14,21 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.13.0',
+    title: 'Discord Bot Settings UI Overhaul & Locked-Down Splash Screen Role Gating',
+    summary:
+      'Overhauls the Settings -> Discord Bot tab into a compact, 4-section workspace with a live Splash Screen role tester, locks down all Discord Splash Screen buttons and /server commands by default unless a user holds a configured role (or Discord Administrator), and hardens Discord member role detection.',
+    added: [
+      'Compact Collapsible Connection & Setup Bar (Settings -> Discord Bot): replaces the always-open 3-step setup wizard and token panel with a sleek status strip showing bot state, live panel badges, guild selector, Sync Commands, and an expandable Setup & Token drawer.',
+      '4-Tab Discord Workspace (Roles & Access, Channels & Panels, Creation Guardrails, Approvals & Commands): eliminates vertical clutter, gives the Role-to-Permissions Matrix full width with a 1-click Lock Down @everyone banner when public permissions are enabled, and adds a permission-filterable Slash Commands table.',
+      'Live Discord Splash Screen Tester (Settings -> Discord Bot -> Roles & Access): impersonate @everyone, any configured role, or Discord Admin and click simulated Hub buttons or /server list to preview live Allowed vs ephemeral Permission Denied replies directly from your matrix.',
+    ],
+    changed: [
+      'Locked-Down-by-Default Discord Buttons & Commands: @everyone now defaults to all permissions OFF; clicking Launch Server, Create New Server, Refresh, pagination, Server Cards, or running /server list, status, guide, or autocomplete without an authorized role immediately returns an ephemeral Permission Denied reply citing required roles.',
+      'Hardened Role Detection & Standard Player Role Defaults: extractActor now unions raw Discord gateway member._roles with cached roles (excluding the @everyone guild ID), legacy migration keeps @everyone locked down, and newly added roles in the Web UI start with Launch, Extend, and Flag enabled.',
+    ],
+  },
+  {
     version: '1.12.8',
     title: 'Clean Minecraft In-Game Broadcasts (No [Rcon] Tag)',
     summary:
