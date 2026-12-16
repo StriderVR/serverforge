@@ -53,7 +53,7 @@ interface WsClient {
   send(data: string): void;
   close(code?: number, reason?: string): void;
 }
-import { AuthService, type AuthTokenPayload } from '../auth/auth-service.js';
+import { AuthService } from '../auth/auth-service.js';
 import { CatalogService } from '../catalog/catalog-service.js';
 import { SteamMetadataService } from '../services/steam-metadata-service.js';
 import { loadConfig, type AppConfig } from '../config.js';
@@ -81,7 +81,6 @@ import {
   enableWindowsWslRuntime,
   normalizeFactorioSourceInput,
   probeFactorioReadiness,
-  type ProbeFactorioReadinessOptions,
 } from '../runtimes/factorio-helper.js';
 import { RuntimeManager } from '../runtimes/runtime-manager.js';
 import {
@@ -93,7 +92,6 @@ import {
   ZomboidWorkshopService,
   formatZomboidModIds,
   normalizeZomboidModId,
-  type ZomboidSteamCmdRunner,
 } from '../services/zomboid-workshop-service.js';
 import {
   ArkSettingsService,
@@ -116,7 +114,7 @@ import {
 } from '../services/custom-modpack-service.js';
 import { DiagnosticsService } from '../services/diagnostics-service.js';
 import { FactorioModsService } from '../services/factorio-mods-service.js';
-import { FactorioSavesService, type SpawnCreateMapFn } from '../services/factorio-saves-service.js';
+import { FactorioSavesService } from '../services/factorio-saves-service.js';
 import { FactorioSettingsService } from '../services/factorio-settings-service.js';
 import {
   FileSecurityError,
@@ -127,11 +125,10 @@ import {
 import {
   FirewallService,
   resolveInstanceExecutablePath,
-  type FirewallExecFn,
 } from '../services/firewall-service.js';
 import { SmartImportService } from '../services/import-service.js';
 import { LeaseReaper } from '../services/lease-reaper.js';
-import { MaintenanceService, type OsRebootExecutor } from '../services/maintenance-service.js';
+import { MaintenanceService } from '../services/maintenance-service.js';
 import {
   MinecraftLoaderService,
   parseMinecraftLoaderKind,
@@ -152,8 +149,8 @@ import {
 } from '../services/satisfactory-api-client.js';
 import { SatisfactorySavesService } from '../services/satisfactory-saves-service.js';
 import { SatisfactorySettingsService } from '../services/satisfactory-settings-service.js';
-import { SleepGuardService, type SleepGuardSpawnFn } from '../services/sleep-guard-service.js';
-import { WindowsToastService, type WindowsToastExecFn } from '../services/windows-toast-service.js';
+import { SleepGuardService } from '../services/sleep-guard-service.js';
+import { WindowsToastService } from '../services/windows-toast-service.js';
 import {
   buildSecurityHealthReport,
   detectProcessElevation,
@@ -175,6 +172,9 @@ import {
 } from '../services/update-countdown.js';
 import { UpdaterService } from '../services/updater-service.js';
 import { UpnpService } from '../services/upnp-service.js';
+import type { ApiContext, CreateAppOptions, ServerForgeApp } from './context.js';
+
+export type { CreateAppOptions, ServerForgeApp } from './context.js';
 
 const AUTH_COOKIE = 'sf_token';
 
@@ -185,71 +185,6 @@ function formatZodIssues(prefix: string, issues: Array<{ path: (string | number)
     .map((issue) => (issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message))
     .join('; ');
   return `${prefix}: ${detail}`;
-}
-
-declare module 'fastify' {
-  interface FastifyRequest {
-    authUser?: AuthTokenPayload;
-  }
-}
-
-export interface CreateAppOptions extends Partial<AppConfig> {
-  fetchImpl?: typeof fetch;
-  osRebootExecutor?: OsRebootExecutor;
-  detectDuckDnsDomainsImpl?: () => Promise<string[]>;
-  detectLanIpImpl?: () => string | null;
-  firewallExecImpl?: FirewallExecFn;
-  platformOverride?: NodeJS.Platform;
-  probePollDelayMs?: number;
-  ssdpDiscoverImpl?: () => Promise<string[]>;
-  natPmpRequestImpl?: (gatewayIp: string, packet: Buffer) => Promise<Buffer | null>;
-  dpapiProtectImpl?: (plainKeyBase64: string) => string;
-  dpapiUnprotectImpl?: (protectedBase64: string) => string;
-  elevatedAdminOverride?: boolean;
-  updaterInstallModeOverride?: 'exe' | 'source';
-  factorioProbeOptions?: Pick<
-    ProbeFactorioReadinessOptions,
-    'wslAvailableOverride' | 'wslStatusOverride' | 'execWsl' | 'findOptions'
-  >;
-  factorioSpawnCreateMap?: SpawnCreateMapFn;
-  sleepGuardSpawnWorker?: SleepGuardSpawnFn;
-  windowsToastExecImpl?: WindowsToastExecFn;
-  palworldLocalAppDataOverride?: string;
-  zomboidSteamCmdRunner?: ZomboidSteamCmdRunner;
-  dockerSetupOptions?: DockerSetupOptions;
-}
-
-export interface ServerForgeApp {
-  app: FastifyInstance;
-  config: AppConfig;
-  db: AppDatabase;
-  secretVault: SecretVault;
-  tls: TlsService;
-  httpsActive: boolean;
-  auth: AuthService;
-  catalog: CatalogService;
-  runtimeManager: RuntimeManager;
-  telemetry: TelemetryService;
-  network: NetworkAddressService;
-  firewall: FirewallService;
-  upnp: UpnpService;
-  connectivity: ConnectivityService;
-  diagnostics: DiagnosticsService;
-  orchestrator: ServerOrchestrator;
-  backupScheduler: BackupSchedulerService;
-  leaseReaper: LeaseReaper;
-  discord: DiscordBotService;
-  curseforge: CurseForgeService;
-  modrinth: ModrinthService;
-  fileService: FileService;
-  minecraftProps: MinecraftPropertiesService;
-  smartImport: SmartImportService;
-  updater: UpdaterService;
-  maintenance: MaintenanceService;
-  updateCountdowns: UpdateCountdownService;
-  sleepGuard: SleepGuardService;
-  windowsToast: WindowsToastService;
-  close: () => Promise<void>;
 }
 
 export async function createServerForgeApp(overrides: CreateAppOptions = {}): Promise<ServerForgeApp> {
@@ -459,6 +394,96 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
   );
 
+  const isDevEnv = process.env.NODE_ENV === 'development';
+
+  const extractToken = (req: FastifyRequest): string | null => {
+    const cookieToken = req.cookies?.[AUTH_COOKIE];
+    if (cookieToken) return cookieToken;
+    const header = req.headers.authorization;
+    if (header?.startsWith('Bearer ')) {
+      return header.slice(7).trim();
+    }
+    return null;
+  };
+
+  const requireAuth = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
+    const token = extractToken(req);
+    if (!token) {
+      return reply.status(401).send({ error: 'Authentication required' });
+    }
+    const payload = auth.verifyToken(token);
+    if (!payload) {
+      return reply.status(401).send({ error: 'Invalid or expired session' });
+    }
+    req.authUser = payload;
+  };
+
+  const withJoinInfo = <T extends import('@serverforge/shared').ServerInstance>(inst: T) => ({
+    ...inst,
+    config: secretVault.sanitizeInstanceConfigForApi(inst.config),
+    ...orchestrator.getJoinAddressInfo(inst),
+  });
+
+  let broadcastImpl: (event: WsServerEvent) => void = () => {};
+  let closeImpl: () => Promise<void> = async () => {};
+
+  const ctx: ApiContext = {
+    config,
+    isElevatedAdmin,
+    isDevEnv,
+    httpsActive,
+    shouldFetchSteamMetadata,
+    fetchImpl,
+    platformOverride,
+    factorioProbeOptions,
+    factorioSpawnCreateMap,
+    palworldLocalAppDataOverride,
+    dockerSetupOptions,
+    db,
+    secretVault,
+    tls,
+    auth,
+    catalog,
+    steamMetadata,
+    runtimeManager,
+    telemetry,
+    network,
+    firewall,
+    upnp,
+    connectivity,
+    diagnostics,
+    orchestrator,
+    backupScheduler,
+    leaseReaper,
+    discord,
+    curseforge,
+    modrinth,
+    fileService,
+    minecraftProps,
+    minecraftLoader,
+    factorioSettings,
+    factorioSaves,
+    factorioMods,
+    satisfactorySettings,
+    satisfactorySaves,
+    palworldSettings,
+    palworldSaves,
+    arkSettings,
+    zomboidWorkshop,
+    smartImport,
+    updater,
+    maintenance,
+    updateCountdowns,
+    sleepGuard,
+    windowsToast,
+    extractToken,
+    requireAuth,
+    getEffectiveCurseForgeKey,
+    withJoinInfo,
+    broadcast: (event) => broadcastImpl(event),
+    close: () => closeImpl(),
+  };
+
   // Capture unhandled Fastify errors and 4xx/5xx API responses into DiagnosticsService
   app.addHook('onError', async (req, reply, err) => {
     if (!req.url.startsWith('/api/')) return;
@@ -503,8 +528,6 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
     return payload;
   });
-
-  const isDevEnv = process.env.NODE_ENV === 'development';
 
   // Apply HTTP security headers on every API and Web UI response (Issue #61)
   app.addHook('onSend', async (_req, reply, payload) => {
@@ -562,28 +585,6 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   });
   await app.register(cookie);
   await app.register(websocket);
-
-  const extractToken = (req: FastifyRequest): string | null => {
-    const cookieToken = req.cookies?.[AUTH_COOKIE];
-    if (cookieToken) return cookieToken;
-    const header = req.headers.authorization;
-    if (header?.startsWith('Bearer ')) {
-      return header.slice(7).trim();
-    }
-    return null;
-  };
-
-  const requireAuth = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
-    const token = extractToken(req);
-    if (!token) {
-      return reply.status(401).send({ error: 'Authentication required' });
-    }
-    const payload = auth.verifyToken(token);
-    if (!payload) {
-      return reply.status(401).send({ error: 'Invalid or expired session' });
-    }
-    req.authUser = payload;
-  };
 
   // --- Health & Auth ---
 
@@ -1790,12 +1791,6 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   });
 
   // --- Server Instances ---
-
-  const withJoinInfo = <T extends import('@serverforge/shared').ServerInstance>(inst: T) => ({
-    ...inst,
-    config: secretVault.sanitizeInstanceConfigForApi(inst.config),
-    ...orchestrator.getJoinAddressInfo(inst),
-  });
 
   app.get('/api/instances', { preHandler: requireAuth }, async () => {
     return orchestrator.listInstances().map((inst) => withJoinInfo(inst));
@@ -4527,6 +4522,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
       }
     }
   };
+  broadcastImpl = broadcast;
 
   // --- App Self-Updater Routes ---
 
@@ -5184,6 +5180,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     await app.close();
     db.close();
   };
+  closeImpl = close;
 
   maintenance.setShutdownHandler(close);
 
