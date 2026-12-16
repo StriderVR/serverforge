@@ -14,6 +14,15 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.13.1',
+    title: 'Modular Backend API Architecture',
+    summary:
+      'Modularizes the ServerForge backend HTTP and WebSocket API into dedicated context, middleware, live-stream, and domain/game route modules with zero breaking changes to endpoints or behavior.',
+    changed: [
+      'Backend API Modularization (#248): split the 5,222-line packages/server/src/api/server.ts into 21 focused modules (typed ApiContext, auth/security/error-handler middleware, /ws live-stream handler, domain routes, and per-game route modules) while preserving all 191 endpoints, response formats, and security guardrails.',
+    ],
+  },
+  {
     version: '1.13.0',
     title: 'Discord Bot Settings UI Overhaul & Locked-Down Splash Screen Role Gating',
     summary:
