@@ -7,8 +7,6 @@ import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
-  ArkModsUpdateInputSchema,
-  ArkSettingsUpdateInputSchema,
   BackupPolicySchema,
   CreateInstanceInputSchema,
   FirewallApplyInputSchema,
@@ -22,8 +20,6 @@ import {
   ZomboidFetchMissingRequestSchema,
   ZomboidResolveWorkshopRequestSchema,
   ZomboidUpdateModsRequestSchema,
-  type ArkModEntry,
-  type ArkModsResponse,
   type DiagnosticLevel,
   type DockerSetupActionResult,
   type WsServerEvent,
@@ -44,19 +40,13 @@ import {
   type DockerSetupOptions,
 } from '../runtimes/docker-setup-helper.js';
 import { RuntimeManager } from '../runtimes/runtime-manager.js';
-import {
-  buildArkAsaLaunchArgs,
-  writeProjectZomboidServerIni,
-} from '../runtimes/steamcmd-helper.js';
+import { writeProjectZomboidServerIni } from '../runtimes/steamcmd-helper.js';
 import {
   ZomboidWorkshopService,
   formatZomboidModIds,
   normalizeZomboidModId,
 } from '../services/zomboid-workshop-service.js';
-import {
-  ArkSettingsService,
-  normalizeArkModIds,
-} from '../services/ark-settings-service.js';
+import { ArkSettingsService } from '../services/ark-settings-service.js';
 import { BackupSchedulerService } from '../services/backup-scheduler.js';
 import { ConnectivityService } from '../services/connectivity-service.js';
 import { CurseForgeService, normalizeCurseForgeApiKey } from '../services/curseforge-service.js';
@@ -124,6 +114,7 @@ import {
   registerErrorHandlerMiddleware,
 } from './middleware/error-handler.js';
 import { registerSecurityMiddleware } from './middleware/security.js';
+import { registerArkRoutes } from './routes/games/ark.routes.js';
 import { registerFactorioRoutes } from './routes/games/factorio.routes.js';
 import { registerMinecraftRoutes } from './routes/games/minecraft.routes.js';
 import { registerPalworldRoutes } from './routes/games/palworld.routes.js';
@@ -2022,232 +2013,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   registerFactorioRoutes(app, ctx);
   registerSatisfactoryRoutes(app, ctx);
   registerPalworldRoutes(app, ctx);
-
-  // --- ARK: Survival Ascended Deep Integration Routes (v1.8.2: #124, #125, #126) ---
-
-  app.get('/api/instances/:id/ark/settings', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK: ASA settings are only available for ARK: Survival Ascended instances.' });
-    }
-    const serverDir = orchestrator.getServerContentDir(inst);
-    const preview = buildArkAsaLaunchArgs(inst, { dataDir: config.dataDir, createClusterDir: false });
-    return arkSettings.read(serverDir, inst, config.dataDir, preview);
-  });
-
-  app.put('/api/instances/:id/ark/settings', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK: ASA settings are only available for ARK: Survival Ascended instances.' });
-    }
-    const parsed = ArkSettingsUpdateInputSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid ARK: ASA settings.' });
-    }
-    try {
-      const serverDir = orchestrator.getServerContentDir(inst);
-      const { response, configPatch } = arkSettings.write(
-        serverDir,
-        inst,
-        config.dataDir,
-        parsed.data,
-        (nextInst) => buildArkAsaLaunchArgs(nextInst, { dataDir: config.dataDir, createClusterDir: false })
-      );
-      if (Object.keys(configPatch).length > 0) {
-        db.updateInstance(inst.id, {
-          config: {
-            ...inst.config,
-            ...configPatch,
-          },
-        });
-      }
-      db.addAuditLog({
-        actor: req.authUser?.username || 'admin',
-        source: 'web',
-        action: 'instance.ark_settings',
-        instanceId: inst.id,
-        details: `Updated ARK: ASA INI settings${parsed.data.map ? ` (map: ${parsed.data.map})` : ''}${parsed.data.clusterId !== undefined ? ` (cluster: ${parsed.data.clusterId || 'none'})` : ''}`,
-      });
-      if (parsed.data.restartAfterSave && inst.status === 'running') {
-        await orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
-        const refreshed = orchestrator.getInstance(inst.id) ?? inst;
-        const refreshedPreview = buildArkAsaLaunchArgs(refreshed, { dataDir: config.dataDir, createClusterDir: false });
-        return { ...arkSettings.read(serverDir, refreshed, config.dataDir, refreshedPreview), restarted: true };
-      }
-      return { ...response, restarted: false };
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save ARK: ASA settings.' });
-    }
-  });
-
-  app.get('/api/instances/:id/ark/clusters', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK cluster listing is only available for ARK: Survival Ascended instances.' });
-    }
-    const allInstances = db.listInstances();
-    return { clusters: arkSettings.listClusters(allInstances, config.dataDir) };
-  });
-
-  app.get('/api/instances/:id/ark/mods', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK: ASA mod manager is only available for ARK: Survival Ascended instances.' });
-    }
-
-    const modIds = normalizeArkModIds(String(inst.config.MOD_IDS ?? ''));
-    const autoManagedMods = Boolean(inst.config.AUTO_MANAGED_MODS);
-    const cfKey = getEffectiveCurseForgeKey();
-    const hasCurseForgeApiKey = Boolean(cfKey);
-
-    let metaById = new Map<number, { name: string; summary: string; logoUrl: string | null; websiteUrl: string; downloadCount: number }>();
-    if (hasCurseForgeApiKey && modIds.length > 0) {
-      try {
-        const fetched = await curseforge.getArkModsByIds(
-          modIds.map((m) => Number.parseInt(m, 10)),
-          cfKey
-        );
-        metaById = fetched;
-      } catch {
-        // Gracefully degrade to numeric Mod IDs if CurseForge API is unreachable
-      }
-    }
-
-    const mods: ArkModEntry[] = modIds.map((mid) => {
-      const meta = metaById.get(Number.parseInt(mid, 10));
-      return {
-        id: mid,
-        name: meta?.name ?? null,
-        summary: meta?.summary ?? null,
-        logoUrl: meta?.logoUrl ?? null,
-        websiteUrl: meta?.websiteUrl ?? null,
-        downloadCount: meta?.downloadCount ?? null,
-      };
-    });
-
-    const flags: string[] = [];
-    if (modIds.length > 0) flags.push(`-mods=${modIds.join(',')}`);
-    if (autoManagedMods) flags.push('-automanagedmods');
-
-    const response: ArkModsResponse = {
-      mods,
-      modIds,
-      autoManagedMods,
-      hasCurseForgeApiKey,
-      launchArgsPreview: flags.join(' '),
-    };
-    return response;
-  });
-
-  app.put('/api/instances/:id/ark/mods', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK: ASA mod manager is only available for ARK: Survival Ascended instances.' });
-    }
-    const parsed = ArkModsUpdateInputSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid ARK mod list.' });
-    }
-
-    const prevMods = normalizeArkModIds(String(inst.config.MOD_IDS ?? ''));
-    const nextMods = normalizeArkModIds(parsed.data.modIds);
-    // Auto-enable -automanagedmods when adding the first mod if caller did not explicitly pass a toggle value
-    const nextAutoManaged =
-      parsed.data.autoManagedMods !== undefined
-        ? parsed.data.autoManagedMods
-        : prevMods.length === 0 && nextMods.length > 0
-          ? true
-          : Boolean(inst.config.AUTO_MANAGED_MODS);
-
-    db.updateInstance(inst.id, {
-      config: {
-        ...inst.config,
-        MOD_IDS: nextMods.join(','),
-        AUTO_MANAGED_MODS: nextAutoManaged,
-      },
-    });
-
-    db.addAuditLog({
-      actor: req.authUser?.username || 'admin',
-      source: 'web',
-      action: 'instance.ark_mods',
-      instanceId: inst.id,
-      details: `Updated ARK: ASA mods (${nextMods.length} mod(s), automanagedmods=${nextAutoManaged})`,
-    });
-
-    if (parsed.data.restartAfterSave && inst.status === 'running') {
-      await orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
-    }
-
-    const cfKey = getEffectiveCurseForgeKey();
-    const hasCurseForgeApiKey = Boolean(cfKey);
-    let metaById = new Map<number, { name: string; summary: string; logoUrl: string | null; websiteUrl: string; downloadCount: number }>();
-    if (hasCurseForgeApiKey && nextMods.length > 0) {
-      try {
-        metaById = await curseforge.getArkModsByIds(
-          nextMods.map((m) => Number.parseInt(m, 10)),
-          cfKey
-        );
-      } catch {
-        // ignore lookup errors
-      }
-    }
-
-    const mods: ArkModEntry[] = nextMods.map((mid) => {
-      const meta = metaById.get(Number.parseInt(mid, 10));
-      return {
-        id: mid,
-        name: meta?.name ?? null,
-        summary: meta?.summary ?? null,
-        logoUrl: meta?.logoUrl ?? null,
-        websiteUrl: meta?.websiteUrl ?? null,
-        downloadCount: meta?.downloadCount ?? null,
-      };
-    });
-
-    const flags: string[] = [];
-    if (nextMods.length > 0) flags.push(`-mods=${nextMods.join(',')}`);
-    if (nextAutoManaged) flags.push('-automanagedmods');
-
-    return {
-      mods,
-      modIds: nextMods,
-      autoManagedMods: nextAutoManaged,
-      hasCurseForgeApiKey,
-      launchArgsPreview: flags.join(' '),
-    };
-  });
-
-  app.get('/api/ark/mods/search', { preHandler: requireAuth }, async (req, reply) => {
-    const q = (req.query ?? {}) as { q?: string; pageSize?: string };
-    const cfKey = getEffectiveCurseForgeKey();
-    if (!cfKey) {
-      return reply.status(400).send({
-        error:
-          'CurseForge API key is not configured. Add your free key in Settings to search CurseForge, or enter numeric Mod IDs manually below.',
-      });
-    }
-    try {
-      const results = await curseforge.searchArkMods(
-        String(q.q ?? ''),
-        cfKey,
-        Number(q.pageSize ?? 15) || 15
-      );
-      return { query: String(q.q ?? ''), results };
-    } catch (err) {
-      return reply.status(502).send({ error: err instanceof Error ? err.message : 'CurseForge ARK mod search failed.' });
-    }
-  });
+  registerArkRoutes(app, ctx);
 
   // --- Project Zomboid Steam Workshop Mod & Collection Routes ---
 
