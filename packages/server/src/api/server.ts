@@ -87,6 +87,7 @@ import {
 } from './middleware/error-handler.js';
 import { registerSecurityMiddleware } from './middleware/security.js';
 import { registerBackupsRoutes } from './routes/backups.routes.js';
+import { registerCatalogRoutes } from './routes/catalog.routes.js';
 import { registerDiscordRoutes } from './routes/discord.routes.js';
 import { registerFilesRoutes } from './routes/files.routes.js';
 import { registerModsRoutes } from './routes/mods.routes.js';
@@ -897,59 +898,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     });
   });
 
-  // --- Game Catalog ---
-
-  app.get('/api/catalog', { preHandler: requireAuth }, async () => {
-    const templates = catalog.listTemplates();
-    if (shouldFetchSteamMetadata) {
-      steamMetadata.refreshTemplatesInBackground(templates);
-    }
-    return templates.map((tpl) => steamMetadata.enrichTemplate(tpl));
-  });
-
-  app.get('/api/catalog/:id/yaml', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const raw = catalog.getTemplateYaml(id);
-    if (!raw) return reply.status(404).send({ error: 'Template not found' });
-    return { id, yaml: raw };
-  });
-
-  app.post('/api/catalog/validate', { preHandler: requireAuth }, async (req) => {
-    const body = req.body as { yaml?: string } | undefined;
-    return catalog.validateYaml(body?.yaml ?? '');
-  });
-
-  app.post('/api/catalog/import', { preHandler: requireAuth }, async (req, reply) => {
-    const body = req.body as { yaml?: string } | undefined;
-    if (!body?.yaml) {
-      return reply.status(400).send({ error: 'YAML content is required.' });
-    }
-    try {
-      const template = catalog.importCustomTemplate(body.yaml);
-      if (template.steamStoreAppId && shouldFetchSteamMetadata) {
-        steamMetadata.refreshTemplatesInBackground([template]);
-      }
-      db.addAuditLog({
-        actor: req.authUser?.username || 'admin',
-        source: 'web',
-        action: 'catalog.import',
-        instanceId: null,
-        details: `Imported custom game template "${template.name}" (${template.id})`,
-      });
-      return reply.status(201).send(steamMetadata.enrichTemplate(template));
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Import failed' });
-    }
-  });
-
-  app.delete('/api/catalog/:id', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const deleted = catalog.deleteCustomTemplate(id);
-    if (!deleted) {
-      return reply.status(400).send({ error: 'Only custom imported templates can be deleted.' });
-    }
-    return { ok: true };
-  });
+  registerCatalogRoutes(app, ctx);
 
   // --- Docker Auto-Setup & Daemon Lifecycle ---
   let dockerRebootPending = false;
