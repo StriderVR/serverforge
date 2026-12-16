@@ -47,11 +47,6 @@ import {
   type SatisfactoryApiStatusResponse,
   type WsServerEvent,
 } from '@serverforge/shared';
-interface WsClient {
-  readyState: number;
-  send(data: string): void;
-  close(code?: number, reason?: string): void;
-}
 import { AuthService } from '../auth/auth-service.js';
 import { CatalogService } from '../catalog/catalog-service.js';
 import { SteamMetadataService } from '../services/steam-metadata-service.js';
@@ -159,10 +154,7 @@ import { normalizeRemoteIp } from '../security/http-security.js';
 import { TlsService } from '../security/tls-service.js';
 import { SecretVault, maskSecretPreview } from '../services/secret-vault.js';
 import { TelemetryService } from '../services/telemetry-service.js';
-import {
-  UpdateCountdownService,
-  type UpdateCountdownNotice,
-} from '../services/update-countdown.js';
+import { UpdateCountdownService } from '../services/update-countdown.js';
 import { UpdaterService } from '../services/updater-service.js';
 import { UpnpService } from '../services/upnp-service.js';
 import type { ApiContext, CreateAppOptions, ServerForgeApp } from './context.js';
@@ -174,6 +166,7 @@ import {
   registerErrorHandlerMiddleware,
 } from './middleware/error-handler.js';
 import { registerSecurityMiddleware } from './middleware/security.js';
+import { createLiveStream } from './ws/live-stream.js';
 
 export type { CreateAppOptions, ServerForgeApp } from './context.js';
 
@@ -4372,16 +4365,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
 
   // --- WebSocket Live Console & Telemetry Stream ---
 
-  const wsClients = new Set<WsClient>();
-
-  const broadcast = (event: WsServerEvent) => {
-    const payload = JSON.stringify(event);
-    for (const sock of wsClients) {
-      if (sock.readyState === 1) {
-        sock.send(payload);
-      }
-    }
-  };
+  const liveStream = createLiveStream(ctx);
+  const broadcast = liveStream.broadcast;
   broadcastImpl = broadcast;
 
   // --- App Self-Updater Routes ---
@@ -4810,165 +4795,8 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     }
   });
 
-  const syncSleepGuardState = () => {
-    const settings = db.getSettings(config.publicHost);
-    sleepGuard.sync(orchestrator.getRunningCount(), settings.sleepGuardEnabled);
-  };
-
-  orchestrator.on('console:line', (data) => {
-    broadcast({ type: 'console:line', ...data });
-  });
-  orchestrator.on('instance:update', (instance) => {
-    syncSleepGuardState();
-    broadcast({
-      type: 'instance:update',
-      instance: withJoinInfo(instance),
-    });
-  });
-  orchestrator.on('instance:deleted', (instanceId) => {
-    syncSleepGuardState();
-    broadcast({ type: 'instance:deleted', instanceId });
-  });
-  orchestrator.on('instance:crash', ({ instance, crash }) => {
-    const settings = db.getSettings(config.publicHost);
-    windowsToast.notify(
-      'crash',
-      `Server Crashed: ${instance.name}`,
-      crash.halted
-        ? `${instance.name} hit the crash-loop limit and was halted. Open ServerForge to inspect logs.`
-        : `${instance.name} exited unexpectedly (code ${crash.exitCode ?? 'unknown'}).`,
-      settings
-    );
-    broadcast({
-      type: 'instance:crash',
-      instanceId: instance.id,
-      instanceName: instance.name,
-      crash,
-    });
-  });
-  orchestrator.on('lease:warning', ({ lease, instance, reason, minutesRemaining }) => {
-    broadcast({
-      type: 'lease:warning',
-      lease,
-      instanceName: instance.name,
-      reason,
-      minutesRemaining,
-    });
-  });
-
-  maintenance.on('notice', (notice: { kind: 'warning' | 'deferred' | 'rebooting' | 'online'; message: string }) => {
-    broadcast({ type: 'maintenance:notice', ...notice });
-    const titleMap = {
-      warning: 'Scheduled Maintenance Reboot Warning',
-      deferred: 'Maintenance Reboot Deferred',
-      rebooting: 'Server PC Rebooting',
-      online: 'Server PC Back Online',
-    };
-    const colorMap = {
-      warning: 0xf59e0b,
-      deferred: 0x0ea5e9,
-      rebooting: 0xef4444,
-      online: 0x10b981,
-    };
-    if (notice.kind === 'warning' || notice.kind === 'rebooting') {
-      const settings = db.getSettings(config.publicHost);
-      windowsToast.notify('reboot_warning', titleMap[notice.kind], notice.message, settings);
-    }
-    discord.setMaintenanceBanner(notice.kind === 'online' ? null : notice.message);
-    void discord.sendAdminNotice(
-      'security_maintenance',
-      {
-        title: titleMap[notice.kind],
-        description: notice.message,
-        color: colorMap[notice.kind],
-      },
-      { reanchorAdminHub: notice.kind === 'online' }
-    );
-  });
-
-  updateCountdowns.on('changed', (countdowns) => {
-    broadcast({ type: 'update:countdowns', countdowns });
-  });
-
-  updateCountdowns.on('notice', (notice: UpdateCountdownNotice) => {
-    const titleMap = {
-      warning:
-        notice.updateKind === 'app_update'
-          ? 'Manual ServerForge Update Warning'
-          : `Manual Server Update Warning (${notice.instanceName ?? 'Server'})`,
-      executing:
-        notice.updateKind === 'app_update'
-          ? 'Applying ServerForge Update'
-          : `Updating ${notice.instanceName ?? 'Server'} Now`,
-      cancelled:
-        notice.updateKind === 'app_update'
-          ? 'ServerForge Update Cancelled'
-          : `Manual Server Update Cancelled (${notice.instanceName ?? 'Server'})`,
-    };
-    const colorMap = {
-      warning: 0xf59e0b,
-      executing: 0xef4444,
-      cancelled: 0x10b981,
-    };
-    if (notice.kind === 'warning' || notice.kind === 'executing') {
-      const settings = db.getSettings(config.publicHost);
-      windowsToast.notify('reboot_warning', titleMap[notice.kind], notice.message, settings);
-    }
-    if (notice.kind === 'cancelled') {
-      discord.setMaintenanceBanner(updateCountdowns.list().length === 0 ? null : notice.message);
-    } else {
-      discord.setMaintenanceBanner(notice.message);
-    }
-    void discord.sendAdminNotice(
-      'security_maintenance',
-      {
-        title: titleMap[notice.kind],
-        description: notice.message,
-        color: colorMap[notice.kind],
-      },
-      { reanchorAdminHub: notice.kind === 'cancelled' }
-    );
-  });
-
-  let metricsTickCount = 0;
-  const metricsTimer = setInterval(async () => {
-    if (wsClients.size === 0) return;
-    metricsTickCount += 1;
-    try {
-      const metrics = await telemetry.getHostMetrics(orchestrator.getRunningCount());
-      if (metrics.diskFreeGb > 0 && metrics.diskFreeGb < 5) {
-        const settings = db.getSettings(config.publicHost);
-        windowsToast.notify(
-          'low_disk',
-          'ServerForge Low Disk Space Warning',
-          `Only ${metrics.diskFreeGb.toFixed(1)} GB free on the host drive. Free up space to avoid world corruption.`,
-          settings
-        );
-      }
-      broadcast({ type: 'host:metrics', metrics });
-
-      // Refresh per-server RAM, CPU & player stats every 10s while a dashboard tab is open
-      if (metricsTickCount % 2 === 0) {
-        const running = orchestrator.listRunningInstances();
-        await Promise.allSettled(running.map((inst) => orchestrator.refreshInstanceStats(inst.id)));
-      }
-    } catch {
-      // ignore transient telemetry error
-    }
-  }, 5000);
-  metricsTimer.unref?.();
-
-  app.get('/ws', { websocket: true }, (socket, req) => {
-    const token = extractToken(req);
-    if (!token || !auth.verifyToken(token)) {
-      socket.close(4001, 'Unauthorized');
-      return;
-    }
-    wsClients.add(socket);
-    socket.on('close', () => {
-      wsClients.delete(socket);
-    });
-  });
+  liveStream.attachEventListeners();
+  liveStream.registerRoute(app);
 
   // --- Serve Compiled React Web UI in Production / Standalone EXE ---
 
@@ -5022,7 +4850,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   }
 
   const close = async () => {
-    clearInterval(metricsTimer);
+    liveStream.stopMetricsTimer();
     network.stop();
     upnp.stop();
     await upnp.unmapAll().catch(() => {});
@@ -5032,10 +4860,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     updateCountdowns.stop();
     orchestrator.dispose();
     await discord.stop();
-    for (const sock of wsClients) {
-      sock.close();
-    }
-    wsClients.clear();
+    liveStream.closeSockets();
     sleepGuard.close();
     await app.close();
     db.close();
