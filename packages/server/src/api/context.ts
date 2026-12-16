@@ -11,6 +11,7 @@ import type { RuntimeManager } from '../runtimes/runtime-manager.js';
 import type { TlsService } from '../security/tls-service.js';
 import type { ArkSettingsService } from '../services/ark-settings-service.js';
 import type { BackupSchedulerService } from '../services/backup-scheduler.js';
+import type { ConfigEngineService } from '../services/config-engine/index.js';
 import type { ConnectivityService } from '../services/connectivity-service.js';
 import type { CurseForgeService } from '../services/curseforge-service.js';
 import type { DiagnosticsService } from '../services/diagnostics-service.js';
@@ -96,6 +97,7 @@ export interface ServerForgeApp {
   curseforge: CurseForgeService;
   modrinth: ModrinthService;
   fileService: FileService;
+  configEngine: ConfigEngineService;
   minecraftProps: MinecraftPropertiesService;
   smartImport: SmartImportService;
   updater: UpdaterService;
@@ -143,6 +145,7 @@ export interface ApiContext {
   curseforge: CurseForgeService;
   modrinth: ModrinthService;
   fileService: FileService;
+  configEngine: ConfigEngineService;
   minecraftProps: MinecraftPropertiesService;
   minecraftLoader: MinecraftLoaderService;
   factorioSettings: FactorioSettingsService;
