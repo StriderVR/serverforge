@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Code, Eye, EyeOff, Lock, RefreshCw, Save } from 'lucide-react';
+import { AlertTriangle, Code, RefreshCw, Save } from 'lucide-react';
 import {
   SECRET_MASK_SENTINEL,
   type ConfigFileField,
@@ -8,8 +8,8 @@ import {
   type SchemaConfigReadResponse,
 } from '@serverforge/shared';
 import { api } from '../../api';
-import { ToggleSwitch } from '../ToggleSwitch';
 import type { PushToastFn } from '../ToastStack';
+import { SchemaFieldControl } from './SchemaFieldControl';
 
 interface SchemaSettingsTabProps {
   instanceId: string;
@@ -111,7 +111,9 @@ export function SchemaSettingsTab({
     const secretInfo = data?.secretState[fieldKey];
     if (secretInfo?.hasValue && !secretInfo.revealed && !dirtyKeys.has(fieldKey)) {
       try {
-        const res = await api.getInstanceSchemaConfig(instanceId, selectedFileId, { revealSecrets: true });
+        const res = await api.getInstanceSchemaConfig(instanceId, selectedFileId, {
+          revealSecrets: true,
+        });
         setData(res);
         setDraft((prev) => ({ ...prev, [fieldKey]: res.values[fieldKey] }));
         setRawText(res.rawContent);
@@ -194,137 +196,6 @@ export function SchemaSettingsTab({
     }
   };
 
-  const renderFieldControl = (field: ConfigFileField) => {
-    const locked = data?.lockedFields[field.key];
-    const isLocked = Boolean(locked);
-    const val = draft[field.key];
-
-    if (field.type === 'boolean') {
-      return (
-        <div className="field" key={field.key}>
-          <ToggleSwitch
-            id={`schema-field-${selectedFileId}-${field.key}`}
-            checked={Boolean(val)}
-            disabled={isLocked || saving}
-            label={
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <span>{field.label}</span>
-                {locked && (
-                  <span className="badge badge-muted" style={{ fontSize: 11 }}>
-                    <Lock size={11} style={{ marginRight: 3 }} />
-                    {locked.reason === 'bindSystem' ? `System (${locked.bindSystem})` : 'Read-only'}
-                  </span>
-                )}
-              </span>
-            }
-            description={field.description}
-            onChange={(checked) => updateField(field.key, checked)}
-          />
-        </div>
-      );
-    }
-
-    return (
-      <div className="field" key={field.key}>
-        <label
-          htmlFor={`schema-field-${selectedFileId}-${field.key}`}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
-        >
-          <span>{field.label}</span>
-          {locked && (
-            <span className="badge badge-muted" style={{ fontSize: 11 }}>
-              <Lock size={11} style={{ marginRight: 3 }} />
-              {locked.reason === 'bindSystem' ? `Managed (${locked.bindSystem})` : 'Read-only'}
-            </span>
-          )}
-        </label>
-
-        {field.type === 'select' && (
-          <select
-            id={`schema-field-${selectedFileId}-${field.key}`}
-            value={val === null || val === undefined ? '' : String(val)}
-            disabled={isLocked || saving}
-            onChange={(e) => {
-              const rawSelected = e.target.value;
-              const matched = field.options?.find((opt) => String(opt.value) === rawSelected);
-              updateField(field.key, matched ? matched.value : rawSelected);
-            }}
-          >
-            {(field.options ?? []).map((opt) => (
-              <option key={String(opt.value)} value={String(opt.value)}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {field.type === 'number' && (
-          <input
-            id={`schema-field-${selectedFileId}-${field.key}`}
-            type="number"
-            value={typeof val === 'number' ? val : ''}
-            min={field.min}
-            max={field.max}
-            step={field.step ?? 'any'}
-            disabled={isLocked || saving}
-            onChange={(e) => {
-              const next = e.target.value === '' ? null : Number(e.target.value);
-              if (next === null || Number.isFinite(next)) {
-                updateField(field.key, next);
-              }
-            }}
-          />
-        )}
-
-        {field.type === 'secret' && (
-          <div style={{ display: 'flex', gap: 6 }}>
-            <input
-              id={`schema-field-${selectedFileId}-${field.key}`}
-              type={revealedSecrets.has(field.key) ? 'text' : 'password'}
-              value={typeof val === 'string' ? val : ''}
-              disabled={isLocked || saving}
-              placeholder={data?.secretState[field.key]?.hasValue ? SECRET_MASK_SENTINEL : 'Not set'}
-              autoComplete="new-password"
-              onChange={(e) => updateField(field.key, e.target.value)}
-              style={{ flex: 1 }}
-            />
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void handleToggleRevealSecret(field.key)}
-              disabled={saving}
-              title={revealedSecrets.has(field.key) ? 'Hide secret' : 'Reveal secret'}
-            >
-              {revealedSecrets.has(field.key) ? <EyeOff size={14} /> : <Eye size={14} />}
-            </button>
-          </div>
-        )}
-
-        {field.type === 'string' && (
-          <input
-            id={`schema-field-${selectedFileId}-${field.key}`}
-            type="text"
-            value={typeof val === 'string' ? val : val === null || val === undefined ? '' : String(val)}
-            disabled={isLocked || saving}
-            onChange={(e) => updateField(field.key, e.target.value)}
-          />
-        )}
-
-        {(field.description || (field.type === 'number' && (field.min !== undefined || field.max !== undefined))) && (
-          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-            {field.description}
-            {field.type === 'number' && (field.min !== undefined || field.max !== undefined) && (
-              <span>
-                {field.description ? ' · ' : ''}
-                Range: {field.min ?? '−∞'} to {field.max ?? '∞'}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  };
-
   return (
     <div className="card">
       <div className="section-header" style={{ marginBottom: 14 }}>
@@ -333,7 +204,8 @@ export function SchemaSettingsTab({
           <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
             {data ? (
               <>
-                Schema-driven editor for <code>{data.path}</code> ({data.format}). Unknown keys and comments are preserved.
+                Schema-driven editor for <code>{data.path}</code> ({data.format}). Unknown keys and
+                comments are preserved.
               </>
             ) : (
               'Loading configuration schema...'
@@ -400,7 +272,8 @@ export function SchemaSettingsTab({
 
       {data && !data.exists && !loading && (
         <div className="alert" style={{ marginBottom: 14, fontSize: 13 }}>
-          <code>{data.path}</code> has not been created yet. Showing schema defaults — saving will create the file automatically.
+          <code>{data.path}</code> has not been created yet. Showing schema defaults — saving will
+          create the file automatically.
         </div>
       )}
 
@@ -418,7 +291,8 @@ export function SchemaSettingsTab({
             (k) => data?.lockedFields[k]?.reason === 'bindSystem'
           ) && (
             <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
-              System-managed fields (such as allocated ports) are automatically enforced by ServerForge on save.
+              System-managed fields (such as allocated ports) are automatically enforced by
+              ServerForge on save.
             </p>
           )}
           <textarea
@@ -442,7 +316,22 @@ export function SchemaSettingsTab({
           {groupedFields.map(([category, fields]) => (
             <div key={category} className="subcard" style={{ padding: 14 }}>
               <h4 style={{ margin: '0 0 12px', fontSize: 14 }}>{category}</h4>
-              <div className="form-grid">{fields.map((field) => renderFieldControl(field))}</div>
+              <div className="form-grid">
+                {fields.map((field) => (
+                  <SchemaFieldControl
+                    key={field.key}
+                    fileId={selectedFileId}
+                    field={field}
+                    value={draft[field.key]}
+                    locked={data?.lockedFields[field.key]}
+                    secretState={data?.secretState[field.key]}
+                    isSecretRevealed={revealedSecrets.has(field.key)}
+                    saving={saving}
+                    onChange={(nextVal) => updateField(field.key, nextVal)}
+                    onToggleRevealSecret={() => void handleToggleRevealSecret(field.key)}
+                  />
+                ))}
+              </div>
             </div>
           ))}
         </div>
