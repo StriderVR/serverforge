@@ -68,6 +68,7 @@ import { PalworldSettingsTab } from './instance/PalworldSettingsTab';
 import { ProjectZomboidModsTab } from './instance/ProjectZomboidModsTab';
 import { SatisfactorySavesTab } from './instance/SatisfactorySavesTab';
 import { SatisfactorySettingsTab } from './instance/SatisfactorySettingsTab';
+import { SchemaSettingsTab } from './instance/SchemaSettingsTab';
 import type { PushToastFn } from './ToastStack';
 
 export type InstanceTabId =
@@ -90,6 +91,7 @@ export type InstanceTabId =
   | 'ark-settings'
   | 'ark-mods'
   | 'zomboid-mods'
+  | 'schema-settings'
   | 'backups';
 
 interface InstanceDetailPageProps {
@@ -2439,6 +2441,14 @@ export function InstanceDetailPage({
             Steam Workshop Mods
           </button>
         )}
+        {template?.configFiles && template.configFiles.length > 0 && (
+          <button
+            className={`tab-btn ${tab === 'schema-settings' ? 'active' : ''}`}
+            onClick={() => setTab('schema-settings')}
+          >
+            Game Settings
+          </button>
+        )}
         <button className={`tab-btn ${tab === 'backups' ? 'active' : ''}`} onClick={() => setTab('backups')}>
           World Backups ({detail.backups.length})
         </button>
@@ -3268,6 +3278,19 @@ export function InstanceDetailPage({
           isRunning={detail.status === 'running'}
           onChanged={() => {
             void loadDetail(true);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'schema-settings' && template?.configFiles && template.configFiles.length > 0 && (
+        <SchemaSettingsTab
+          instanceId={detail.id}
+          configFiles={template.configFiles}
+          isRunning={detail.status === 'running'}
+          onSaved={() => {
+            void loadDetail(false);
             onGlobalRefresh();
           }}
           onToast={onToast}

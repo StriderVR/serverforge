@@ -135,12 +135,32 @@ describe('Discord Admin Control Hub, 4-Tab Server Inspector & Post-Reset Re-Anch
 
   async function makeApp(opts: { updaterInstallMode?: 'exe' | 'source' } = {}): Promise<ServerForgeApp> {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-admin-hub-'));
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          tag_name: 'v99.0.0',
+          name: 'Release v99.0.0',
+          body: 'Mock release for admin hub test',
+          html_url: 'https://github.com/StriderVR/serverforge/releases/tag/v99.0.0',
+          published_at: '2026-12-16T00:00:00Z',
+          assets: [
+            {
+              name: 'ServerForge.exe',
+              browser_download_url: 'https://example.com/ServerForge.exe',
+              size: 1024,
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as unknown as typeof fetch;
+
     const sf = await createServerForgeApp({
       dataDir: tmpDir,
       runtimeMode: 'mock',
       discordToken: '',
       publicHost: 'play.example.com',
       updaterInstallModeOverride: opts.updaterInstallMode ?? 'source',
+      fetchImpl: mockFetch,
     });
     sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 16, freeGb: 48 });
     sf.db.saveSettings({

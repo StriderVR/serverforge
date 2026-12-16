@@ -125,3 +125,209 @@ configFields:
     type: secret
     autoGenerate: true
     required: true
+configFiles:
+  - id: server-host-settings
+    label: "Host Settings"
+    path: "saves/Settings/ServerHostSettings.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: Name
+        label: "Server Name"
+        category: "General"
+        type: string
+        default: "ServerForge V Rising"
+      - key: Description
+        label: "Server Description"
+        category: "General"
+        type: string
+        default: "Hosted on demand via ServerForge"
+      - key: SaveName
+        label: "World Save Name"
+        category: "General"
+        type: string
+        default: "vardoran"
+      - key: MaxConnectedUsers
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 10
+        min: 2
+        max: 60
+        step: 1
+      - key: MaxConnectedAdmins
+        label: "Max Connected Admins"
+        category: "General"
+        type: number
+        default: 4
+        min: 1
+        max: 16
+        step: 1
+      - key: AutoSaveCount
+        label: "Auto-Save Retention Count"
+        category: "General"
+        type: number
+        default: 20
+        min: 1
+        max: 50
+        step: 1
+      - key: AutoSaveInterval
+        label: "Auto-Save Interval (seconds)"
+        category: "General"
+        type: number
+        default: 600
+        min: 60
+        max: 3600
+        step: 30
+      - key: Port
+        label: "Game Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.game"
+      - key: QueryPort
+        label: "Query Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.query"
+      - key: ListOnSteam
+        label: "List on Steam Server Browser"
+        description: "Allows Steam A2S browser and player count queries on Query Port."
+        category: "Network"
+        type: boolean
+        default: false
+      - key: ListOnEOS
+        label: "List on Epic Online Services"
+        category: "Network"
+        type: boolean
+        default: false
+      - key: Password
+        label: "Join Password"
+        category: "Security"
+        type: secret
+        default: ""
+      - key: Rcon.Enabled
+        label: "Enable RCON"
+        category: "Security"
+        type: boolean
+        default: true
+      - key: Rcon.Port
+        label: "RCON Port"
+        category: "Security"
+        type: number
+        bindSystem: "ports.rcon"
+      - key: Rcon.Password
+        label: "RCON Password"
+        category: "Security"
+        type: secret
+  - id: server-game-settings
+    label: "Game Settings"
+    path: "saves/Settings/ServerGameSettings.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: GameModeType
+        label: "Game Mode"
+        category: "Gameplay"
+        type: select
+        default: "PvE"
+        options:
+          - label: "PvE (Cooperative)"
+            value: "PvE"
+          - label: "PvP (Player vs Player)"
+            value: "PvP"
+      - key: GameDifficulty
+        label: "Difficulty"
+        category: "Gameplay"
+        type: select
+        default: "Normal"
+        options:
+          - label: "Relaxed"
+            value: "Easy"
+          - label: "Normal"
+            value: "Normal"
+          - label: "Brutal"
+            value: "Hard"
+      - key: ClanSize
+        label: "Max Clan Size"
+        category: "Gameplay"
+        type: number
+        default: 4
+        min: 1
+        max: 20
+        step: 1
+      - key: CastleDamageMode
+        label: "Castle Damage Mode"
+        category: "Gameplay"
+        type: select
+        default: "Never"
+        options:
+          - label: "Never"
+            value: "Never"
+          - label: "Always"
+            value: "Always"
+          - label: "Time Restricted"
+            value: "TimeRestricted"
+      - key: TeleportBoundItems
+        label: "Block Waygate Teleport with Resources"
+        description: "Disable to let players carry ores and loot through Waygates."
+        category: "Gameplay"
+        type: boolean
+        default: true
+      - key: BatBoundItems
+        label: "Block Bat Form with Resources"
+        category: "Gameplay"
+        type: boolean
+        default: true
+      - key: AllowGlobalChat
+        label: "Allow Global Chat"
+        category: "Gameplay"
+        type: boolean
+        default: true
+      - key: InventoryStacksModifier
+        label: "Inventory Stack Size Multiplier"
+        category: "Rates"
+        type: number
+        default: 1
+        min: 0.25
+        max: 5
+        step: 0.25
+      - key: DropTableModifier_General
+        label: "General Loot Drop Multiplier"
+        category: "Rates"
+        type: number
+        default: 1
+        min: 0.25
+        max: 5
+        step: 0.25
+      - key: MaterialYieldModifier_Global
+        label: "Resource Gathering Yield Multiplier"
+        category: "Rates"
+        type: number
+        default: 1
+        min: 0.25
+        max: 5
+        step: 0.25
+      - key: CraftRateModifier
+        label: "Crafting Speed Multiplier"
+        category: "Rates"
+        type: number
+        default: 1
+        min: 0.25
+        max: 5
+        step: 0.25
+      - key: RefinementRateModifier
+        label: "Refinement Speed Multiplier"
+        category: "Rates"
+        type: number
+        default: 1
+        min: 0.25
+        max: 5
+        step: 0.25
+      - key: CastleDecayRateModifier
+        label: "Castle Blood Essence Decay Multiplier"
+        category: "Rates"
+        type: number
+        default: 1
+        min: 0
+        max: 5
+        step: 0.25

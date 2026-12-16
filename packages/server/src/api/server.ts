@@ -17,6 +17,7 @@ import { RuntimeManager } from '../runtimes/runtime-manager.js';
 import { ZomboidWorkshopService } from '../services/zomboid-workshop-service.js';
 import { ArkSettingsService } from '../services/ark-settings-service.js';
 import { BackupSchedulerService } from '../services/backup-scheduler.js';
+import { ConfigEngineService } from '../services/config-engine/index.js';
 import { ConnectivityService } from '../services/connectivity-service.js';
 import { CurseForgeService, normalizeCurseForgeApiKey } from '../services/curseforge-service.js';
 import { DiagnosticsService } from '../services/diagnostics-service.js';
@@ -58,6 +59,7 @@ import { registerBackupsRoutes } from './routes/backups.routes.js';
 import { registerCatalogRoutes } from './routes/catalog.routes.js';
 import { registerDiscordRoutes } from './routes/discord.routes.js';
 import { registerFilesRoutes } from './routes/files.routes.js';
+import { registerInstanceConfigRoutes } from './routes/instance-config.routes.js';
 import { registerInstancesRoutes } from './routes/instances.routes.js';
 import { registerModsRoutes } from './routes/mods.routes.js';
 import { registerNetworkRoutes } from './routes/network.routes.js';
@@ -130,6 +132,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   const curseforge = new CurseForgeService(fetchImpl);
   const modrinth = new ModrinthService(fetchImpl, config.appVersion);
   const fileService = new FileService();
+  const configEngine = new ConfigEngineService(catalog);
   const minecraftProps = new MinecraftPropertiesService();
   const factorioSettings = new FactorioSettingsService();
   const factorioSaves = new FactorioSavesService();
@@ -324,6 +327,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     curseforge,
     modrinth,
     fileService,
+    configEngine,
     minecraftProps,
     minecraftLoader,
     factorioSettings,
@@ -367,6 +371,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   registerNetworkRoutes(app, ctx);
   registerCatalogRoutes(app, ctx);
   registerInstancesRoutes(app, ctx);
+  registerInstanceConfigRoutes(app, ctx);
   registerBackupsRoutes(app, ctx);
   registerFilesRoutes(app, ctx);
   registerMinecraftRoutes(app, ctx);
@@ -474,6 +479,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     curseforge,
     modrinth,
     fileService,
+    configEngine,
     minecraftProps,
     smartImport,
     updater,
