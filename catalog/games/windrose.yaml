@@ -85,3 +85,77 @@ configFields:
     description: "Leave blank to auto-select the lowest-latency connectivity region."
     type: string
     default: ""
+configFiles:
+  - id: server-description
+    label: "Server Description"
+    path: "R5/ServerDescription.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: ServerDescription_Persistent.ServerName
+        label: "Server Name"
+        category: "General"
+        type: string
+        default: "ServerForge Windrose"
+      - key: ServerDescription_Persistent.MaxPlayerCount
+        label: "Max Players"
+        description: "Up to 8 players supported; 4–5 recommended for smooth late-game performance."
+        category: "General"
+        type: number
+        default: 5
+        min: 1
+        max: 8
+        step: 1
+      - key: ServerDescription_Persistent.UseDirectConnection
+        label: "Use Direct IP Connection"
+        description: "Enable to connect via IP:Port instead of Invite Code NAT punch-through."
+        category: "Network"
+        type: boolean
+        default: false
+      - key: ServerDescription_Persistent.Port
+        label: "Direct IP Game Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.game"
+      - key: ServerDescription_Persistent.InviteCode
+        label: "Invite Code"
+        description: "Case-sensitive invite code used in NAT punch-through mode."
+        category: "Network"
+        type: string
+        default: ""
+      - key: ServerDescription_Persistent.UserSelectedRegion
+        label: "Relay Region"
+        description: "Leave blank to auto-select the lowest-latency relay region."
+        category: "Network"
+        type: string
+        default: ""
+      - key: ServerDescription_Persistent.IsPasswordProtected
+        label: "Require Join Password"
+        category: "Security"
+        type: boolean
+        default: false
+      - key: ServerDescription_Persistent.Password
+        label: "Join Password"
+        category: "Security"
+        type: secret
+        default: ""
+      - key: Version
+        label: "Schema Version"
+        category: "System"
+        type: number
+        readOnly: true
+      - key: ServerDescription_Persistent.DeploymentId
+        label: "Deployment ID"
+        category: "System"
+        type: string
+        readOnly: true
+      - key: ServerDescription_Persistent.PersistentServerId
+        label: "Persistent Server ID"
+        category: "System"
+        type: string
+        readOnly: true
+      - key: ServerDescription_Persistent.WorldIslandId
+        label: "World Island ID"
+        category: "System"
+        type: string
+        readOnly: true
