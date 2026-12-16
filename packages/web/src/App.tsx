@@ -45,6 +45,7 @@ const VALID_INSTANCE_TABS = new Set<InstanceTabId>([
   'ark-settings',
   'ark-mods',
   'zomboid-mods',
+  'schema-settings',
   'backups',
 ]);
 const WHATS_NEW_STORAGE_KEY = 'sf_last_seen_release';

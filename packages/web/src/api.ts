@@ -87,6 +87,8 @@ import type {
   SatisfactorySavesResponse,
   SatisfactorySettingsResponse,
   SatisfactorySettingsUpdateInput,
+  SchemaConfigReadResponse,
+  SchemaConfigUpdateInput,
   SecurityHealthReport,
   ServerInstance,
   ServerLease,
@@ -1289,6 +1291,30 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+
+  getInstanceSchemaConfig: (
+    id: string,
+    fileId: string,
+    options?: { revealSecrets?: boolean }
+  ) => {
+    const query = options?.revealSecrets ? '?revealSecrets=true' : '';
+    return request<SchemaConfigReadResponse>(
+      `/api/instances/${encodeURIComponent(id)}/config/${encodeURIComponent(fileId)}${query}`
+    );
+  },
+
+  updateInstanceSchemaConfig: (
+    id: string,
+    fileId: string,
+    payload: SchemaConfigUpdateInput
+  ) =>
+    request<SchemaConfigReadResponse>(
+      `/api/instances/${encodeURIComponent(id)}/config/${encodeURIComponent(fileId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
 
   deleteInstance: (id: string) =>
     request<{ ok: boolean }>(`/api/instances/${id}`, { method: 'DELETE' }),
