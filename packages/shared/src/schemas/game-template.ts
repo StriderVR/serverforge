@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ConfigFileSpecSchema } from './config-file.js';
 
 export const RuntimeKindSchema = z.enum(['docker', 'native']);
 export type RuntimeKind = z.infer<typeof RuntimeKindSchema>;
@@ -173,6 +174,12 @@ export const GameTemplateSchema = z.object({
   }),
   maintenance: MaintenanceSpecSchema,
   configFields: z.array(ConfigFieldSchema).default([]),
+  configFiles: z
+    .array(ConfigFileSpecSchema)
+    .refine((files) => new Set(files.map((f) => f.id)).size === files.length, {
+      message: 'configFiles entries must have unique ids',
+    })
+    .optional(),
   isCustom: z.boolean().optional().default(false),
 });
 

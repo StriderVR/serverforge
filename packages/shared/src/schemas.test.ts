@@ -354,4 +354,129 @@ describe('Shared Zod Schemas', () => {
     });
     expect(parsedWithoutCache.memoryCacheMb).toBeUndefined();
   });
+
+  it('validates optional configFiles declarations on GameTemplateSchema', () => {
+    const baseTemplate = {
+      id: 'schema-config-game',
+      name: 'Schema Config Game',
+      shortName: 'SchemaGame',
+      description: 'Template with declarative configFiles',
+      resources: { minRamGb: 4, recommendedRamGb: 8, minDiskGb: 10 },
+      ports: [{ key: 'game', label: 'Game', defaultPort: 9876, protocol: 'udp' as const }],
+      runtimes: { preferred: 'docker' as const, docker: { image: 'example/game:latest' } },
+      maintenance: { broadcastCommand: 'unsupported' as const, playerCount: 'unsupported' as const },
+    };
+
+    // Existing templates without configFiles remain valid
+    const withoutConfigFiles = GameTemplateSchema.parse(baseTemplate);
+    expect(withoutConfigFiles.configFiles).toBeUndefined();
+
+    // Valid configFiles with all field types, defaults, bindings, and readOnly
+    const withConfigFiles = GameTemplateSchema.parse({
+      ...baseTemplate,
+      configFiles: [
+        {
+          id: 'host-settings',
+          label: 'Host Settings',
+          path: 'saves/Settings/ServerHostSettings.json',
+          format: 'json',
+          fields: [
+            { key: 'Name', label: 'Server Name', type: 'string', default: 'My Server' },
+            { key: 'Port', label: 'Game Port', type: 'number', bindSystem: 'ports.game', min: 1024, max: 65535, step: 1 },
+            { key: 'ListOnSteam', label: 'List on Steam', type: 'boolean', category: 'Network', default: false },
+            {
+              key: 'Game.Difficulty',
+              label: 'Difficulty',
+              type: 'select',
+              category: 'Gameplay',
+              default: 'Normal',
+              options: [
+                { label: 'Relaxed', value: 'Easy' },
+                { label: 'Normal', value: 'Normal' },
+                { label: 'Brutal', value: 'Hard' },
+              ],
+            },
+            { key: 'Rcon.Password', label: 'RCON Password', type: 'secret', category: 'Security' },
+            { key: 'Version', label: 'Schema Version', type: 'number', readOnly: true },
+          ],
+        },
+        {
+          id: 'engine-ini',
+          label: 'Engine INI',
+          path: 'Config/Engine.ini',
+          format: 'unreal-ini',
+          restartRequired: false,
+          fields: [
+            { key: '[Server]MaxPlayers', label: 'Max Players', type: 'number', min: 1, max: 64 },
+          ],
+        },
+      ],
+    });
+
+    expect(withConfigFiles.configFiles).toHaveLength(2);
+    expect(withConfigFiles.configFiles?.[0].restartRequired).toBe(true);
+    expect(withConfigFiles.configFiles?.[0].fields[0].category).toBe('General');
+    expect(withConfigFiles.configFiles?.[1].restartRequired).toBe(false);
+
+    // Reject invalid format
+    expect(
+      GameTemplateSchema.safeParse({
+        ...baseTemplate,
+        configFiles: [{ id: 'bad', label: 'Bad', path: 'cfg.xml', format: 'xml', fields: [] }],
+      }).success
+    ).toBe(false);
+
+    // Reject path traversal & absolute paths
+    expect(
+      GameTemplateSchema.safeParse({
+        ...baseTemplate,
+        configFiles: [{ id: 'escape', label: 'Escape', path: '../outside.json', format: 'json', fields: [] }],
+      }).success
+    ).toBe(false);
+    expect(
+      GameTemplateSchema.safeParse({
+        ...baseTemplate,
+        configFiles: [{ id: 'abs', label: 'Abs', path: '/etc/passwd', format: 'properties', fields: [] }],
+      }).success
+    ).toBe(false);
+
+    // Reject select field without options, min > max, and duplicate configFile ids
+    expect(
+      GameTemplateSchema.safeParse({
+        ...baseTemplate,
+        configFiles: [
+          {
+            id: 'missing-opts',
+            label: 'Missing Options',
+            path: 'cfg.json',
+            format: 'json',
+            fields: [{ key: 'Mode', label: 'Mode', type: 'select' }],
+          },
+        ],
+      }).success
+    ).toBe(false);
+    expect(
+      GameTemplateSchema.safeParse({
+        ...baseTemplate,
+        configFiles: [
+          {
+            id: 'bad-range',
+            label: 'Bad Range',
+            path: 'cfg.json',
+            format: 'json',
+            fields: [{ key: 'Max', label: 'Max', type: 'number', min: 100, max: 10 }],
+          },
+        ],
+      }).success
+    ).toBe(false);
+    expect(
+      GameTemplateSchema.safeParse({
+        ...baseTemplate,
+        configFiles: [
+          { id: 'dup', label: 'One', path: 'a.json', format: 'json', fields: [] },
+          { id: 'dup', label: 'Two', path: 'b.json', format: 'json', fields: [] },
+        ],
+      }).success
+    ).toBe(false);
+  });
 });
