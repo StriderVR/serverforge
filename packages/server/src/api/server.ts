@@ -173,10 +173,9 @@ import {
 import { UpdaterService } from '../services/updater-service.js';
 import { UpnpService } from '../services/upnp-service.js';
 import type { ApiContext, CreateAppOptions, ServerForgeApp } from './context.js';
+import { AUTH_COOKIE, createAuthMiddleware } from './middleware/auth.js';
 
 export type { CreateAppOptions, ServerForgeApp } from './context.js';
-
-const AUTH_COOKIE = 'sf_token';
 
 function formatZodIssues(prefix: string, issues: Array<{ path: (string | number)[]; message: string }>): string {
   if (!issues || issues.length === 0) return prefix;
@@ -396,27 +395,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
 
   const isDevEnv = process.env.NODE_ENV === 'development';
 
-  const extractToken = (req: FastifyRequest): string | null => {
-    const cookieToken = req.cookies?.[AUTH_COOKIE];
-    if (cookieToken) return cookieToken;
-    const header = req.headers.authorization;
-    if (header?.startsWith('Bearer ')) {
-      return header.slice(7).trim();
-    }
-    return null;
-  };
-
-  const requireAuth = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
-    const token = extractToken(req);
-    if (!token) {
-      return reply.status(401).send({ error: 'Authentication required' });
-    }
-    const payload = auth.verifyToken(token);
-    if (!payload) {
-      return reply.status(401).send({ error: 'Invalid or expired session' });
-    }
-    req.authUser = payload;
-  };
+  const { extractToken, requireAuth } = createAuthMiddleware(auth);
 
   const withJoinInfo = <T extends import('@serverforge/shared').ServerInstance>(inst: T) => ({
     ...inst,
