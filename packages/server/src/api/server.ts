@@ -9,14 +9,12 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BackupPolicySchema,
   CreateInstanceInputSchema,
-  FirewallApplyInputSchema,
   ImportServerInputSchema,
   IncreaseRamInputSchema,
   StartInstanceInputSchema,
   SystemSettingsSchema,
   UpdateInstanceConfigInputSchema,
   UpdateInstanceCpuInputSchema,
-  UpnpModeSchema,
   type DiagnosticLevel,
   type DockerSetupActionResult,
   type WsServerEvent,
@@ -64,10 +62,7 @@ import {
   FileValidationError,
   MAX_UPLOAD_FILE_BYTES,
 } from '../services/file-service.js';
-import {
-  FirewallService,
-  resolveInstanceExecutablePath,
-} from '../services/firewall-service.js';
+import { FirewallService } from '../services/firewall-service.js';
 import { SmartImportService } from '../services/import-service.js';
 import { LeaseReaper } from '../services/lease-reaper.js';
 import { MaintenanceService } from '../services/maintenance-service.js';
@@ -107,6 +102,7 @@ import {
 } from './middleware/error-handler.js';
 import { registerSecurityMiddleware } from './middleware/security.js';
 import { registerDiscordRoutes } from './routes/discord.routes.js';
+import { registerNetworkRoutes } from './routes/network.routes.js';
 import { registerArkRoutes } from './routes/games/ark.routes.js';
 import { registerFactorioRoutes } from './routes/games/factorio.routes.js';
 import { registerMinecraftRoutes } from './routes/games/minecraft.routes.js';
@@ -886,224 +882,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   });
 
   registerDiscordRoutes(app, ctx);
-
-  // --- Network & DuckDNS Public Address Discovery ---
-
-  app.get('/api/network/status', { preHandler: requireAuth }, async (req) => {
-    const q = req.query as { refresh?: string };
-    return network.getStatus(q.refresh === '1' || q.refresh === 'true');
-  });
-
-  app.post('/api/network/detect', { preHandler: requireAuth }, async () => {
-    return network.refresh(true);
-  });
-
-  app.post('/api/network/duckdns/update', { preHandler: requireAuth }, async (req) => {
-    const body = req.body as
-      | { domain?: string; token?: string; saveOnSuccess?: boolean; autoUpdate?: boolean }
-      | undefined;
-    const result = await network.updateDuckDns({
-      domain: body?.domain,
-      token: body?.token,
-    });
-    let saved = false;
-    if (result.ok && body?.saveOnSuccess !== false) {
-      const settingsPatch: Partial<import('@serverforge/shared').SystemSettings> = {
-        duckdnsDomain: result.domain,
-        publicHostMode: 'duckdns',
-      };
-      if (body?.token !== undefined && body.token.trim()) {
-        settingsPatch.duckdnsToken = body.token.trim();
-      }
-      if (body?.autoUpdate !== undefined) {
-        settingsPatch.duckdnsAutoUpdate = Boolean(body.autoUpdate);
-      }
-      db.saveSettings(settingsPatch, config.publicHost);
-      db.addAuditLog({
-        actor: req.authUser?.username || 'admin',
-        source: 'web',
-        action: 'settings.duckdns_updated',
-        instanceId: null,
-        details: `Verified and updated DuckDNS domain ${result.domain}`,
-      });
-      saved = true;
-    }
-    return {
-      ...result,
-      saved,
-      status: network.getStatusSync(),
-    };
-  });
-
-  app.get('/api/network/port-map', { preHandler: requireAuth }, async () => {
-    return {
-      lanIp: network.getStatusSync().lanIp,
-      entries: connectivity.buildConsolidatedPortMap(orchestrator.listInstances()),
-    };
-  });
-
-  app.get('/api/instances/:id/network-guide', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    return connectivity.buildNetworkGuide(inst, orchestrator.getJoinAddressInfo(inst));
-  });
-
-  app.get('/api/instances/:id/firewall', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    const template = catalog.getTemplate(inst.gameId);
-    const serverDir = inst.externalDir
-      ? path.resolve(inst.externalDir)
-      : path.join(orchestrator.getInstanceDir(inst.id), 'server');
-    const programPath = resolveInstanceExecutablePath(serverDir, config.toolsDir, inst, template);
-    return firewall.inspectInstance(inst, template, { programPath });
-  });
-
-  app.post('/api/instances/:id/firewall/apply', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    const parsed = FirewallApplyInputSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply.status(400).send({ error: formatZodIssues('Invalid firewall request', parsed.error.issues) });
-    }
-    const template = catalog.getTemplate(inst.gameId);
-    const serverDir = inst.externalDir
-      ? path.resolve(inst.externalDir)
-      : path.join(orchestrator.getInstanceDir(inst.id), 'server');
-    const programPath = resolveInstanceExecutablePath(serverDir, config.toolsDir, inst, template);
-    const result = await firewall.applyInstanceRules(inst, template, {
-      switchProfileToPrivate: parsed.data.switchProfileToPrivate,
-      programPath,
-      suppressFirewallPopups: parsed.data.suppressFirewallPopups,
-    });
-    if (result.ok) {
-      db.addAuditLog({
-        actor: req.authUser?.username || 'admin',
-        source: 'web',
-        action: 'instance.firewall_applied',
-        instanceId: inst.id,
-        details: `Applied least-privilege Private-profile Windows Firewall rules for ${inst.name} (${result.method})`,
-      });
-    }
-    return result;
-  });
-
-  app.delete('/api/instances/:id/firewall', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    const result = await firewall.removeInstanceRules(inst, { allowUac: true });
-    if (result.ok) {
-      db.addAuditLog({
-        actor: req.authUser?.username || 'admin',
-        source: 'web',
-        action: 'instance.firewall_removed',
-        instanceId: inst.id,
-        details: result.message,
-      });
-    }
-    return result;
-  });
-
-  app.post('/api/instances/:id/network-check', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    return connectivity.runConnectivityCheck(inst);
-  });
-
-  // --- Opt-In UPnP IGD / NAT-PMP Automatic Router Port Forwarding (#52) ---
-
-  app.get('/api/network/upnp/status', { preHandler: requireAuth }, async () => {
-    return {
-      globalEnabled: upnp.isGlobalEnabled(),
-      router: upnp.getCachedRouter(),
-      activeMappings: db.listUpnpMappings(),
-    };
-  });
-
-  app.post('/api/network/upnp/discover', { preHandler: requireAuth }, async () => {
-    const router = await upnp.discoverRouter(true);
-    return {
-      globalEnabled: upnp.isGlobalEnabled(),
-      router,
-      activeMappings: db.listUpnpMappings(),
-    };
-  });
-
-  app.get('/api/instances/:id/upnp', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    return upnp.getInstanceStatus(inst);
-  });
-
-  app.patch('/api/instances/:id/upnp', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    const body = req.body as { upnpMode?: unknown } | undefined;
-    const parsed = UpnpModeSchema.safeParse(body?.upnpMode);
-    if (!parsed.success) {
-      return reply.status(400).send({ error: 'upnpMode must be "inherit", "enabled", or "disabled".' });
-    }
-    const updated = db.updateInstance(inst.id, { upnpMode: parsed.data });
-    if (!updated) return reply.status(404).send({ error: 'Server instance not found.' });
-
-    const template = catalog.getTemplate(updated.gameId);
-    if (upnp.isEnabledForInstance(updated) && updated.status === 'running') {
-      await upnp.mapInstancePorts(updated, template);
-    } else if (!upnp.isEnabledForInstance(updated)) {
-      await upnp.unmapInstancePorts(updated.id);
-    }
-
-    db.addAuditLog({
-      actor: req.authUser?.username || 'admin',
-      source: 'web',
-      action: 'instance.upnp_mode',
-      instanceId: updated.id,
-      details: `Set UPnP auto-forwarding mode for ${updated.name} to "${parsed.data}"`,
-    });
-    return upnp.getInstanceStatus(updated);
-  });
-
-  app.post('/api/instances/:id/upnp/map', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    const template = catalog.getTemplate(inst.gameId);
-    const attempts = await upnp.mapInstancePorts(inst, template, { force: true });
-    db.addAuditLog({
-      actor: req.authUser?.username || 'admin',
-      source: 'web',
-      action: 'instance.upnp_mapped',
-      instanceId: inst.id,
-      details: `Requested UPnP port mappings for ${inst.name}: ${attempts.filter((a) => a.ok).length}/${attempts.length} succeeded`,
-    });
-    return upnp.getInstanceStatus(inst);
-  });
-
-  app.delete('/api/instances/:id/upnp', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Server instance not found.' });
-    const res = await upnp.unmapInstancePorts(inst.id);
-    db.addAuditLog({
-      actor: req.authUser?.username || 'admin',
-      source: 'web',
-      action: 'instance.upnp_unmapped',
-      instanceId: inst.id,
-      details: `Removed ${res.removed} UPnP router mapping(s) for ${inst.name}`,
-    });
-    return {
-      ok: true,
-      removed: res.removed,
-      status: upnp.getInstanceStatus(inst),
-    };
-  });
+  registerNetworkRoutes(app, ctx);
 
   app.get('/api/audit', { preHandler: requireAuth }, async (req) => {
     const q = req.query as { limit?: string };
