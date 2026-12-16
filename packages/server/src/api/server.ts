@@ -1,19 +1,10 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import {
-  CreateInstanceInputSchema,
-  ImportServerInputSchema,
-  IncreaseRamInputSchema,
-  StartInstanceInputSchema,
-  UpdateInstanceConfigInputSchema,
-  UpdateInstanceCpuInputSchema,
-  type WsServerEvent,
-} from '@serverforge/shared';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { WsServerEvent } from '@serverforge/shared';
 import { AuthService } from '../auth/auth-service.js';
 import { CatalogService } from '../catalog/catalog-service.js';
 import { SteamMetadataService } from '../services/steam-metadata-service.js';
@@ -28,12 +19,6 @@ import { ArkSettingsService } from '../services/ark-settings-service.js';
 import { BackupSchedulerService } from '../services/backup-scheduler.js';
 import { ConnectivityService } from '../services/connectivity-service.js';
 import { CurseForgeService, normalizeCurseForgeApiKey } from '../services/curseforge-service.js';
-import {
-  CustomModpackSecurityError,
-  getStagedModpacksDir,
-  resolveStagedModpackPath,
-  STAGED_SOURCE_PREFIX,
-} from '../services/custom-modpack-service.js';
 import { DiagnosticsService } from '../services/diagnostics-service.js';
 import { FactorioModsService } from '../services/factorio-mods-service.js';
 import { FactorioSavesService } from '../services/factorio-saves-service.js';
@@ -50,17 +35,14 @@ import { MinecraftLoaderService } from '../services/minecraft-loader-service.js'
 import { MinecraftPropertiesService } from '../services/minecraft-properties-service.js';
 import { ModrinthService } from '../services/modrinth-service.js';
 import { NetworkAddressService } from '../services/network-service.js';
-import { GuardrailError, ServerOrchestrator } from '../services/orchestrator.js';
+import { ServerOrchestrator } from '../services/orchestrator.js';
 import { PalworldSavesService } from '../services/palworld-saves-service.js';
 import { PalworldSettingsService } from '../services/palworld-settings-service.js';
 import { SatisfactorySavesService } from '../services/satisfactory-saves-service.js';
 import { SatisfactorySettingsService } from '../services/satisfactory-settings-service.js';
 import { SleepGuardService } from '../services/sleep-guard-service.js';
 import { WindowsToastService } from '../services/windows-toast-service.js';
-import {
-  detectProcessElevation,
-  isPathInsideDir,
-} from '../security/host-security.js';
+import { detectProcessElevation } from '../security/host-security.js';
 import { TlsService } from '../security/tls-service.js';
 import { SecretVault } from '../services/secret-vault.js';
 import { TelemetryService } from '../services/telemetry-service.js';
@@ -69,16 +51,14 @@ import { UpdaterService } from '../services/updater-service.js';
 import { UpnpService } from '../services/upnp-service.js';
 import type { ApiContext, CreateAppOptions, ServerForgeApp } from './context.js';
 import { createAuthMiddleware } from './middleware/auth.js';
-import {
-  formatZodIssues,
-  registerErrorHandlerMiddleware,
-} from './middleware/error-handler.js';
+import { registerErrorHandlerMiddleware } from './middleware/error-handler.js';
 import { registerSecurityMiddleware } from './middleware/security.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
 import { registerBackupsRoutes } from './routes/backups.routes.js';
 import { registerCatalogRoutes } from './routes/catalog.routes.js';
 import { registerDiscordRoutes } from './routes/discord.routes.js';
 import { registerFilesRoutes } from './routes/files.routes.js';
+import { registerInstancesRoutes } from './routes/instances.routes.js';
 import { registerModsRoutes } from './routes/mods.routes.js';
 import { registerNetworkRoutes } from './routes/network.routes.js';
 import { registerSystemRoutes } from './routes/system.routes.js';
@@ -375,284 +355,20 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   await app.register(cookie);
   await app.register(websocket);
 
+  const liveStream = createLiveStream(ctx);
+  broadcastImpl = liveStream.broadcast;
+
   registerAuthRoutes(app, ctx);
 
   // --- Protected API Routes ---
 
   registerSystemRoutes(app, ctx);
-
   registerDiscordRoutes(app, ctx);
   registerNetworkRoutes(app, ctx);
   registerCatalogRoutes(app, ctx);
-
-  // --- Server Instances ---
-
-  app.get('/api/instances', { preHandler: requireAuth }, async () => {
-    return orchestrator.listInstances().map((inst) => withJoinInfo(inst));
-  });
-
-  app.get('/api/instances/:id', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const inst = orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    return {
-      ...withJoinInfo(inst),
-      logs: orchestrator.logs.getLines(inst.id),
-      backups: db.listBackups(inst.id),
-    };
-  });
-
-  app.get('/api/instances/:id/ram-advisor', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      return await orchestrator.getRamRecommendation(id);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to compute RAM recommendation';
-      return reply.status(msg.includes('not found') ? 404 : 400).send({ error: msg });
-    }
-  });
-
-  app.post('/api/instances/:id/increase-ram', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const parsed = IncreaseRamInputSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid RAM limit', parsed.error.issues), issues: parsed.error.issues });
-    }
-    try {
-      const actor = req.authUser?.username || 'admin';
-      const result = await orchestrator.increaseInstanceRam(
-        id,
-        parsed.data.memoryLimitMb,
-        parsed.data.restartIfRunning,
-        actor
-      );
-      return {
-        ok: true,
-        restarted: result.restarted,
-        instance: withJoinInfo(result.instance),
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to update RAM limit';
-      const status = err instanceof GuardrailError ? 409 : msg.includes('not found') ? 404 : 400;
-      return reply.status(status).send({ error: msg });
-    }
-  });
-
-  app.patch('/api/instances/:id/cpu', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const parsed = UpdateInstanceCpuInputSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid CPU configuration', parsed.error.issues), issues: parsed.error.issues });
-    }
-    try {
-      const actor = req.authUser?.username || 'admin';
-      const result = await orchestrator.updateInstanceCpuResources(id, parsed.data, actor);
-      return {
-        ok: true,
-        appliedLive: result.appliedLive,
-        warning: result.warning,
-        instance: withJoinInfo(result.instance),
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to update CPU limits';
-      const status = err instanceof GuardrailError ? 409 : msg.includes('not found') ? 404 : 400;
-      return reply.status(status).send({ error: msg });
-    }
-  });
-
-  app.post('/api/instances', { preHandler: requireAuth }, async (req, reply) => {
-    const parsed = CreateInstanceInputSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid instance configuration', parsed.error.issues), issues: parsed.error.issues });
-    }
-
-    try {
-      const rawCustomSource =
-        parsed.data.gameId === 'minecraft-custom'
-          ? String(parsed.data.config?.CUSTOM_PACK_SOURCE ?? '').trim()
-          : '';
-      if (rawCustomSource.toLowerCase().startsWith(STAGED_SOURCE_PREFIX)) {
-        const stagingRoot = getStagedModpacksDir(config.dataDir);
-        const stagedPath = resolveStagedModpackPath(rawCustomSource, stagingRoot);
-        if (!stagedPath || !fs.existsSync(stagedPath)) {
-          return reply.status(400).send({
-            error: 'Uploaded custom modpack ZIP was not found or expired. Please upload the .zip file again before deploying.',
-          });
-        }
-      }
-
-      const actor = req.authUser?.username || 'admin';
-      let inst = orchestrator.createInstance(parsed.data, actor, 'web');
-      try {
-        await orchestrator.materializeStagedCustomModpack(inst.id, actor);
-      } catch (materializeErr) {
-        // Roll back instance creation if staged modpack extraction fails so no orphan instance remains
-        try {
-          await orchestrator.deleteInstance(inst.id, actor);
-        } catch {
-          // ignore cleanup failure
-        }
-        throw materializeErr;
-      }
-
-      if (parsed.data.startImmediately) {
-        inst = await orchestrator.startInstance(inst.id, {
-          temporary: false,
-          requestedBy: actor,
-          source: 'web',
-        });
-      }
-      return reply.status(201).send(withJoinInfo(inst));
-    } catch (err) {
-      const status =
-        err instanceof GuardrailError
-          ? 409
-          : err instanceof CustomModpackSecurityError
-            ? 403
-            : 400;
-      return reply.status(status).send({ error: err instanceof Error ? err.message : 'Failed to create instance' });
-    }
-  });
-
-  app.patch('/api/instances/:id/config', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const parsed = UpdateInstanceConfigInputSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid config update', parsed.error.issues), issues: parsed.error.issues });
-    }
-    try {
-      const existing = orchestrator.getInstance(id);
-      const updatePayload =
-        existing && parsed.data.config
-          ? {
-              ...parsed.data,
-              config: secretVault.mergeIncomingInstanceConfig(existing.config, parsed.data.config),
-            }
-          : parsed.data;
-      const updated = orchestrator.updateInstanceConfig(id, updatePayload, req.authUser?.username || 'admin');
-      return withJoinInfo(updated);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Update failed' });
-    }
-  });
-
-  app.post('/api/instances/:id/start', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const parsed = StartInstanceInputSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid start options', parsed.error.issues), issues: parsed.error.issues });
-    }
-    try {
-      const started = await orchestrator.startInstance(id, {
-        ...parsed.data,
-        requestedBy: parsed.data.requestedBy || req.authUser?.username || 'admin',
-        source: 'web',
-      });
-      return withJoinInfo(started);
-    } catch (err) {
-      const status = err instanceof GuardrailError ? 409 : 400;
-      return reply.status(status).send({ error: err instanceof Error ? err.message : 'Failed to start server' });
-    }
-  });
-
-  app.post('/api/instances/:id/stop', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      const stopped = await orchestrator.stopInstance(id, req.authUser?.username || 'admin', 'web');
-      return withJoinInfo(stopped);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to stop server' });
-    }
-  });
-
-  app.post('/api/instances/:id/restart', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      const restarted = await orchestrator.restartInstance(id, req.authUser?.username || 'admin');
-      return withJoinInfo(restarted);
-    } catch (err) {
-      const status = err instanceof GuardrailError ? 409 : 400;
-      return reply.status(status).send({ error: err instanceof Error ? err.message : 'Failed to restart server' });
-    }
-  });
-
-  app.post('/api/instances/:id/unflag', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      const unflagged = orchestrator.unflagInstance(id, req.authUser?.username || 'admin', 'web');
-      return withJoinInfo(unflagged);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to unflag server' });
-    }
-  });
-
-  app.get('/api/instances/:id/cleanup', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      return orchestrator.scanCrashGarbage(id);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to scan temp files' });
-    }
-  });
-
-  app.post('/api/instances/:id/cleanup', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      return orchestrator.cleanCrashGarbage(id, req.authUser?.username || 'admin');
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to clean temp files' });
-    }
-  });
-
-  app.post('/api/instances/:id/command', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const body = req.body as { command?: string } | undefined;
-    if (!body?.command?.trim()) {
-      return reply.status(400).send({ error: 'Command cannot be empty.' });
-    }
-    try {
-      const response = await orchestrator.sendCommand(id, body.command.trim(), req.authUser?.username || 'admin');
-      return { ok: true, response };
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Command failed' });
-    }
-  });
-
-  app.post('/api/instances/:id/lease/extend', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const body = req.body as { minutes?: number } | undefined;
-    const minutes = Math.min(Math.max(Number(body?.minutes) || 60, 15), 480);
-    try {
-      return orchestrator.extendLease(id, minutes, req.authUser?.username || 'admin', 'web');
-    } catch (err) {
-      const status = err instanceof GuardrailError ? 409 : 400;
-      return reply.status(status).send({ error: err instanceof Error ? err.message : 'Failed to extend lease' });
-    }
-  });
-
-  app.post('/api/instances/:id/lease/promote', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      return orchestrator.promoteToPermanent(id, req.authUser?.username || 'admin');
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to promote lease' });
-    }
-  });
-
+  registerInstancesRoutes(app, ctx);
   registerBackupsRoutes(app, ctx);
-
   registerFilesRoutes(app, ctx);
-
   registerMinecraftRoutes(app, ctx);
   registerFactorioRoutes(app, ctx);
   registerSatisfactoryRoutes(app, ctx);
@@ -660,176 +376,6 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   registerArkRoutes(app, ctx);
   registerZomboidRoutes(app, ctx);
   await registerModsRoutes(app, ctx);
-
-  // --- One-Click Game Server & Modpack Updater Routes (Issue #13) ---
-
-  app.get('/api/instances/:id/update-check', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      return await orchestrator.checkInstanceUpdate(id);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Update check failed' });
-    }
-  });
-
-  app.post('/api/instances/:id/update', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const body = (req.body ?? {}) as {
-      createBackup?: boolean;
-      targetVersionId?: string;
-      restartIfRunning?: boolean;
-      warnPlayers?: boolean;
-    };
-    const actor = req.authUser?.username || 'admin';
-    try {
-      const inst = orchestrator.getInstance(id);
-      if (
-        body.warnPlayers === true &&
-        inst &&
-        (inst.status === 'running' || inst.status === 'starting')
-      ) {
-        const countdown = await updateCountdowns.scheduleCountdown({
-          kind: 'instance_update',
-          instanceId: inst.id,
-          instanceName: inst.name,
-          targetVersion: body.targetVersionId?.trim() || null,
-          actor,
-          resumeRunningServers: body.restartIfRunning !== false,
-          onExecute: async () => {
-            await orchestrator.updateInstance(
-              id,
-              {
-                createBackup: body.createBackup,
-                targetVersionId: body.targetVersionId,
-                restartIfRunning: body.restartIfRunning,
-              },
-              actor
-            );
-          },
-        });
-        return reply.status(202).send({
-          ok: true,
-          scheduled: true,
-          countdown,
-          summary: `Player warning countdown started for ${inst.name} (${countdown.warningMinutes[0]}m; warnings at ${countdown.warningMinutes.join(', ')}m).`,
-        });
-      }
-      return await orchestrator.updateInstance(id, body, actor);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Update failed' });
-    }
-  });
-
-  app.delete('/api/instances/:id', { preHandler: requireAuth }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    try {
-      await orchestrator.deleteInstance(id, req.authUser?.username || 'admin');
-      return { ok: true };
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Delete failed' });
-    }
-  });
-
-  // --- WebSocket Live Console & Telemetry Stream ---
-
-  const liveStream = createLiveStream(ctx);
-  broadcastImpl = liveStream.broadcast;
-
-  // --- Smart Server Import Routes ---
-
-  const assertHostFsAllowed = (
-    targetPath: string | undefined,
-    actor: string,
-    endpoint: string
-  ): string | null => {
-    const settings = db.getSettings(config.publicHost);
-    if (!settings.lockHostFsBrowsing) return null;
-    if (!targetPath?.trim() || !isPathInsideDir(config.dataDir, targetPath)) {
-      db.addAuditLog({
-        actor,
-        source: 'web',
-        action: 'security:lockdown_blocked',
-        details: `Blocked ${endpoint} for "${targetPath || '<root>'}" while Lock Host Filesystem Browsing is enabled`,
-      });
-      return 'Host filesystem browsing is locked by Security Lockdown. Unlock it in Settings -> Security & Audit to import folders outside ServerForge data.';
-    }
-    return null;
-  };
-
-  app.get('/api/import/discover', { preHandler: requireAuth }, async () => {
-    return smartImport.discoverRunningServers();
-  });
-
-  app.get('/api/import/browse', { preHandler: requireAuth }, async (req, reply) => {
-    const q = req.query as { dir?: string };
-    const blockedMsg = assertHostFsAllowed(q.dir, req.authUser?.username || 'admin', '/api/import/browse');
-    if (blockedMsg) {
-      return reply.status(403).send({ error: blockedMsg });
-    }
-    try {
-      return smartImport.browseDirectory(q.dir);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Unable to browse directory' });
-    }
-  });
-
-  app.post('/api/import/pick-folder', { preHandler: requireAuth }, async (req, reply) => {
-    const body = req.body as { initialDir?: string } | undefined;
-    const settings = db.getSettings(config.publicHost);
-    if (settings.lockHostFsBrowsing) {
-      db.addAuditLog({
-        actor: req.authUser?.username || 'admin',
-        source: 'web',
-        action: 'security:lockdown_blocked',
-        details: 'Blocked /api/import/pick-folder while Lock Host Filesystem Browsing is enabled',
-      });
-      return reply.status(403).send({
-        error: 'Host filesystem browsing is locked by Security Lockdown. Unlock it in Settings -> Security & Audit first.',
-      });
-    }
-    return smartImport.pickNativeFolder(body?.initialDir);
-  });
-
-  app.post('/api/import/inspect', { preHandler: requireAuth }, async (req, reply) => {
-    const body = req.body as { folderPath?: string } | undefined;
-    if (!body?.folderPath?.trim()) {
-      return reply.status(400).send({ error: 'folderPath is required.' });
-    }
-    const blockedMsg = assertHostFsAllowed(
-      body.folderPath,
-      req.authUser?.username || 'admin',
-      '/api/import/inspect'
-    );
-    if (blockedMsg) {
-      return reply.status(403).send({ error: blockedMsg });
-    }
-    try {
-      return smartImport.inspectDirectory(body.folderPath);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Inspection failed' });
-    }
-  });
-
-  app.post('/api/import/execute', { preHandler: requireAuth }, async (req, reply) => {
-    const parsed = ImportServerInputSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ error: 'Invalid import configuration', issues: parsed.error.issues });
-    }
-    const blockedMsg = assertHostFsAllowed(
-      parsed.data.folderPath,
-      req.authUser?.username || 'admin',
-      '/api/import/execute'
-    );
-    if (blockedMsg) {
-      return reply.status(403).send({ error: blockedMsg });
-    }
-    try {
-      const imported = orchestrator.importInstance(parsed.data, req.authUser?.username || 'admin');
-      return reply.status(201).send(withJoinInfo(imported));
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Import failed' });
-    }
-  });
 
   liveStream.attachEventListeners();
   liveStream.registerRoute(app);
