@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.13.2',
+    title: 'Schema-Driven Game Configuration Editor',
+    summary:
+      'Adds a declarative, format-preserving game configuration system so templates under catalog/games/*.yaml automatically get a full GUI settings editor without writing per-game backend services or React tabs.',
+    added: [
+      'Declarative Template configFiles Schema (#261): Game templates can now define configFiles (json, ini, unreal-ini, properties, toml, yaml) with typed fields (string, number, boolean, select, secret), categories, min/max/step bounds, readOnly locks, and bindSystem port bindings.',
+      'Format-Preserving Config Engine & Generic API: Added modular format adapters (preserving comments, whitespace, and unknown keys), strict sandboxed path confinement, secret masking/reveal, and GET/PUT /api/instances/:id/config/:fileId endpoints.',
+      'Generic Game Settings UI Tab: Added SchemaSettingsTab with category grouping, typed controls, secret reveal toggles, system-managed lock badges, restart-required banners, multi-file switching, and a Raw File editor toggle — enabled out of the box for V Rising and Windrose.',
+    ],
+  },
+  {
     version: '1.13.1',
     title: 'Modular Backend API Architecture',
     summary:
