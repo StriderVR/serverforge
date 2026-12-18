@@ -283,4 +283,120 @@ describe('Queued RAM Change ("Apply on Next Restart")', () => {
     expect(result.instance.memoryLimitMb).toBe(12288);
     expect(result.instance.pendingMemoryMb).toBeNull();
   });
+
+  it('PUT and DELETE /api/instances/:id/pending-ram enforce auth, validate bounds, update state, and cancel cleanly', async () => {
+    const { sf } = await makeApp();
+    const setup = await sf.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'admin', password: 'super-secure-password' },
+    });
+    const cookie = setup.cookies.find((c) => c.name === 'sf_token');
+    const authHeaders = { cookie: `sf_token=${cookie!.value}` };
+
+    const inst = sf.orchestrator.createInstance({
+      name: 'API Pending RAM',
+      gameId: 'minecraft',
+      memoryLimitMb: 14336,
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    await sf.orchestrator.startInstance(inst.id, { temporary: false, requestedBy: 'admin' });
+
+    // Unauthenticated request rejected
+    const unauth = await sf.app.inject({
+      method: 'PUT',
+      url: `/api/instances/${inst.id}/pending-ram`,
+      payload: { memoryLimitMb: 12288 },
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    // Invalid schema payload rejected with 400
+    const badSchema = await sf.app.inject({
+      method: 'PUT',
+      url: `/api/instances/${inst.id}/pending-ram`,
+      headers: authHeaders,
+      payload: { memoryLimitMb: 128 },
+    });
+    expect(badSchema.statusCode).toBe(400);
+
+    // Below template floor (Minecraft min 2 GB) rejected with 400
+    const belowFloor = await sf.app.inject({
+      method: 'PUT',
+      url: `/api/instances/${inst.id}/pending-ram`,
+      headers: authHeaders,
+      payload: { memoryLimitMb: 1024 },
+    });
+    expect(belowFloor.statusCode).toBe(400);
+
+    // Above host safe max (32 GB - 4 GB reserve = 28 GB) rejected with 409
+    const aboveMax = await sf.app.inject({
+      method: 'PUT',
+      url: `/api/instances/${inst.id}/pending-ram`,
+      headers: authHeaders,
+      payload: { memoryLimitMb: 30 * 1024 },
+    });
+    expect(aboveMax.statusCode).toBe(409);
+
+    // Unknown instance returns 404
+    const notFound = await sf.app.inject({
+      method: 'PUT',
+      url: '/api/instances/does-not-exist/pending-ram',
+      headers: authHeaders,
+      payload: { memoryLimitMb: 12288 },
+    });
+    expect(notFound.statusCode).toBe(404);
+
+    // Valid PUT queues pendingMemoryMb without interrupting the running server
+    const queuedRes = await sf.app.inject({
+      method: 'PUT',
+      url: `/api/instances/${inst.id}/pending-ram`,
+      headers: authHeaders,
+      payload: { memoryLimitMb: 12288 },
+    });
+    expect(queuedRes.statusCode).toBe(200);
+    const queuedBody = queuedRes.json();
+    expect(queuedBody.ok).toBe(true);
+    expect(queuedBody.instance.status).toBe('running');
+    expect(queuedBody.instance.memoryLimitMb).toBe(14336);
+    expect(queuedBody.instance.pendingMemoryMb).toBe(12288);
+
+    // Updating the queued value via pendingMemoryMb alias works cleanly
+    const updatedRes = await sf.app.inject({
+      method: 'PUT',
+      url: `/api/instances/${inst.id}/pending-ram`,
+      headers: authHeaders,
+      payload: { pendingMemoryMb: 10240 },
+    });
+    expect(updatedRes.statusCode).toBe(200);
+    expect(updatedRes.json().instance.pendingMemoryMb).toBe(10240);
+
+    // DELETE cancels the queued change
+    const cancelRes = await sf.app.inject({
+      method: 'DELETE',
+      url: `/api/instances/${inst.id}/pending-ram`,
+      headers: authHeaders,
+    });
+    expect(cancelRes.statusCode).toBe(200);
+    expect(cancelRes.json().ok).toBe(true);
+    expect(cancelRes.json().instance.pendingMemoryMb).toBeNull();
+    expect(cancelRes.json().instance.memoryLimitMb).toBe(14336);
+
+    // Queue again and apply via POST /api/instances/:id/restart
+    await sf.app.inject({
+      method: 'PUT',
+      url: `/api/instances/${inst.id}/pending-ram`,
+      headers: authHeaders,
+      payload: { memoryLimitMb: 12288 },
+    });
+    const restartRes = await sf.app.inject({
+      method: 'POST',
+      url: `/api/instances/${inst.id}/restart`,
+      headers: authHeaders,
+    });
+    expect(restartRes.statusCode).toBe(200);
+    expect(restartRes.json().memoryLimitMb).toBe(12288);
+    expect(restartRes.json().pendingMemoryMb).toBeNull();
+  });
 });
