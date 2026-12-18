@@ -22,6 +22,86 @@ export interface RamEstimatorInput {
   hostRamReserveGb: number;
 }
 
+export const MIN_INSTANCE_RAM_MB = 512;
+export const MAX_INSTANCE_RAM_MB = 131_072;
+
+export function computeHostSafeMaxRamMb(params: {
+  hostTotalGb: number;
+  hostRamReserveGb: number;
+  currentLimitMb?: number;
+  minRamGb?: number;
+}): number {
+  const floorGb = Math.max(1, params.minRamGb ?? 1);
+  const safeGb = Math.max(floorGb, Math.floor(Math.max(0, params.hostTotalGb - params.hostRamReserveGb)));
+  return Math.max(params.currentLimitMb ?? 0, safeGb * 1024);
+}
+
+export interface RamLimitValidationInput {
+  requestedMb: number;
+  currentLimitMb: number;
+  templateMinRamGb: number;
+  hostTotalGb: number;
+  hostRamReserveGb: number;
+}
+
+export interface RamLimitValidationResult {
+  ok: boolean;
+  reason?: 'invalid' | 'below_min' | 'above_host_safe';
+  minAllowedMb: number;
+  maxSafeMb: number;
+  error?: string;
+}
+
+/**
+ * Validates a requested RAM allocation (in MB) against both the template/platform
+ * minimum floor and the host's safe memory ceiling (total RAM minus OS reserve).
+ */
+export function validateRequestedRamMb(input: RamLimitValidationInput): RamLimitValidationResult {
+  const minAllowedMb = Math.max(MIN_INSTANCE_RAM_MB, Math.round(input.templateMinRamGb * 1024));
+  const maxSafeMb = Math.min(
+    MAX_INSTANCE_RAM_MB,
+    computeHostSafeMaxRamMb({
+      hostTotalGb: input.hostTotalGb,
+      hostRamReserveGb: input.hostRamReserveGb,
+      currentLimitMb: input.currentLimitMb,
+      minRamGb: input.templateMinRamGb,
+    })
+  );
+
+  if (!Number.isFinite(input.requestedMb) || !Number.isInteger(input.requestedMb)) {
+    return {
+      ok: false,
+      reason: 'invalid',
+      minAllowedMb,
+      maxSafeMb,
+      error: 'Requested RAM must be an integer value in MB.',
+    };
+  }
+  if (input.requestedMb < minAllowedMb) {
+    const minGb = Number((minAllowedMb / 1024).toFixed(1));
+    const reqGb = Number((input.requestedMb / 1024).toFixed(1));
+    return {
+      ok: false,
+      reason: 'below_min',
+      minAllowedMb,
+      maxSafeMb,
+      error: `Requested ${reqGb} GB (${input.requestedMb} MB) is below the minimum required ${minGb} GB (${minAllowedMb} MB) for this server.`,
+    };
+  }
+  if (input.requestedMb > maxSafeMb) {
+    const reqGb = (input.requestedMb / 1024).toFixed(1).replace(/\.0$/, '');
+    const maxGb = (maxSafeMb / 1024).toFixed(1).replace(/\.0$/, '');
+    return {
+      ok: false,
+      reason: 'above_host_safe',
+      minAllowedMb,
+      maxSafeMb,
+      error: `Requested ${reqGb} GB exceeds safe host RAM limit (${maxGb} GB after ${input.hostRamReserveGb} GB OS reserve).`,
+    };
+  }
+  return { ok: true, minAllowedMb, maxSafeMb };
+}
+
 function roundUpToEvenGb(gb: number): number {
   const ceil = Math.ceil(Math.max(1, gb));
   return ceil <= 2 ? ceil : ceil % 2 === 0 ? ceil : ceil + 1;

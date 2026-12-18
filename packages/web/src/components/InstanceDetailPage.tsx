@@ -65,6 +65,13 @@ import { NetworkTab } from './instance/NetworkTab';
 import { PalworldLiveTab } from './instance/PalworldLiveTab';
 import { PalworldSaveImportTab } from './instance/PalworldSaveImportTab';
 import { PalworldSettingsTab } from './instance/PalworldSettingsTab';
+import {
+  AdvisorRamActions,
+  formatRamGb,
+  PendingRamBadge,
+  PendingRamBanner,
+  RunningRamActions,
+} from './instance/PendingRamControls';
 import { ProjectZomboidModsTab } from './instance/ProjectZomboidModsTab';
 import { SatisfactorySavesTab } from './instance/SatisfactorySavesTab';
 import { SatisfactorySettingsTab } from './instance/SatisfactorySettingsTab';
@@ -220,6 +227,7 @@ export function InstanceDetailPage({
   const [updatingServer, setUpdatingServer] = useState(false);
   const [ramAdvisor, setRamAdvisor] = useState<RamRecommendation | null>(null);
   const [increasingRam, setIncreasingRam] = useState(false);
+  const [savingPendingRam, setSavingPendingRam] = useState(false);
   const [factorioReadiness, setFactorioReadiness] = useState<FactorioReadinessResult | null>(null);
   const [factorioLoading, setFactorioLoading] = useState(false);
   const [factorioError, setFactorioError] = useState<string | null>(null);
@@ -257,7 +265,7 @@ export function InstanceDetailPage({
           mergedPorts[k] = v;
         }
         setEditPorts(mergedPorts);
-        setEditMemoryGb(Math.round(data.memoryLimitMb / 1024));
+        setEditMemoryGb(Math.round((data.pendingMemoryMb ?? data.memoryLimitMb) / 1024));
         setEditRuntime(data.runtime);
         setEditCpuLimitCores(data.cpuLimitCores ?? null);
         setEditCpuPriority(data.cpuPriority ?? 'normal');
@@ -537,6 +545,49 @@ export function InstanceDetailPage({
       onToast?.('error', errText);
     } finally {
       setIncreasingRam(false);
+    }
+  };
+
+  const handleQueuePendingRam = async (targetMb: number) => {
+    if (!detail || savingPendingRam || increasingRam || busy) return;
+    setMessage(null);
+    setSavingPendingRam(true);
+    try {
+      const result = await api.queuePendingRam(detail.id, targetMb);
+      const queuedMb = result.instance.pendingMemoryMb;
+      const successText = queuedMb
+        ? `Queued RAM change (${formatRamGb(queuedMb)}) for next restart without interrupting players.`
+        : 'Pending RAM change cleared.';
+      setMessage({ kind: 'success', text: successText });
+      onToast?.('success', successText);
+      await loadDetail(true);
+      onGlobalRefresh();
+    } catch (err) {
+      const errText = err instanceof Error ? err.message : 'Failed to queue pending RAM change';
+      setMessage({ kind: 'error', text: errText });
+      onToast?.('error', errText);
+    } finally {
+      setSavingPendingRam(false);
+    }
+  };
+
+  const handleCancelPendingRam = async () => {
+    if (!detail || savingPendingRam || increasingRam || busy) return;
+    setMessage(null);
+    setSavingPendingRam(true);
+    try {
+      await api.cancelPendingRam(detail.id);
+      const successText = 'Cancelled queued RAM change.';
+      setMessage({ kind: 'success', text: successText });
+      onToast?.('success', successText);
+      await loadDetail(true);
+      onGlobalRefresh();
+    } catch (err) {
+      const errText = err instanceof Error ? err.message : 'Failed to cancel pending RAM change';
+      setMessage({ kind: 'error', text: errText });
+      onToast?.('error', errText);
+    } finally {
+      setSavingPendingRam(false);
     }
   };
 
@@ -1572,6 +1623,10 @@ export function InstanceDetailPage({
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <MemoryStick size={12} /> Server RAM
+                  <PendingRamBadge
+                    currentMemoryMb={detail.memoryLimitMb}
+                    pendingMemoryMb={detail.pendingMemoryMb}
+                  />
                 </span>
                 {usedMb > 0 && (
                   <span style={{ fontWeight: 600, color: ramPct >= 75 ? ramColor : 'var(--text-secondary)' }}>
@@ -1649,64 +1704,16 @@ export function InstanceDetailPage({
                   {ramAdvisor.reasons[0] ? ` · ${ramAdvisor.reasons[0]}` : ''}
                 </div>
               )}
-              {ramAdvisor?.needsIncrease ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 7 }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${ramAdvisor.severity === 'critical' ? 'btn-danger' : 'btn-primary'}`}
-                    style={{
-                      padding: '3px 9px',
-                      fontSize: 11.5,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                    }}
-                    disabled={busy || increasingRam}
-                    onClick={() => void handleIncreaseRam(ramAdvisor.recommendedLimitMb)}
-                    title={ramAdvisor.reasons.join('\n')}
-                  >
-                    {increasingRam ? (
-                      <>
-                        <Loader2 size={12} className="spin" /> Increasing &amp; restarting...
-                      </>
-                    ) : (
-                      <>
-                        <ArrowUpCircle size={12} /> Increase to{' '}
-                        {Math.round((ramAdvisor.recommendedLimitMb / 1024) * 10) / 10} GB &amp; Restart
-                      </>
-                    )}
-                  </button>
-                </div>
-              ) : ramAdvisor?.canLower && ramAdvisor.suggestedLowerLimitMb ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 7 }}>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{
-                      padding: '3px 9px',
-                      fontSize: 11.5,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                    disabled={busy || increasingRam}
-                    onClick={() => void handleIncreaseRam(ramAdvisor.suggestedLowerLimitMb!)}
-                    title={ramAdvisor.reasons.join('\n')}
-                  >
-                    {increasingRam ? (
-                      <>
-                        <Loader2 size={12} className="spin" /> Updating &amp; restarting...
-                      </>
-                    ) : (
-                      <>
-                        <ArrowDownCircle size={12} /> Lower to{' '}
-                        {Math.round((ramAdvisor.suggestedLowerLimitMb / 1024) * 10) / 10} GB &amp; Restart
-                      </>
-                    )}
-                  </button>
-                </div>
+              {ramAdvisor && (ramAdvisor.needsIncrease || (ramAdvisor.canLower && ramAdvisor.suggestedLowerLimitMb)) ? (
+                <AdvisorRamActions
+                  ramAdvisor={ramAdvisor}
+                  pendingMemoryMb={detail.pendingMemoryMb}
+                  busy={busy}
+                  savingPending={savingPendingRam}
+                  applyingNow={increasingRam}
+                  onQueueForNextRestart={(targetMb) => void handleQueuePendingRam(targetMb)}
+                  onApplyAndRestartNow={(targetMb) => void handleIncreaseRam(targetMb)}
+                />
               ) : (
                 (isMc ? ramPct >= 95 : ramPct >= 85) && (
                   <button
@@ -1888,6 +1895,17 @@ export function InstanceDetailPage({
       })()}
 
       {isRunning && showLiveCpuTuner && detail.runtime === 'docker' && renderDockerCpuAllocationPanel('live')}
+
+      <PendingRamBanner
+        currentMemoryMb={detail.memoryLimitMb}
+        pendingMemoryMb={detail.pendingMemoryMb}
+        isRunning={isRunning}
+        busy={busy}
+        savingPending={savingPendingRam}
+        applyingNow={increasingRam}
+        onCancel={() => void handleCancelPendingRam()}
+        onApplyNow={(targetMb) => void handleIncreaseRam(targetMb)}
+      />
 
       {!isRunning &&
         ramAdvisor?.needsIncrease &&
@@ -2572,8 +2590,8 @@ export function InstanceDetailPage({
           {!isStopped && (
             <div className="alert alert-info">
               {detail.runtime === 'docker'
-                ? 'RAM, ports, and startup options require stopping the server. Docker CPU cap & priority below can be adjusted live without restarting.'
-                : 'Stop the server before editing configuration values.'}
+                ? 'Ports and startup options require stopping the server. RAM changes below can be queued for the next restart, and Docker CPU cap & priority can be adjusted live.'
+                : 'Ports and startup options require stopping the server. RAM changes below can be queued for the next restart without interrupting players.'}
             </div>
           )}
 
@@ -2597,17 +2615,35 @@ export function InstanceDetailPage({
             </div>
 
             <div className="field">
-              <label htmlFor="edit-ram">RAM Cap (GB)</label>
+              <label htmlFor="edit-ram" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                RAM Cap (GB)
+                <PendingRamBadge
+                  currentMemoryMb={detail.memoryLimitMb}
+                  pendingMemoryMb={detail.pendingMemoryMb}
+                />
+              </label>
               <input
                 id="edit-ram"
                 type="number"
                 className="input tabular"
                 min={1}
                 max={128}
-                disabled={!isStopped}
+                disabled={!isStopped && !isRunning}
                 value={editMemoryGb}
                 onChange={(e) => setEditMemoryGb(Number(e.target.value))}
               />
+              {isRunning && (
+                <RunningRamActions
+                  currentMemoryMb={detail.memoryLimitMb}
+                  pendingMemoryMb={detail.pendingMemoryMb}
+                  draftMemoryGb={editMemoryGb}
+                  busy={busy}
+                  savingPending={savingPendingRam}
+                  applyingNow={increasingRam}
+                  onQueueForNextRestart={(targetMb) => void handleQueuePendingRam(targetMb)}
+                  onApplyAndRestartNow={(targetMb) => void handleIncreaseRam(targetMb)}
+                />
+              )}
               {editRuntime === 'docker' && isMinecraftGameId(detail.gameId) && (() => {
                 const effectiveGb =
                   Number.isFinite(editMemoryGb) && editMemoryGb > 0

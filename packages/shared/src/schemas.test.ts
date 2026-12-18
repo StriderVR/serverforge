@@ -9,7 +9,9 @@ import {
   GameTemplateSchema,
   InstanceRuntimeStatsSchema,
   isMinecraftGameId,
+  PendingRamInputSchema,
   resolveTemplateBoxArtUrl,
+  ServerInstanceSchema,
   SystemSettingsSchema,
   UpdateInstanceCpuInputSchema,
 } from './index.js';
@@ -478,5 +480,32 @@ describe('Shared Zod Schemas', () => {
         ],
       }).success
     ).toBe(false);
+  });
+
+  it('validates PendingRamInputSchema and backwards-compatible pendingMemoryMb on ServerInstanceSchema', () => {
+    expect(PendingRamInputSchema.parse({ memoryLimitMb: 12288 })).toEqual({ memoryLimitMb: 12288 });
+    expect(PendingRamInputSchema.safeParse({ memoryLimitMb: 256 }).success).toBe(false);
+    expect(PendingRamInputSchema.safeParse({ memoryLimitMb: 200000 }).success).toBe(false);
+    expect(PendingRamInputSchema.safeParse({ memoryLimitMb: 4096.5 }).success).toBe(false);
+
+    const baseInstance = {
+      id: 'inst-1',
+      slug: 'mc-1',
+      name: 'MC 1',
+      gameId: 'minecraft',
+      runtime: 'docker' as const,
+      status: 'running' as const,
+      ports: { game: 25565 },
+      config: {},
+      memoryLimitMb: 8192,
+      containerId: 'cid-1',
+      lastError: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      lastStartedAt: '2026-01-01T00:00:00.000Z',
+    };
+    expect(ServerInstanceSchema.parse(baseInstance).pendingMemoryMb).toBeUndefined();
+    expect(ServerInstanceSchema.parse({ ...baseInstance, pendingMemoryMb: null }).pendingMemoryMb).toBeNull();
+    expect(ServerInstanceSchema.parse({ ...baseInstance, pendingMemoryMb: 12288 }).pendingMemoryMb).toBe(12288);
   });
 });
