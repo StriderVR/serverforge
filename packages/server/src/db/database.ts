@@ -62,6 +62,13 @@ function normalizeCpuPriority(val: unknown): CpuPriority {
   return 'normal';
 }
 
+function normalizePendingMemoryMb(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Math.round(Number(val));
+  if (!Number.isFinite(num) || num < 512) return null;
+  return num;
+}
+
 export interface UserRecord {
   id: string;
   username: string;
@@ -190,6 +197,7 @@ export class AppDatabase {
         ports_json TEXT NOT NULL,
         config_json TEXT NOT NULL,
         memory_limit_mb INTEGER NOT NULL,
+        pending_memory_mb INTEGER,
         cpu_limit_cores REAL,
         cpu_priority TEXT NOT NULL DEFAULT 'normal',
         auto_start INTEGER NOT NULL DEFAULT 0,
@@ -353,6 +361,9 @@ export class AppDatabase {
     }
     if (!colNames.has('cpu_priority')) {
       this.db.exec("ALTER TABLE instances ADD COLUMN cpu_priority TEXT NOT NULL DEFAULT 'normal';");
+    }
+    if (!colNames.has('pending_memory_mb')) {
+      this.db.exec('ALTER TABLE instances ADD COLUMN pending_memory_mb INTEGER;');
     }
   }
 
@@ -847,6 +858,7 @@ export class AppDatabase {
       ports: JSON.parse(String(row.ports_json)),
       config,
       memoryLimitMb: Number(row.memory_limit_mb),
+      pendingMemoryMb: normalizePendingMemoryMb(row.pending_memory_mb),
       cpuLimitCores: normalizeCpuLimitCores(row.cpu_limit_cores),
       cpuPriority: normalizeCpuPriority(row.cpu_priority),
       autoStart: Boolean(row.auto_start),
@@ -890,6 +902,7 @@ export class AppDatabase {
   createInstance(instance: ServerInstance): ServerInstance {
     const policy = BackupPolicySchema.parse(instance.backupPolicy ?? {});
     const upnpMode: UpnpMode = instance.upnpMode ?? 'inherit';
+    const pendingMemoryMb = normalizePendingMemoryMb(instance.pendingMemoryMb);
     const cpuLimitCores = normalizeCpuLimitCores(instance.cpuLimitCores);
     const cpuPriority = normalizeCpuPriority(instance.cpuPriority);
     const storedConfig = this.secretVault
@@ -899,10 +912,10 @@ export class AppDatabase {
       .prepare(
         `INSERT INTO instances (
           id, slug, name, game_id, runtime, status, ports_json, config_json,
-          memory_limit_mb, cpu_limit_cores, cpu_priority, auto_start, auto_restart_on_crash,
+          memory_limit_mb, pending_memory_mb, cpu_limit_cores, cpu_priority, auto_start, auto_restart_on_crash,
           discord_enabled, upnp_mode, container_id, external_dir, launch_script, last_error,
           last_crash_json, flag_json, backup_policy_json, created_at, updated_at, last_started_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         instance.id,
@@ -914,6 +927,7 @@ export class AppDatabase {
         JSON.stringify(instance.ports),
         JSON.stringify(storedConfig),
         instance.memoryLimitMb,
+        pendingMemoryMb,
         cpuLimitCores,
         cpuPriority,
         instance.autoStart ? 1 : 0,
@@ -933,6 +947,7 @@ export class AppDatabase {
       );
     return {
       ...instance,
+      pendingMemoryMb,
       cpuLimitCores,
       cpuPriority,
       autoRestartOnCrash: instance.autoRestartOnCrash === false ? false : true,
@@ -952,6 +967,7 @@ export class AppDatabase {
       ports: Record<string, number>;
       config: Record<string, string | number | boolean>;
       memoryLimitMb: number;
+      pendingMemoryMb: number | null;
       cpuLimitCores: number | null;
       cpuPriority: CpuPriority;
       autoStart: boolean;
@@ -980,6 +996,7 @@ export class AppDatabase {
     const policy = BackupPolicySchema.parse(updated.backupPolicy ?? {});
     updated.backupPolicy = policy;
     updated.upnpMode = updated.upnpMode ?? 'inherit';
+    updated.pendingMemoryMb = normalizePendingMemoryMb(updated.pendingMemoryMb);
     updated.cpuLimitCores = normalizeCpuLimitCores(updated.cpuLimitCores);
     updated.cpuPriority = normalizeCpuPriority(updated.cpuPriority);
 
@@ -991,7 +1008,7 @@ export class AppDatabase {
       .prepare(
         `UPDATE instances SET
           name = ?, runtime = ?, status = ?, ports_json = ?, config_json = ?,
-          memory_limit_mb = ?, cpu_limit_cores = ?, cpu_priority = ?, auto_start = ?,
+          memory_limit_mb = ?, pending_memory_mb = ?, cpu_limit_cores = ?, cpu_priority = ?, auto_start = ?,
           auto_restart_on_crash = ?, discord_enabled = ?, upnp_mode = ?, container_id = ?,
           external_dir = ?, launch_script = ?, last_error = ?, last_crash_json = ?,
           flag_json = ?, backup_policy_json = ?, updated_at = ?, last_started_at = ?
@@ -1004,6 +1021,7 @@ export class AppDatabase {
         JSON.stringify(updated.ports),
         JSON.stringify(storedConfig),
         updated.memoryLimitMb,
+        updated.pendingMemoryMb,
         updated.cpuLimitCores,
         updated.cpuPriority,
         updated.autoStart ? 1 : 0,

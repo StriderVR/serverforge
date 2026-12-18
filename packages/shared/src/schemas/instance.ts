@@ -84,6 +84,11 @@ export const IncreaseRamInputSchema = z.object({
 });
 export type IncreaseRamInput = z.input<typeof IncreaseRamInputSchema>;
 
+export const PendingRamInputSchema = z.object({
+  memoryLimitMb: z.number().int().min(512).max(131072),
+});
+export type PendingRamInput = z.input<typeof PendingRamInputSchema>;
+
 export const BackupPolicySchema = z.object({
   enabled: z.boolean().default(false),
   scheduleMode: z.enum(['interval', 'daily']).default('daily'),
@@ -208,6 +213,7 @@ export const ServerInstanceSchema = z.object({
   ports: z.record(z.string(), z.number().int()),
   config: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
   memoryLimitMb: z.number().int().positive(),
+  pendingMemoryMb: z.number().int().min(512).max(131072).nullable().optional(),
   cpuLimitCores: CpuLimitCoresSchema.nullable().optional(),
   cpuPriority: CpuPrioritySchema.optional(),
   autoStart: z.boolean().default(false),
