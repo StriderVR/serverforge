@@ -90,6 +90,11 @@ import {
 } from './minecraft-properties-service.js';
 import type { ModrinthService } from './modrinth-service.js';
 import type { NetworkAddressService } from './network-service.js';
+import {
+  cancelPendingRamChange,
+  consumePendingRamForBoot,
+  queuePendingRamChange,
+} from './pending-ram-service.js';
 import { estimateServerRam, isMinecraftGameId, scanMinecraftDiskSignals } from './ram-advisor.js';
 import type { TelemetryService } from './telemetry-service.js';
 import type { UpnpService } from './upnp-service.js';
@@ -851,6 +856,7 @@ export class ServerOrchestrator extends EventEmitter {
       name: patch.name?.trim() || existing.name,
       runtime: nextRuntime,
       memoryLimitMb: patch.memoryLimitMb ?? existing.memoryLimitMb,
+      ...(patch.memoryLimitMb !== undefined ? { pendingMemoryMb: null } : {}),
       cpuLimitCores: nextCpuLimitCores,
       cpuPriority: nextCpuPriority,
       ports: nextPorts,
@@ -1548,7 +1554,8 @@ export class ServerOrchestrator extends EventEmitter {
 
     // Guardrail 2: Host RAM availability & committed RAM budget (#227)
     const mem = await this.telemetry.getMemorySnapshot();
-    const configuredRamGb = Number((instance.memoryLimitMb / 1024).toFixed(2));
+    const effectiveMemoryLimitMb = instance.pendingMemoryMb ?? instance.memoryLimitMb;
+    const configuredRamGb = Number((effectiveMemoryLimitMb / 1024).toFixed(2));
     const requiredRamGb = Math.max(template.resources.minRamGb, configuredRamGb);
     const usableRamGb = Number((mem.freeGb - settings.hostRamReserveGb).toFixed(2));
     if (usableRamGb + 0.01 < requiredRamGb) {
@@ -1640,6 +1647,12 @@ export class ServerOrchestrator extends EventEmitter {
 
     const adapter = await this.runtimeManager.resolveAdapter(instance.runtime, (line) =>
       this.appendLog(instance.id, line)
+    );
+    consumePendingRamForBoot(
+      { db: this.db, appendLog: (id, line) => this.appendLog(id, line) },
+      instance,
+      internalOpts.isWatchdogRestart ? 'Watchdog' : input.requestedBy || 'admin',
+      internalOpts.isWatchdogRestart ? 'system' : input.source ?? 'web'
     );
     const startingInst = this.db.updateInstance(instance.id, {
       status: 'starting',
@@ -2211,7 +2224,7 @@ export class ServerOrchestrator extends EventEmitter {
 
     const updated =
       wasRunning && !restartIfRunning
-        ? this.db.updateInstance(instanceId, { memoryLimitMb })!
+        ? this.db.updateInstance(instanceId, { memoryLimitMb, pendingMemoryMb: null })!
         : this.updateInstanceConfig(instanceId, { memoryLimitMb }, actor);
 
     this.db.addAuditLog({
@@ -2240,6 +2253,37 @@ export class ServerOrchestrator extends EventEmitter {
 
     this.emit('instance:update', this.enrichInstance(updated));
     return { instance: updated, restarted: false };
+  }
+
+  /**
+   * Queues a RAM change (`pendingMemoryMb`) to apply automatically on the next restart/start.
+   */
+  async queuePendingRam(instanceId: string, memoryLimitMb: number, actor = 'admin'): Promise<ServerInstance> {
+    const updated = await queuePendingRamChange(
+      {
+        db: this.db,
+        catalog: this.catalog,
+        telemetry: this.telemetry,
+        publicHost: this.config.publicHost,
+        createGuardrailError: (message) => new GuardrailError(message),
+      },
+      instanceId,
+      memoryLimitMb,
+      actor
+    );
+    const enriched = this.enrichInstance(updated);
+    this.emit('instance:update', enriched);
+    return enriched;
+  }
+
+  /**
+   * Cancels any queued RAM change (`pendingMemoryMb`) for an instance.
+   */
+  cancelPendingRam(instanceId: string, actor = 'admin'): ServerInstance {
+    const updated = cancelPendingRamChange(this.db, instanceId, actor);
+    const enriched = this.enrichInstance(updated);
+    this.emit('instance:update', enriched);
+    return enriched;
   }
 
   private async evaluateDockerCpuGuardrail(params: {
