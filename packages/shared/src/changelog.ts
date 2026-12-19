@@ -14,6 +14,17 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.13.3',
+    title: 'Queued RAM Changes ("Apply on Next Restart")',
+    summary:
+      'Lets admins stage a new memory limit for a running server without interrupting active players — automatically applying the updated RAM cap on the next scheduled maintenance reboot, idle sleep wake-up, or manual restart.',
+    added: [
+      'Apply-on-Next-Restart RAM Queue (#263): Added persistent pendingMemoryMb support with template-floor and host-RAM-ceiling validation, plus PUT/DELETE /api/instances/:id/pending-ram endpoints.',
+      'Automatic Pre-Boot Application & Activity Logging: ServerForge now consumes and applies queued RAM changes right before booting the container or JVM across manual restarts, idle wake-ups, and scheduled maintenance resumes, logging the transition to console, activity logs, and audit logs.',
+      'Running-Server RAM Controls & Pending Banner: Admins can now adjust RAM on running servers with "Queue for Next Restart" vs "Apply & Restart Now" options (including from Smart RAM Advisor prompts), alongside a compact pending banner with Cancel and Apply Now (Restart) buttons.',
+    ],
+  },
+  {
     version: '1.13.2',
     title: 'Schema-Driven Game Configuration Editor',
     summary:
