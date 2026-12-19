@@ -482,6 +482,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ memoryLimitMb, restartIfRunning }),
     }),
+  queuePendingRam: (id: string, memoryLimitMb: number) =>
+    request<{ ok: boolean; instance: InstanceWithJoin }>(`/api/instances/${id}/pending-ram`, {
+      method: 'PUT',
+      body: JSON.stringify({ memoryLimitMb }),
+    }),
+  cancelPendingRam: (id: string) =>
+    request<{ ok: boolean; instance: InstanceWithJoin }>(`/api/instances/${id}/pending-ram`, {
+      method: 'DELETE',
+    }),
   getConsolidatedPortMap: () =>
     request<{ lanIp: string | null; entries: ConsolidatedPortMapEntry[] }>('/api/network/port-map'),
   getInstanceNetworkGuide: (id: string) =>

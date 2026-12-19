@@ -4,6 +4,7 @@ import {
   CreateInstanceInputSchema,
   ImportServerInputSchema,
   IncreaseRamInputSchema,
+  PendingRamInputSchema,
   StartInstanceInputSchema,
   UpdateInstanceConfigInputSchema,
   UpdateInstanceCpuInputSchema,
@@ -72,6 +73,48 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
       const msg = err instanceof Error ? err.message : 'Failed to update RAM limit';
       const status = err instanceof GuardrailError ? 409 : msg.includes('not found') ? 404 : 400;
       return reply.status(status).send({ error: msg });
+    }
+  });
+
+  app.put('/api/instances/:id/pending-ram', { preHandler: ctx.requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const rawBody = req.body as Record<string, unknown> | undefined;
+    const normalizedBody =
+      rawBody && typeof rawBody === 'object' && !('memoryLimitMb' in rawBody) && 'pendingMemoryMb' in rawBody
+        ? { memoryLimitMb: rawBody.pendingMemoryMb }
+        : rawBody;
+    const parsed = PendingRamInputSchema.safeParse(normalizedBody);
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: formatZodIssues('Invalid pending RAM limit', parsed.error.issues), issues: parsed.error.issues });
+    }
+    try {
+      const actor = req.authUser?.username || 'admin';
+      const updated = await ctx.orchestrator.queuePendingRam(id, parsed.data.memoryLimitMb, actor);
+      return {
+        ok: true,
+        instance: ctx.withJoinInfo(updated),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to queue pending RAM change';
+      const status = err instanceof GuardrailError ? 409 : msg.includes('not found') ? 404 : 400;
+      return reply.status(status).send({ error: msg });
+    }
+  });
+
+  app.delete('/api/instances/:id/pending-ram', { preHandler: ctx.requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    try {
+      const actor = req.authUser?.username || 'admin';
+      const updated = ctx.orchestrator.cancelPendingRam(id, actor);
+      return {
+        ok: true,
+        instance: ctx.withJoinInfo(updated),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to cancel pending RAM change';
+      return reply.status(msg.includes('not found') ? 404 : 400).send({ error: msg });
     }
   });
 
