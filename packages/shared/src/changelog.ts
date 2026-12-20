@@ -14,6 +14,16 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.13.4',
+    title: 'CI Release Gates, Bundle Smoke Tests & Autonomous Workflows',
+    summary:
+      'Strengthens release quality by adding automated bundle smoke testing and Playwright end-to-end verification to pull request CI, alongside repository engineering rules and standardized workflows.',
+    added: [
+      'Automated Bundle Smoke Test & CI Release Gates (#265): Added a standalone bundle smoke test (pnpm smoke:bundle) and wired Playwright E2E and bundle smoke verification directly into GitHub Actions CI so every pull request is validated end to end before merge.',
+      'Repository Engineering Guidelines & Playbooks (#265): Added AGENTS.md and structured workflow playbooks for cutting releases, adding game templates, and triaging bugs.',
+    ],
+  },
+  {
     version: '1.13.3',
     title: 'Queued RAM Changes ("Apply on Next Restart")',
     summary:
