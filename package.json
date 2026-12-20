@@ -15,6 +15,7 @@
     "start:mock": "RUNTIME_MODE=mock node packages/server/dist/index.js",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "test:quiet": "pnpm --filter @serverforge/server exec vitest run --root ../.. --exclude '**/*.docker.test.ts' --exclude 'packages/e2e/**' --exclude '**/dist/**' --exclude '**/node_modules/**' --testTimeout=20000 --hookTimeout=20000 --reporter=dot --bail=1",
     "test:coverage": "pnpm --filter @serverforge/server test:coverage",
     "test:docker": "RUN_DOCKER_TESTS=1 pnpm --filter @serverforge/server test:docker",
     "test:e2e": "pnpm build && pnpm --filter @serverforge/e2e test:e2e",
