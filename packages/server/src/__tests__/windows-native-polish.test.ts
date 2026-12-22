@@ -5,11 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SystemSettingsSchema } from '@serverforge/shared';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
 import { SleepGuardService, type SleepGuardWorker } from '../services/sleep-guard-service.js';
-import {
-  buildWindowsToastScript,
-  escapeXmlText,
-  WindowsToastService,
-} from '../services/windows-toast-service.js';
+import { buildWindowsToastScript, escapeXmlText, WindowsToastService } from '../services/windows-toast-service.js';
 import {
   buildWindowsTrayScript,
   formatTrayTooltip,
@@ -282,11 +278,13 @@ describe('Milestone #12 — Windows Native Polish & Always-On Host (#93, #95, #9
     const dataDir = makeTempDir();
     tempDirs.push(dataDir);
     const toastCalls: string[] = [];
-    const spawnWorker = vi.fn((): SleepGuardWorker => ({
-      closeStdin: vi.fn(),
-      kill: vi.fn(),
-      onExit: vi.fn(),
-    }));
+    const spawnWorker = vi.fn(
+      (): SleepGuardWorker => ({
+        closeStdin: vi.fn(),
+        kill: vi.fn(),
+        onExit: vi.fn(),
+      })
+    );
 
     const sf = await createServerForgeApp({
       dataDir,

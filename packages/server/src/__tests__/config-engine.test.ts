@@ -118,11 +118,7 @@ describe('ConfigEngine Format Adapters', () => {
     expect(parsed['max-players']).toBe(10);
     expect(parsed.pvp).toBe(true);
 
-    const patched = adapter.patch(
-      raw,
-      { motd: 'Updated MOTD', pvp: false, 'new-key': 'added' },
-      fields
-    );
+    const patched = adapter.patch(raw, { motd: 'Updated MOTD', pvp: false, 'new-key': 'added' }, fields);
 
     const lines = patched.trimEnd().split('\n');
     expect(lines[0]).toBe('# Minecraft server properties');
@@ -398,9 +394,7 @@ describe('ConfigEngineService security & validation', () => {
       rawContent: JSON.stringify({ Name: 'Raw Edit', Port: 1111, MaxPlayers: 20 }, null, 2),
       createIfMissing: true,
     });
-    const onDisk = JSON.parse(
-      fs.readFileSync(path.join(serverDir, 'Settings', 'ServerHostSettings.json'), 'utf8')
-    );
+    const onDisk = JSON.parse(fs.readFileSync(path.join(serverDir, 'Settings', 'ServerHostSettings.json'), 'utf8'));
     expect(onDisk.Name).toBe('Raw Edit');
     expect(onDisk.Port).toBe(9999);
   });
@@ -412,9 +406,7 @@ describe('ConfigEngineService security & validation', () => {
       ...spec,
       path: '../outside/secret.json',
     };
-    expect(() => service.readConfigBySpec(serverDir, inst, traversalSpec)).toThrowError(
-      FileSecurityError
-    );
+    expect(() => service.readConfigBySpec(serverDir, inst, traversalSpec)).toThrowError(FileSecurityError);
 
     // Create a symlink inside serverDir pointing to outsideDir
     const outsideFile = path.join(outsideDir, 'escape.json');
@@ -426,9 +418,7 @@ describe('ConfigEngineService security & validation', () => {
       ...spec,
       path: 'linked.json',
     };
-    expect(() => service.readConfigBySpec(serverDir, inst, symlinkSpec)).toThrowError(
-      FileSecurityError
-    );
+    expect(() => service.readConfigBySpec(serverDir, inst, symlinkSpec)).toThrowError(FileSecurityError);
     expect(() =>
       service.writeConfigBySpec(serverDir, inst, symlinkSpec, {
         values: { Name: 'Hijacked' },

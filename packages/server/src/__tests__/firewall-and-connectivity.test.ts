@@ -94,8 +94,12 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(allowLines.some((l) => l.includes('-Protocol UDP -LocalPort 27015'))).toBe(true);
     // Internal-only management ports NEVER opened and explicitly Blocked inbound
     expect(allowLines.some((l) => l.includes('8212') || l.includes('25575'))).toBe(false);
-    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 8212') && l.includes('-Profile Any'))).toBe(true);
-    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 25575') && l.includes('-Profile Any'))).toBe(true);
+    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 8212') && l.includes('-Profile Any'))).toBe(
+      true
+    );
+    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 25575') && l.includes('-Profile Any'))).toBe(
+      true
+    );
     // Command injection characters stripped from all executable lines
     const executableLines = psScript
       .split(/\r?\n/)
@@ -162,12 +166,8 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       isAdmin: true,
       profileCategory: 'Public',
       profileName: 'Network 3',
-      allowRules: [
-        { displayName: 'Accidental RCON Allow', protocol: 'TCP', localPort: '25575', profile: 'Any' },
-      ],
-      appBlockRules: [
-        { displayName: 'Java Blocked Public', profile: 'Public' },
-      ],
+      allowRules: [{ displayName: 'Accidental RCON Allow', protocol: 'TCP', localPort: '25575', profile: 'Any' }],
+      appBlockRules: [{ displayName: 'Java Blocked Public', profile: 'Public' }],
     });
 
     const parsed = parseWindowsFirewallProbeOutput(probeJson);
@@ -214,9 +214,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       // Decode -EncodedCommand UTF-16LE to inspect what PowerShell script is running
       const encIdx = args.indexOf('-EncodedCommand');
       const decoded =
-        encIdx >= 0 && args[encIdx + 1]
-          ? Buffer.from(args[encIdx + 1], 'base64').toString('utf16le')
-          : joined;
+        encIdx >= 0 && args[encIdx + 1] ? Buffer.from(args[encIdx + 1], 'base64').toString('utf16le') : joined;
 
       if (decoded.includes('Remove-NetFirewallRule') && !decoded.includes('New-NetFirewallRule')) {
         removedSlugs.push(decoded);
@@ -338,7 +336,9 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     });
     expect(mapRes.statusCode).toBe(200);
     const mapBody = mapRes.json();
-    expect(mapBody.entries.some((e: { port: number; internalOnly: boolean }) => e.port === 25575 && e.internalOnly)).toBe(true);
+    expect(
+      mapBody.entries.some((e: { port: number; internalOnly: boolean }) => e.port === 25575 && e.internalOnly)
+    ).toBe(true);
 
     // 3. Full 5-hop External Connectivity Check (#51) — all green!
     const checkRes = await sf.app.inject({
@@ -409,9 +409,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     const mockExec = vi.fn(async (_file: string, args: string[]) => {
       const encIdx = args.indexOf('-EncodedCommand');
       const decoded =
-        encIdx >= 0 && args[encIdx + 1]
-          ? Buffer.from(args[encIdx + 1], 'base64').toString('utf16le')
-          : args.join(' ');
+        encIdx >= 0 && args[encIdx + 1] ? Buffer.from(args[encIdx + 1], 'base64').toString('utf16le') : args.join(' ');
       execCalls.push(decoded);
 
       if (decoded.includes('-Verb RunAs')) {
@@ -484,7 +482,9 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
 
     // Strict Windows .exe validation rejects injection attempts and non-.exe paths
     expect(
-      sanitizeWindowsExecutablePath('C:\\ServerForge\\servers\\pal\\Pal\\Binaries\\Win64\\PalServer-Win64-Shipping-Cmd.exe')
+      sanitizeWindowsExecutablePath(
+        'C:\\ServerForge\\servers\\pal\\Pal\\Binaries\\Win64\\PalServer-Win64-Shipping-Cmd.exe'
+      )
     ).toBe('C:\\ServerForge\\servers\\pal\\Pal\\Binaries\\Win64\\PalServer-Win64-Shipping-Cmd.exe');
     expect(sanitizeWindowsExecutablePath('C:\\bad;calc.exe')).toBeNull();
     expect(sanitizeWindowsExecutablePath('C:\\$(whoami)\\app.exe')).toBeNull();
@@ -505,12 +505,8 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(script).toContain('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False');
     expect(script).not.toContain('-Enabled False');
     expect(allowLines.some((l) => l.includes('-Profile Public') || l.includes('-Profile Any'))).toBe(false);
-    expect(script).toContain(
-      `-Program '${exePath}' -Protocol UDP -LocalPort 8211 -Profile Private -Action Allow`
-    );
-    expect(script).toContain(
-      `-Program '${exePath}' -Protocol UDP -LocalPort 27015 -Profile Private -Action Allow`
-    );
+    expect(script).toContain(`-Program '${exePath}' -Protocol UDP -LocalPort 8211 -Profile Private -Action Allow`);
+    expect(script).toContain(`-Program '${exePath}' -Protocol UDP -LocalPort 27015 -Profile Private -Action Allow`);
     // Exact-path stale Block rule cleanup
     expect(script).toContain(`$_.Program -eq '${exePath}'`);
     expect(script).toContain(
@@ -519,8 +515,12 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(script).toContain(`$_.Direction -eq 'Inbound' -and $_.Action -eq 'Block'`);
     // Internal RCON & REST ports are STILL never opened and explicitly Blocked inbound
     expect(allowLines.some((l) => l.includes('8212') || l.includes('25575'))).toBe(false);
-    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 8212') && l.includes('-Profile Any'))).toBe(true);
-    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 25575') && l.includes('-Profile Any'))).toBe(true);
+    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 8212') && l.includes('-Profile Any'))).toBe(
+      true
+    );
+    expect(blockLines.some((l) => l.includes('-Protocol TCP -LocalPort 25575') && l.includes('-Profile Any'))).toBe(
+      true
+    );
     // Command-injection safety preserved on all executable lines
     const execLines = script
       .split(/\r?\n/)
@@ -602,7 +602,9 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     const firstBoot = await adminFw.ensurePreLaunchRules(satInst, satTpl, exePath, (l) => adminLogs.push(l));
     expect(firstBoot).toEqual({ applied: true });
     expect(adminCalls.some((c) => c.includes(`-Program '${exePath}'`))).toBe(true);
-    expect(adminCalls.some((c) => c.includes('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False'))).toBe(true);
+    expect(
+      adminCalls.some((c) => c.includes('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False'))
+    ).toBe(true);
     expect(adminCalls.some((c) => c.includes('-Verb RunAs'))).toBe(false);
     expect(adminLogs.some((l) => l.includes('Applied least-privilege Private-profile rules'))).toBe(true);
 
@@ -656,7 +658,11 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       },
     });
     expect(await adminFw.ensurePrivatePopupsSilenced((l) => logs.push(l))).toEqual({ applied: true });
-    expect(adminScripts.some((s) => s.includes('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False'))).toBe(true);
+    expect(
+      adminScripts.some((s) =>
+        s.includes('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False')
+      )
+    ).toBe(true);
     expect(adminScripts.some((s) => s.includes('New-NetFirewallRule'))).toBe(false);
     expect(logs.some((l) => l.includes('Silenced interactive Windows Firewall desktop popups'))).toBe(true);
 
@@ -774,7 +780,13 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       },
     };
 
-    const res = await adapter.start(inst, fakeTpl, instanceDir, () => {}, () => {});
+    const res = await adapter.start(
+      inst,
+      fakeTpl,
+      instanceDir,
+      () => {},
+      () => {}
+    );
     expect(res.externalId).toBeTruthy();
     expect(observedExe).toBe(path.resolve(bundledJava));
     expect(observedExe).not.toBe(path.resolve(globalJava));
@@ -881,9 +893,7 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     });
 
     // Program-scoping helpers distinguish Docker Desktop backend vs stale Native binaries
-    expect(
-      ruleAppliesToInstanceProgram('C:\\Games\\Factorio\\bin\\x64\\factorio.exe', 'docker', null)
-    ).toBe(false);
+    expect(ruleAppliesToInstanceProgram('C:\\Games\\Factorio\\bin\\x64\\factorio.exe', 'docker', null)).toBe(false);
     expect(
       ruleAppliesToInstanceProgram(
         'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe',
@@ -948,7 +958,9 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(capturedInspectScript).toContain('Get-NetFirewallPortFilter -PolicyStore ActiveStore');
     expect(capturedInspectScript).toContain('Get-NetFirewallApplicationFilter -PolicyStore $store');
     expect(capturedInspectScript).not.toContain('foreach ($rule in $inboundAllow)');
-    expect(capturedInspectScript).toContain("'com.docker.backend','vpnkit','wslrelay','Docker Desktop','com.docker.proxy'");
+    expect(capturedInspectScript).toContain(
+      "'com.docker.backend','vpnkit','wslrelay','Docker Desktop','com.docker.proxy'"
+    );
     expect(capturedInspectScript).toContain('LocalNetwork');
     const staleGamePort = staleStatus.ports.find((p) => p.key === 'game')!;
     expect(staleGamePort.udpAllowed).toBe(false);
@@ -1046,9 +1058,9 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       headers,
     });
     expect(checkRes.statusCode).toBe(200);
-    const hop1 = (checkRes.json().hops as Array<{ id: string; status: string; actionId?: string; summary: string }>).find(
-      (h) => h.id === 'process_bind'
-    )!;
+    const hop1 = (
+      checkRes.json().hops as Array<{ id: string; status: string; actionId?: string; summary: string }>
+    ).find((h) => h.id === 'process_bind')!;
     expect(hop1.status).toBe('fail');
     expect(hop1.actionId).toBe('fix_docker_networking');
     expect(hop1.summary).toContain('mirrored');
@@ -1073,7 +1085,13 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       .filter((l) => l.length > 0 && !l.startsWith('#'));
 
     expect(script).toContain('Set-NetFirewallProfile -Profile Domain,Private,Public -NotifyOnListen False');
-    for (const exe of ['com.docker.backend.exe', 'vpnkit.exe', 'wslrelay.exe', 'Docker Desktop.exe', 'com.docker.proxy.exe']) {
+    for (const exe of [
+      'com.docker.backend.exe',
+      'vpnkit.exe',
+      'wslrelay.exe',
+      'Docker Desktop.exe',
+      'com.docker.proxy.exe',
+    ]) {
       expect(script).toContain(exe);
     }
     expect(script).toContain("$_.DisplayName -notlike 'ServerForge - * BLOCK Internal*'");
@@ -1098,9 +1116,15 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       )
     ).toBe(false);
 
-    expect(ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\resources\\wslrelay.exe', 'docker', null)).toBe(true);
-    expect(ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe', 'docker', null)).toBe(true);
-    expect(ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\resources\\com.docker.proxy.exe', 'docker', null)).toBe(true);
+    expect(
+      ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\resources\\wslrelay.exe', 'docker', null)
+    ).toBe(true);
+    expect(ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe', 'docker', null)).toBe(
+      true
+    );
+    expect(
+      ruleAppliesToInstanceProgram('C:\\Program Files\\Docker\\Docker\\resources\\com.docker.proxy.exe', 'docker', null)
+    ).toBe(true);
 
     const fw = new FirewallService({
       platform: 'win32',
@@ -1202,7 +1226,9 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
         const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
         if (decoded.includes('Get-NetTCPConnection -State Listen')) {
           return {
-            stdout: JSON.stringify([{ protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: 'com.docker.backend' }]),
+            stdout: JSON.stringify([
+              { protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: 'com.docker.backend' },
+            ]),
             stderr: '',
             exitCode: 0,
           };
@@ -1250,12 +1276,18 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       config: {},
       startImmediately: false,
     });
-    const running = await sf.orchestrator.startInstance(inst.id, { temporary: false, requestedBy: 'admin', source: 'web' });
+    const running = await sf.orchestrator.startInstance(inst.id, {
+      temporary: false,
+      requestedBy: 'admin',
+      source: 'web',
+    });
 
     const hop2For = async () => {
       const res = await sf.app.inject({ method: 'POST', url: `/api/instances/${running.id}/network-check`, headers });
       expect(res.statusCode).toBe(200);
-      return (res.json().hops as Array<{ id: string; status: string; summary: string }>).find((h) => h.id === 'firewall')!;
+      return (res.json().hops as Array<{ id: string; status: string; summary: string }>).find(
+        (h) => h.id === 'firewall'
+      )!;
     };
 
     const hLocal = await hop2For();
@@ -1382,7 +1414,9 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
         const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
         if (decoded.includes('Get-NetTCPConnection -State Listen')) {
           return {
-            stdout: JSON.stringify([{ protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: 'com.docker.backend' }]),
+            stdout: JSON.stringify([
+              { protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: 'com.docker.backend' },
+            ]),
             stderr: '',
             exitCode: 0,
           };
@@ -1421,7 +1455,11 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       config: {},
       startImmediately: false,
     });
-    const running = await sf.orchestrator.startInstance(created.id, { temporary: false, requestedBy: 'admin', source: 'web' });
+    const running = await sf.orchestrator.startInstance(created.id, {
+      temporary: false,
+      requestedBy: 'admin',
+      source: 'web',
+    });
 
     const checkRes = await sf.app.inject({
       method: 'POST',
@@ -1430,7 +1468,13 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     });
     expect(checkRes.statusCode).toBe(200);
     const hop2 = (
-      checkRes.json().hops as Array<{ id: string; status: string; actionId?: string; summary: string; fixHint?: string }>
+      checkRes.json().hops as Array<{
+        id: string;
+        status: string;
+        actionId?: string;
+        summary: string;
+        fixHint?: string;
+      }>
     ).find((h) => h.id === 'firewall')!;
     expect(hop2.status).toBe('fail');
     expect(hop2.actionId).toBe('open_firewall');
@@ -1451,7 +1495,9 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
         const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
         if (decoded.includes('Get-NetTCPConnection -State Listen')) {
           return {
-            stdout: JSON.stringify([{ protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: socketOwner }]),
+            stdout: JSON.stringify([
+              { protocol: 'tcp', localAddress: '0.0.0.0', localPort: 25565, owningProcess: socketOwner },
+            ]),
             stderr: '',
             exitCode: 0,
           };
@@ -1490,9 +1536,17 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
       config: {},
       startImmediately: false,
     });
-    const running = await sf.orchestrator.startInstance(created.id, { temporary: false, requestedBy: 'admin', source: 'web' });
+    const running = await sf.orchestrator.startInstance(created.id, {
+      temporary: false,
+      requestedBy: 'admin',
+      source: 'web',
+    });
 
-    const firstRes = await sf.app.inject({ method: 'POST', url: `/api/instances/${running.id}/network-check`, headers });
+    const firstRes = await sf.app.inject({
+      method: 'POST',
+      url: `/api/instances/${running.id}/network-check`,
+      headers,
+    });
     expect(firstRes.statusCode).toBe(200);
     const hop1Docker = (firstRes.json().hops as Array<{ id: string; status: string; detail?: string }>).find(
       (h) => h.id === 'process_bind'
@@ -1502,7 +1556,11 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(hop1Docker.detail).not.toContain('non-Docker/WSL process');
 
     socketOwner = 'java';
-    const secondRes = await sf.app.inject({ method: 'POST', url: `/api/instances/${running.id}/network-check`, headers });
+    const secondRes = await sf.app.inject({
+      method: 'POST',
+      url: `/api/instances/${running.id}/network-check`,
+      headers,
+    });
     expect(secondRes.statusCode).toBe(200);
     const hop1Java = (secondRes.json().hops as Array<{ id: string; status: string; detail?: string }>).find(
       (h) => h.id === 'process_bind'
@@ -1512,4 +1570,3 @@ describe('v1.4.0 Security-First Networking Suite (#49, #50, #51)', () => {
     expect(hop1Java.detail).toContain('non-Docker/WSL process');
   });
 });
-

@@ -57,7 +57,10 @@ export async function registerSecurityMiddleware(app: FastifyInstance, ctx: ApiC
   });
 
   await app.register(cors, () => {
-    return (req: FastifyRequest, cb: (err: Error | null, options: { origin: boolean; credentials: boolean }) => void) => {
+    return (
+      req: FastifyRequest,
+      cb: (err: Error | null, options: { origin: boolean; credentials: boolean }) => void
+    ) => {
       const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
       const hostHeader = typeof req.headers.host === 'string' ? req.headers.host : undefined;
       const allowed = Boolean(originHeader) && isOriginAllowedForHost(originHeader, hostHeader, ctx.isDevEnv);

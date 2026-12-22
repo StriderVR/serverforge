@@ -73,7 +73,11 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
 
     // Open Deploy -> Minecraft -> switch edition to Modrinth Modpack and verify mocked search renders
     await page.goto(`${sfServer.baseUrl}/#deploy`, { waitUntil: 'networkidle' });
-    await page.locator('section[aria-label="Game server templates"]').getByText(/Minecraft/i).first().click();
+    await page
+      .locator('section[aria-label="Game server templates"]')
+      .getByText(/Minecraft/i)
+      .first()
+      .click();
 
     const modrinthRadio = page.getByRole('radio', { name: /Modrinth/i }).first();
     if (await modrinthRadio.isVisible({ timeout: 2000 }).catch(() => false)) {

@@ -109,10 +109,7 @@ function extractXmlTag(xml: string, tagName: string): string | null {
  * Parses a UPnP IGD device description XML document and extracts the preferred
  * WANIPConnection / WANPPPConnection control URL (validating same-LAN-router host).
  */
-export function parseIgdDeviceDescription(
-  xml: string,
-  locationUrl: string
-): ParsedIgdDescriptor | null {
+export function parseIgdDeviceDescription(xml: string, locationUrl: string): ParsedIgdDescriptor | null {
   let baseUrl: URL;
   try {
     baseUrl = new URL(locationUrl);
@@ -133,9 +130,7 @@ export function parseIgdDeviceDescription(
     const serviceType = extractXmlTag(block, 'serviceType');
     const controlRaw = extractXmlTag(block, 'controlURL');
     if (!serviceType || !controlRaw) continue;
-    const priority = SUPPORTED_SERVICE_TYPES.findIndex(
-      (st) => st.toLowerCase() === serviceType.toLowerCase()
-    );
+    const priority = SUPPORTED_SERVICE_TYPES.findIndex((st) => st.toLowerCase() === serviceType.toLowerCase());
     if (priority === -1) continue;
 
     try {
@@ -170,11 +165,7 @@ export function parseIgdDeviceDescription(
 /**
  * Parses a UPnP SOAP fault XML response into a structured error with actionable guidance.
  */
-export function parseUpnpSoapError(
-  xml: string,
-  port?: number,
-  protocol?: string
-): UpnpSoapError {
+export function parseUpnpSoapError(xml: string, port?: number, protocol?: string): UpnpSoapError {
   const code = extractXmlTag(xml, 'errorCode') ?? 'UNKNOWN';
   const description = extractXmlTag(xml, 'errorDescription') ?? 'Router rejected UPnP request';
   const portRef = port && protocol ? `${port}/${protocol}` : 'this port';
@@ -395,7 +386,10 @@ export class UpnpService {
     return { ok: res.ok, status: res.status, xml };
   }
 
-  private async listRouterMappings(descriptor: ParsedIgdDescriptor, maxEntries = 40): Promise<UpnpExistingRouterMapping[]> {
+  private async listRouterMappings(
+    descriptor: ParsedIgdDescriptor,
+    maxEntries = 40
+  ): Promise<UpnpExistingRouterMapping[]> {
     const results: UpnpExistingRouterMapping[] = [];
     for (let idx = 0; idx < maxEntries; idx++) {
       try {

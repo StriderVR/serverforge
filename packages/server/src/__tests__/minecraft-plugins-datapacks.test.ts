@@ -105,7 +105,14 @@ describe('Minecraft Plugin & Datapack Manager (Issue #128)', () => {
                   date_published: '2026-11-01T00:00:00Z',
                   game_versions: ['1.21.4'],
                   loaders: ['datapack'],
-                  files: [{ url: 'https://cdn.test/Terralith-2.6.0.zip', filename: 'Terralith-2.6.0.zip', primary: true, size: 12 }],
+                  files: [
+                    {
+                      url: 'https://cdn.test/Terralith-2.6.0.zip',
+                      filename: 'Terralith-2.6.0.zip',
+                      primary: true,
+                      size: 12,
+                    },
+                  ],
                   dependencies: [],
                 },
               ]
@@ -118,11 +125,21 @@ describe('Minecraft Plugin & Datapack Manager (Issue #128)', () => {
                   date_published: '2026-10-01T00:00:00Z',
                   game_versions: ['1.21.4'],
                   loaders: ['datapack'],
-                  files: [{ url: 'https://cdn.test/Terralith-2.5.4.zip', filename: 'Terralith-2.5.4.zip', primary: true, size: 12 }],
+                  files: [
+                    {
+                      url: 'https://cdn.test/Terralith-2.5.4.zip',
+                      filename: 'Terralith-2.5.4.zip',
+                      primary: true,
+                      size: 12,
+                    },
+                  ],
                   dependencies: [],
                 },
               ];
-          return new Response(JSON.stringify(versions), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify(versions), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
         }
       }
 

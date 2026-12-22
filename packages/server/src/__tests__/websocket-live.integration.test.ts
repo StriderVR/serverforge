@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { WsServerEvent } from '@serverforge/shared';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
 
-function openWs(url: string, headers?: Record<string, string>): Promise<{
+function openWs(
+  url: string,
+  headers?: Record<string, string>
+): Promise<{
   ws: WebSocket;
   events: WsServerEvent[];
   closed: Promise<{ code: number; reason: string }>;

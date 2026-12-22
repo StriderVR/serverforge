@@ -103,10 +103,7 @@ export function SettingsPage({
     return JSON.stringify(settings) !== JSON.stringify(savedSnapshot);
   }, [settings, savedSnapshot]);
 
-  const diagErrorCount = useMemo(
-    () => diagLogs.filter((ev) => ev.level === 'error').length,
-    [diagLogs]
-  );
+  const diagErrorCount = useMemo(() => diagLogs.filter((ev) => ev.level === 'error').length, [diagLogs]);
 
   const patchSettings = (patch: Partial<SystemSettings>) => {
     setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -160,7 +157,8 @@ export function SettingsPage({
         <div>
           <h1>Settings, Updates &amp; Automation</h1>
           <p className="page-subtitle">
-            Organize host guardrails, DuckDNS &amp; CurseForge integrations, Discord permissions, updates, and diagnostics.
+            Organize host guardrails, DuckDNS &amp; CurseForge integrations, Discord permissions, updates, and
+            diagnostics.
           </p>
         </div>
         <button
@@ -176,7 +174,9 @@ export function SettingsPage({
 
       {undecryptableFields.length > 0 && (
         <div className="alert alert-error" style={{ marginBottom: 14 }}>
-          <strong>Secret Vault Recovery Needed:</strong> Some encrypted credentials could not be decrypted with this machine&apos;s key ({undecryptableFields.join(', ')}). If you moved <code>serverforge.sqlite</code> from another PC, please re-enter those tokens or passwords and save.
+          <strong>Secret Vault Recovery Needed:</strong> Some encrypted credentials could not be decrypted with this
+          machine&apos;s key ({undecryptableFields.join(', ')}). If you moved <code>serverforge.sqlite</code> from
+          another PC, please re-enter those tokens or passwords and save.
         </div>
       )}
 
@@ -225,7 +225,9 @@ export function SettingsPage({
           <span>Discord Bot</span>
           <span
             className={`tab-dot ${(discordStatus?.connected ?? metrics?.discordConnected) ? 'tab-dot-online' : 'tab-dot-muted'}`}
-            title={(discordStatus?.connected ?? metrics?.discordConnected) ? 'Discord bot connected' : 'Discord bot offline'}
+            title={
+              (discordStatus?.connected ?? metrics?.discordConnected) ? 'Discord bot connected' : 'Discord bot offline'
+            }
           />
         </button>
 

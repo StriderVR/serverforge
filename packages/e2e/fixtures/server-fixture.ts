@@ -19,6 +19,7 @@ export const test = base.extend<{
   sfServer: SfServerHandle;
   authedPage: Page;
 }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright fixture signature requires object destructuring
   sfServer: async ({}, use) => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-e2e-'));
     const webDistDir = path.resolve(import.meta.dirname, '../../web/dist');

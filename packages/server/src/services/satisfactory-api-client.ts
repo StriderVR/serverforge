@@ -183,7 +183,11 @@ export class SatisfactoryApiClient {
           sendBodyOnce();
         };
 
-        if (tlsSock.encrypted && typeof tlsSock.getPeerCertificate === 'function' && tlsSock.getPeerCertificate(false)?.fingerprint256) {
+        if (
+          tlsSock.encrypted &&
+          typeof tlsSock.getPeerCertificate === 'function' &&
+          tlsSock.getPeerCertificate(false)?.fingerprint256
+        ) {
           onSecure();
         } else {
           tlsSock.once('secureConnect', onSecure);
@@ -207,7 +211,11 @@ export class SatisfactoryApiClient {
     if (data !== undefined) {
       bodyObj.data = data;
     }
-    const res = await this.rawRequest(Buffer.from(JSON.stringify(bodyObj), 'utf8'), 'application/json', overrideOptions);
+    const res = await this.rawRequest(
+      Buffer.from(JSON.stringify(bodyObj), 'utf8'),
+      'application/json',
+      overrideOptions
+    );
 
     if (res.statusCode === 204 || (res.statusCode >= 200 && res.statusCode < 300 && res.body.length === 0)) {
       return { data: {} as T, certFingerprint: res.certFingerprint };
@@ -256,7 +264,10 @@ export class SatisfactoryApiClient {
     );
     const token = String(res.data?.authenticationToken ?? '').trim();
     if (!token) {
-      throw new SatisfactoryApiError('Satisfactory PasswordLogin succeeded without returning an authenticationToken.', 500);
+      throw new SatisfactoryApiError(
+        'Satisfactory PasswordLogin succeeded without returning an authenticationToken.',
+        500
+      );
     }
     return {
       authenticationToken: token,
@@ -269,14 +280,10 @@ export class SatisfactoryApiClient {
     options?: { trustNewCertificate?: boolean }
   ): Promise<{ valid: boolean; certFingerprint: string | null }> {
     try {
-      const res = await this.callJson(
-        'VerifyAuthenticationToken',
-        undefined,
-        {
-          token: token ?? this.token,
-          skipCertPinCheck: Boolean(options?.trustNewCertificate),
-        }
-      );
+      const res = await this.callJson('VerifyAuthenticationToken', undefined, {
+        token: token ?? this.token,
+        skipCertPinCheck: Boolean(options?.trustNewCertificate),
+      });
       return { valid: true, certFingerprint: res.certFingerprint };
     } catch (err) {
       if (err instanceof SatisfactoryCertMismatchError) throw err;
@@ -358,10 +365,7 @@ export class SatisfactoryApiClient {
   }
 
   async downloadSaveGame(saveName: string): Promise<Buffer> {
-    const payload = Buffer.from(
-      JSON.stringify({ function: 'DownloadSaveGame', data: { SaveName: saveName } }),
-      'utf8'
-    );
+    const payload = Buffer.from(JSON.stringify({ function: 'DownloadSaveGame', data: { SaveName: saveName } }), 'utf8');
     const res = await this.rawRequest(payload, 'application/json', { timeoutMs: 60_000 });
     if (res.statusCode < 200 || res.statusCode >= 300) {
       let msg = `Failed to download save "${saveName}" (HTTP ${res.statusCode})`;

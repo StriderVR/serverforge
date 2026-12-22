@@ -79,35 +79,38 @@ export function createLiveStream(ctx: ApiContext): LiveStreamHandle {
       });
     });
 
-    ctx.maintenance.on('notice', (notice: { kind: 'warning' | 'deferred' | 'rebooting' | 'online'; message: string }) => {
-      broadcast({ type: 'maintenance:notice', ...notice });
-      const titleMap = {
-        warning: 'Scheduled Maintenance Reboot Warning',
-        deferred: 'Maintenance Reboot Deferred',
-        rebooting: 'Server PC Rebooting',
-        online: 'Server PC Back Online',
-      };
-      const colorMap = {
-        warning: 0xf59e0b,
-        deferred: 0x0ea5e9,
-        rebooting: 0xef4444,
-        online: 0x10b981,
-      };
-      if (notice.kind === 'warning' || notice.kind === 'rebooting') {
-        const settings = ctx.db.getSettings(ctx.config.publicHost);
-        ctx.windowsToast.notify('reboot_warning', titleMap[notice.kind], notice.message, settings);
+    ctx.maintenance.on(
+      'notice',
+      (notice: { kind: 'warning' | 'deferred' | 'rebooting' | 'online'; message: string }) => {
+        broadcast({ type: 'maintenance:notice', ...notice });
+        const titleMap = {
+          warning: 'Scheduled Maintenance Reboot Warning',
+          deferred: 'Maintenance Reboot Deferred',
+          rebooting: 'Server PC Rebooting',
+          online: 'Server PC Back Online',
+        };
+        const colorMap = {
+          warning: 0xf59e0b,
+          deferred: 0x0ea5e9,
+          rebooting: 0xef4444,
+          online: 0x10b981,
+        };
+        if (notice.kind === 'warning' || notice.kind === 'rebooting') {
+          const settings = ctx.db.getSettings(ctx.config.publicHost);
+          ctx.windowsToast.notify('reboot_warning', titleMap[notice.kind], notice.message, settings);
+        }
+        ctx.discord.setMaintenanceBanner(notice.kind === 'online' ? null : notice.message);
+        void ctx.discord.sendAdminNotice(
+          'security_maintenance',
+          {
+            title: titleMap[notice.kind],
+            description: notice.message,
+            color: colorMap[notice.kind],
+          },
+          { reanchorAdminHub: notice.kind === 'online' }
+        );
       }
-      ctx.discord.setMaintenanceBanner(notice.kind === 'online' ? null : notice.message);
-      void ctx.discord.sendAdminNotice(
-        'security_maintenance',
-        {
-          title: titleMap[notice.kind],
-          description: notice.message,
-          color: colorMap[notice.kind],
-        },
-        { reanchorAdminHub: notice.kind === 'online' }
-      );
-    });
+    );
 
     ctx.updateCountdowns.on('changed', (countdowns) => {
       broadcast({ type: 'update:countdowns', countdowns });

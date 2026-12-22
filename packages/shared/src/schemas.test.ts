@@ -92,10 +92,7 @@ describe('Shared Zod Schemas', () => {
       ...baseTemplate,
       connectSteps: ['  Open game  ', 'Connect to {address} (host {host}, port {port})'],
     });
-    expect(withSteps.connectSteps).toEqual([
-      'Open game',
-      'Connect to {address} (host {host}, port {port})',
-    ]);
+    expect(withSteps.connectSteps).toEqual(['Open game', 'Connect to {address} (host {host}, port {port})']);
   });
 
   it('rejects invalid connectSteps entries in GameTemplateSchema', () => {
@@ -384,7 +381,15 @@ describe('Shared Zod Schemas', () => {
           format: 'json',
           fields: [
             { key: 'Name', label: 'Server Name', type: 'string', default: 'My Server' },
-            { key: 'Port', label: 'Game Port', type: 'number', bindSystem: 'ports.game', min: 1024, max: 65535, step: 1 },
+            {
+              key: 'Port',
+              label: 'Game Port',
+              type: 'number',
+              bindSystem: 'ports.game',
+              min: 1024,
+              max: 65535,
+              step: 1,
+            },
             { key: 'ListOnSteam', label: 'List on Steam', type: 'boolean', category: 'Network', default: false },
             {
               key: 'Game.Difficulty',
@@ -408,9 +413,7 @@ describe('Shared Zod Schemas', () => {
           path: 'Config/Engine.ini',
           format: 'unreal-ini',
           restartRequired: false,
-          fields: [
-            { key: '[Server]MaxPlayers', label: 'Max Players', type: 'number', min: 1, max: 64 },
-          ],
+          fields: [{ key: '[Server]MaxPlayers', label: 'Max Players', type: 'number', min: 1, max: 64 }],
         },
       ],
     });

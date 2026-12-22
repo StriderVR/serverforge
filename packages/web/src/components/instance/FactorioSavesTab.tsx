@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Map, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Download, Map as MapIcon, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import type { FactorioMapGenPresetId, FactorioSavesResponse } from '@serverforge/shared';
 import { api } from '../../api';
 import { ToggleSwitch } from '../ToggleSwitch';
@@ -18,12 +18,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function FactorioSavesTab({
-  instanceId,
-  isRunning,
-  onChanged,
-  onToast,
-}: FactorioSavesTabProps) {
+export function FactorioSavesTab({ instanceId, isRunning, onChanged, onToast }: FactorioSavesTabProps) {
   const [data, setData] = useState<FactorioSavesResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -160,7 +155,8 @@ export function FactorioSavesTab({
         <div>
           <h3 style={{ margin: 0 }}>Factorio Saves &amp; Map Generator</h3>
           <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-            Upload an existing <code>.zip</code> save from your PC, switch active worlds, or generate a brand-new map with a preset and seed.
+            Upload an existing <code>.zip</code> save from your PC, switch active worlds, or generate a brand-new map
+            with a preset and seed.
           </p>
         </div>
         <div className="btn-row">
@@ -206,7 +202,7 @@ export function FactorioSavesTab({
           style={{ padding: 14, borderRadius: 10, border: '1px solid var(--accent)', marginBottom: 16 }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <Map size={16} />
+            <MapIcon size={16} />
             <strong>Generate New Factorio Map</strong>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
@@ -252,14 +248,27 @@ export function FactorioSavesTab({
               <strong>{selectedPresetInfo.name}:</strong> {selectedPresetInfo.description}
             </p>
           )}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
+          >
             <ToggleSwitch
               checked={setNewActive}
               label="Set as active save after generating"
               onChange={setSetNewActive}
             />
             <div className="btn-row">
-              <button type="button" className="btn btn-sm" onClick={() => setShowCreateModal(false)} disabled={creating}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setShowCreateModal(false)}
+                disabled={creating}
+              >
                 Cancel
               </button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={creating}>
@@ -274,7 +283,8 @@ export function FactorioSavesTab({
         <p className="muted">Loading saves...</p>
       ) : !data || data.saves.length === 0 ? (
         <p className="muted">
-          No Factorio <code>.zip</code> saves found yet. Start the server once to auto-generate a map, upload a save, or click <strong>Generate New Map</strong>.
+          No Factorio <code>.zip</code> saves found yet. Start the server once to auto-generate a map, upload a save, or
+          click <strong>Generate New Map</strong>.
         </p>
       ) : (
         <div className="table-wrap">
@@ -298,7 +308,10 @@ export function FactorioSavesTab({
                   <td>{new Date(save.modifiedAt).toLocaleString()}</td>
                   <td>
                     {save.isActive ? (
-                      <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <span
+                        className="badge badge-success"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                      >
                         <CheckCircle2 size={12} /> {save.isPinned ? 'Active (Pinned)' : 'Active (Latest)'}
                       </span>
                     ) : (
@@ -330,9 +343,7 @@ export function FactorioSavesTab({
                         className="btn btn-sm btn-danger"
                         disabled={isRunning && save.isActive}
                         title={
-                          isRunning && save.isActive
-                            ? 'Stop the server before deleting the active save'
-                            : 'Delete save'
+                          isRunning && save.isActive ? 'Stop the server before deleting the active save' : 'Delete save'
                         }
                         onClick={() => void handleDeleteSave(save.filename)}
                       >

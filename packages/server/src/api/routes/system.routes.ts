@@ -50,11 +50,11 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext): voi
     // Host lockdown toggles require password confirmation via POST /api/security/lockdown
     if (
       (patch.lockHostFsBrowsing !== undefined && patch.lockHostFsBrowsing !== previous.lockHostFsBrowsing) ||
-      (patch.blockExecutableUploads !== undefined &&
-        patch.blockExecutableUploads !== previous.blockExecutableUploads)
+      (patch.blockExecutableUploads !== undefined && patch.blockExecutableUploads !== previous.blockExecutableUploads)
     ) {
       return reply.status(403).send({
-        error: 'Changing Host Lockdown switches requires current password confirmation via Settings -> Security & Audit.',
+        error:
+          'Changing Host Lockdown switches requires current password confirmation via Settings -> Security & Audit.',
       });
     }
     delete patch.lockHostFsBrowsing;
@@ -324,10 +324,7 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext): voi
       dockerNetworkingRepairInFlight = (async () => {
         const activeDockerIds = ctx.orchestrator
           .listInstances()
-          .filter(
-            (inst) =>
-              inst.runtime === 'docker' && (inst.status === 'running' || inst.status === 'starting')
-          )
+          .filter((inst) => inst.runtime === 'docker' && (inst.status === 'running' || inst.status === 'starting'))
           .map((inst) => inst.id);
 
         for (const instId of activeDockerIds) {
@@ -540,8 +537,7 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext): voi
         const cleanWanted = targetTag.replace(/^v/i, '');
         const match = releases.find(
           (r) =>
-            r.tag.toLowerCase() === targetTag.toLowerCase() ||
-            r.version.toLowerCase() === cleanWanted.toLowerCase()
+            r.tag.toLowerCase() === targetTag.toLowerCase() || r.version.toLowerCase() === cleanWanted.toLowerCase()
         );
         if (!match) {
           return reply.status(404).send({ error: `Release "${targetTag}" was not found on GitHub.` });
@@ -706,19 +702,13 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext): voi
   });
 
   app.post('/api/maintenance/autostart', { preHandler: ctx.requireAuth }, async (req, reply) => {
-    const body = req.body as
-      | { enabled?: boolean; method?: 'logon_task' | 'startup_shortcut' }
-      | undefined;
+    const body = req.body as { enabled?: boolean; method?: 'logon_task' | 'startup_shortcut' } | undefined;
     if (typeof body?.enabled !== 'boolean') {
       return reply.status(400).send({ error: 'enabled (boolean) is required.' });
     }
     const method = body.method === 'startup_shortcut' ? 'startup_shortcut' : 'logon_task';
     try {
-      return await ctx.maintenance.setWindowsAutostart(
-        body.enabled,
-        method,
-        req.authUser?.username || 'admin'
-      );
+      return await ctx.maintenance.setWindowsAutostart(body.enabled, method, req.authUser?.username || 'admin');
     } catch (err) {
       return reply
         .status(400)

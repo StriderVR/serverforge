@@ -1,11 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Globe, Link2, RefreshCw, RotateCw, Save, ShieldCheck, Sliders, Sparkles } from 'lucide-react';
-import type {
-  ArkClusterSummary,
-  ArkPresetId,
-  ArkSettingsData,
-  ArkSettingsResponse,
-} from '@serverforge/shared';
+import type { ArkClusterSummary, ArkPresetId, ArkSettingsData, ArkSettingsResponse } from '@serverforge/shared';
 import { api } from '../../api';
 import { ToggleSwitch } from '../ToggleSwitch';
 import type { PushToastFn } from '../ToastStack';
@@ -71,12 +66,7 @@ function ArkSlider({ id, label, value, min, max, step, suffix = 'x', onChange }:
   );
 }
 
-export function ArkSettingsTab({
-  instanceId,
-  isRunning,
-  onSaved,
-  onToast,
-}: ArkSettingsTabProps) {
+export function ArkSettingsTab({ instanceId, isRunning, onSaved, onToast }: ArkSettingsTabProps) {
   const [data, setData] = useState<ArkSettingsResponse | null>(null);
   const [draft, setDraft] = useState<ArkSettingsData | null>(null);
   const [clusters, setClusters] = useState<ArkClusterSummary[]>([]);
@@ -92,10 +82,7 @@ export function ArkSettingsTab({
     setLoading(true);
     setError(null);
     try {
-      const [res, clusterRes] = await Promise.all([
-        api.getArkSettings(instanceId),
-        api.getArkClusters(instanceId),
-      ]);
+      const [res, clusterRes] = await Promise.all([api.getArkSettings(instanceId), api.getArkClusters(instanceId)]);
       setData(res);
       setDraft(res.settings);
       setClusters(clusterRes.clusters);
@@ -213,15 +200,17 @@ export function ArkSettingsTab({
                 }
               }}
             >
-              {(data?.officialMaps ?? [
-                'TheIsland_WP',
-                'ScorchedEarth_WP',
-                'TheCenter_WP',
-                'Aberration_WP',
-                'Extinction_WP',
-                'Ragnarok_WP',
-                'Astraeos_WP',
-              ]).map((m) => (
+              {(
+                data?.officialMaps ?? [
+                  'TheIsland_WP',
+                  'ScorchedEarth_WP',
+                  'TheCenter_WP',
+                  'Aberration_WP',
+                  'Extinction_WP',
+                  'Ragnarok_WP',
+                  'Astraeos_WP',
+                ]
+              ).map((m) => (
                 <option key={m} value={m}>
                   {m}
                 </option>
@@ -301,13 +290,17 @@ export function ArkSettingsTab({
               <Sliders size={16} /> Rates &amp; Rules Editor (GameUserSettings.ini &amp; Game.ini)
             </h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Comment- and section-preserving Unreal INI editor — all custom &amp; third-party mod sections remain untouched.
+              Comment- and section-preserving Unreal INI editor — all custom &amp; third-party mod sections remain
+              untouched.
             </p>
           </div>
         </div>
 
         {data && data.preservedCustomSections.length > 0 && (
-          <div className="alert alert-info" style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+          <div
+            className="alert alert-info"
+            style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}
+          >
             <ShieldCheck size={15} />
             <span>
               Preserving {data.preservedCustomSections.length} custom/mod INI section(s):{' '}
@@ -360,15 +353,89 @@ export function ArkSettingsTab({
             <section>
               <h4 style={{ margin: '0 0 10px' }}>Core Multipliers (GameUserSettings.ini)</h4>
               <div className="form-grid">
-                <ArkSlider id="ark-harvest" label="Harvest Amount" value={draft.HarvestAmountMultiplier} min={0.1} max={50} step={0.5} onChange={(v) => patch('HarvestAmountMultiplier', v)} />
-                <ArkSlider id="ark-taming" label="Taming Speed" value={draft.TamingSpeedMultiplier} min={0.1} max={50} step={0.5} onChange={(v) => patch('TamingSpeedMultiplier', v)} />
-                <ArkSlider id="ark-xp" label="XP Multiplier" value={draft.XPMultiplier} min={0.1} max={50} step={0.5} onChange={(v) => patch('XPMultiplier', v)} />
-                <ArkSlider id="ark-diff" label="Difficulty Offset" value={draft.DifficultyOffset} min={0.1} max={5} step={0.1} suffix="" onChange={(v) => patch('DifficultyOffset', v)} />
-                <ArkSlider id="ark-overdiff" label="Official Difficulty (Max Wild Level = 30x)" value={draft.OverrideOfficialDifficulty} min={1} max={20} step={0.5} suffix="" onChange={(v) => patch('OverrideOfficialDifficulty', v)} />
-                <ArkSlider id="ark-day" label="Day Cycle Speed" value={draft.DayCycleSpeedScale} min={0.1} max={5} step={0.1} onChange={(v) => patch('DayCycleSpeedScale', v)} />
-                <ArkSlider id="ark-night" label="Nighttime Speed" value={draft.NightTimeSpeedScale} min={0.1} max={5} step={0.1} onChange={(v) => patch('NightTimeSpeedScale', v)} />
-                <ArkSlider id="ark-food" label="Player Food Drain" value={draft.PlayerCharacterFoodDrainMultiplier} min={0.1} max={5} step={0.1} onChange={(v) => patch('PlayerCharacterFoodDrainMultiplier', v)} />
-                <ArkSlider id="ark-water" label="Player Water Drain" value={draft.PlayerCharacterWaterDrainMultiplier} min={0.1} max={5} step={0.1} onChange={(v) => patch('PlayerCharacterWaterDrainMultiplier', v)} />
+                <ArkSlider
+                  id="ark-harvest"
+                  label="Harvest Amount"
+                  value={draft.HarvestAmountMultiplier}
+                  min={0.1}
+                  max={50}
+                  step={0.5}
+                  onChange={(v) => patch('HarvestAmountMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-taming"
+                  label="Taming Speed"
+                  value={draft.TamingSpeedMultiplier}
+                  min={0.1}
+                  max={50}
+                  step={0.5}
+                  onChange={(v) => patch('TamingSpeedMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-xp"
+                  label="XP Multiplier"
+                  value={draft.XPMultiplier}
+                  min={0.1}
+                  max={50}
+                  step={0.5}
+                  onChange={(v) => patch('XPMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-diff"
+                  label="Difficulty Offset"
+                  value={draft.DifficultyOffset}
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                  suffix=""
+                  onChange={(v) => patch('DifficultyOffset', v)}
+                />
+                <ArkSlider
+                  id="ark-overdiff"
+                  label="Official Difficulty (Max Wild Level = 30x)"
+                  value={draft.OverrideOfficialDifficulty}
+                  min={1}
+                  max={20}
+                  step={0.5}
+                  suffix=""
+                  onChange={(v) => patch('OverrideOfficialDifficulty', v)}
+                />
+                <ArkSlider
+                  id="ark-day"
+                  label="Day Cycle Speed"
+                  value={draft.DayCycleSpeedScale}
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                  onChange={(v) => patch('DayCycleSpeedScale', v)}
+                />
+                <ArkSlider
+                  id="ark-night"
+                  label="Nighttime Speed"
+                  value={draft.NightTimeSpeedScale}
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                  onChange={(v) => patch('NightTimeSpeedScale', v)}
+                />
+                <ArkSlider
+                  id="ark-food"
+                  label="Player Food Drain"
+                  value={draft.PlayerCharacterFoodDrainMultiplier}
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                  onChange={(v) => patch('PlayerCharacterFoodDrainMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-water"
+                  label="Player Water Drain"
+                  value={draft.PlayerCharacterWaterDrainMultiplier}
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                  onChange={(v) => patch('PlayerCharacterWaterDrainMultiplier', v)}
+                />
               </div>
             </section>
 
@@ -376,12 +443,60 @@ export function ArkSettingsTab({
             <section style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
               <h4 style={{ margin: '0 0 10px' }}>Breeding, Imprinting &amp; Loot (Game.ini)</h4>
               <div className="form-grid">
-                <ArkSlider id="ark-hatch" label="Egg Hatch Speed" value={draft.EggHatchSpeedMultiplier} min={0.1} max={50} step={0.5} onChange={(v) => patch('EggHatchSpeedMultiplier', v)} />
-                <ArkSlider id="ark-mature" label="Baby Mature Speed" value={draft.BabyMatureSpeedMultiplier} min={0.1} max={50} step={0.5} onChange={(v) => patch('BabyMatureSpeedMultiplier', v)} />
-                <ArkSlider id="ark-cuddle" label="Baby Cuddle Interval" value={draft.BabyCuddleIntervalMultiplier} min={0.05} max={5} step={0.05} onChange={(v) => patch('BabyCuddleIntervalMultiplier', v)} />
-                <ArkSlider id="ark-imprint" label="Imprint Stat Scale" value={draft.BabyImprintingStatScaleMultiplier} min={0.1} max={10} step={0.1} onChange={(v) => patch('BabyImprintingStatScaleMultiplier', v)} />
-                <ArkSlider id="ark-mating" label="Mating Cooldown Interval" value={draft.MatingIntervalMultiplier} min={0.01} max={5} step={0.05} onChange={(v) => patch('MatingIntervalMultiplier', v)} />
-                <ArkSlider id="ark-loot" label="Supply Crate Loot Quality" value={draft.SupplyCrateLootQualityMultiplier} min={0.1} max={10} step={0.25} onChange={(v) => patch('SupplyCrateLootQualityMultiplier', v)} />
+                <ArkSlider
+                  id="ark-hatch"
+                  label="Egg Hatch Speed"
+                  value={draft.EggHatchSpeedMultiplier}
+                  min={0.1}
+                  max={50}
+                  step={0.5}
+                  onChange={(v) => patch('EggHatchSpeedMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-mature"
+                  label="Baby Mature Speed"
+                  value={draft.BabyMatureSpeedMultiplier}
+                  min={0.1}
+                  max={50}
+                  step={0.5}
+                  onChange={(v) => patch('BabyMatureSpeedMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-cuddle"
+                  label="Baby Cuddle Interval"
+                  value={draft.BabyCuddleIntervalMultiplier}
+                  min={0.05}
+                  max={5}
+                  step={0.05}
+                  onChange={(v) => patch('BabyCuddleIntervalMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-imprint"
+                  label="Imprint Stat Scale"
+                  value={draft.BabyImprintingStatScaleMultiplier}
+                  min={0.1}
+                  max={10}
+                  step={0.1}
+                  onChange={(v) => patch('BabyImprintingStatScaleMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-mating"
+                  label="Mating Cooldown Interval"
+                  value={draft.MatingIntervalMultiplier}
+                  min={0.01}
+                  max={5}
+                  step={0.05}
+                  onChange={(v) => patch('MatingIntervalMultiplier', v)}
+                />
+                <ArkSlider
+                  id="ark-loot"
+                  label="Supply Crate Loot Quality"
+                  value={draft.SupplyCrateLootQualityMultiplier}
+                  min={0.1}
+                  max={10}
+                  step={0.25}
+                  onChange={(v) => patch('SupplyCrateLootQualityMultiplier', v)}
+                />
               </div>
             </section>
 

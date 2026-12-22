@@ -15,8 +15,7 @@ interface WhatsNewModalProps {
 
 export function WhatsNewModal({ open, currentVersion, onClose }: WhatsNewModalProps) {
   const normalizedCurrent = normalizeReleaseVersion(currentVersion);
-  const initialEntry: ReleaseNoteEntry =
-    getReleaseNotesForVersion(normalizedCurrent) ?? RELEASE_NOTES[0];
+  const initialEntry: ReleaseNoteEntry = getReleaseNotesForVersion(normalizedCurrent) ?? RELEASE_NOTES[0];
   const [selectedVersion, setSelectedVersion] = useState<string>(initialEntry.version);
 
   useEffect(() => {
@@ -39,8 +38,7 @@ export function WhatsNewModal({ open, currentVersion, onClose }: WhatsNewModalPr
 
   if (!open) return null;
 
-  const entry =
-    RELEASE_NOTES.find((r) => r.version === selectedVersion) ?? initialEntry;
+  const entry = RELEASE_NOTES.find((r) => r.version === selectedVersion) ?? initialEntry;
 
   const allSections: Array<{
     key: 'added' | 'changed' | 'removed';
@@ -61,12 +59,7 @@ export function WhatsNewModal({ open, currentVersion, onClose }: WhatsNewModalPr
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        className="modal-card whats-new-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="whats-new-title"
-      >
+      <div className="modal-card whats-new-card" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="modal-icon modal-icon-primary">
@@ -76,9 +69,7 @@ export function WhatsNewModal({ open, currentVersion, onClose }: WhatsNewModalPr
               <h2 id="whats-new-title" style={{ margin: 0, fontSize: 16 }}>
                 What&apos;s New in v{entry.version}
               </h2>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                {entry.title}
-              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{entry.title}</div>
             </div>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={onClose}>
@@ -87,9 +78,7 @@ export function WhatsNewModal({ open, currentVersion, onClose }: WhatsNewModalPr
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            {entry.summary}
-          </p>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{entry.summary}</p>
 
           {sections.map((section) => (
             <div key={section.key} className="whats-new-section">

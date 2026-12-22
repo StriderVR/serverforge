@@ -149,7 +149,9 @@ export function scoreModpackCandidate(query: string, candidate: CurseForgeModpac
 }
 
 function buildTypoFallbackQueries(expandedQuery: string): string[] {
-  const words = normalizeForCompare(expandedQuery).split(' ').filter((w) => w.length >= 4);
+  const words = normalizeForCompare(expandedQuery)
+    .split(' ')
+    .filter((w) => w.length >= 4);
   const fallbacks: string[] = [];
 
   for (const w of words) {
@@ -307,18 +309,15 @@ export async function resolveDiscordModpackInput(
       slug: exactSlugMatch.slug,
       configPatch: {
         CF_SLUG: exactSlugMatch.slug,
-        CF_PAGE_URL: exactSlugMatch.websiteUrl ?? `https://www.curseforge.com/minecraft/modpacks/${exactSlugMatch.slug}`,
+        CF_PAGE_URL:
+          exactSlugMatch.websiteUrl ?? `https://www.curseforge.com/minecraft/modpacks/${exactSlugMatch.slug}`,
         JAVA_IMAGE_TAG: exactSlugMatch.recommendedJavaTag,
       },
     };
   }
 
   // Only 1 result and exact normalized name match (non-fuzzy) -> resolve cleanly
-  if (
-    ranked.length === 1 &&
-    !fuzzyMatched &&
-    normalizeForCompare(ranked[0].name) === normalizeForCompare(trimmed)
-  ) {
+  if (ranked.length === 1 && !fuzzyMatched && normalizeForCompare(ranked[0].name) === normalizeForCompare(trimmed)) {
     return {
       kind: 'resolved',
       displayName: ranked[0].name,

@@ -45,9 +45,10 @@ export interface DockerMemoryStats {
  * prefers `total_inactive_file` (cgroup v1), then `inactive_file` (cgroup v2),
  * then `cache` (legacy cgroup v1 fallback) when finite, non-negative, and `< usage`.
  */
-export function calculateDockerMemoryBreakdown(
-  memoryStats?: DockerMemoryStats
-): { activeBytes: number; cacheBytes: number } {
+export function calculateDockerMemoryBreakdown(memoryStats?: DockerMemoryStats): {
+  activeBytes: number;
+  cacheBytes: number;
+} {
   const usage = memoryStats?.usage ?? 0;
   if (!Number.isFinite(usage) || usage <= 0) {
     return { activeBytes: 0, cacheBytes: 0 };
@@ -101,7 +102,9 @@ export function buildDockerPortBindings(
   const gameId = template.id ?? instance.gameId ?? '';
   const isWindroseInvite =
     gameId === 'windrose' &&
-    String(instance.config?.CONNECTION_MODE ?? 'invite').trim().toLowerCase() !== 'direct';
+    String(instance.config?.CONNECTION_MODE ?? 'invite')
+      .trim()
+      .toLowerCase() !== 'direct';
 
   for (const portSpec of template.ports) {
     if (isWindroseInvite && !portSpec.internalOnly) {
@@ -252,9 +255,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2500)),
       ])) as { NCPU?: number } | undefined;
       const ncpu =
-        typeof info?.NCPU === 'number' && Number.isFinite(info.NCPU) && info.NCPU >= 1
-          ? Math.floor(info.NCPU)
-          : null;
+        typeof info?.NCPU === 'number' && Number.isFinite(info.NCPU) && info.NCPU >= 1 ? Math.floor(info.NCPU) : null;
       this.dockerCpuCache = { ncpu, fetchedAt: now };
       return ncpu;
     } catch {
@@ -321,9 +322,7 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
     if (fs.existsSync(metaPath)) return;
 
     onStatus?.('installing');
-    const stagingRoot = getStagedModpacksDir(
-      this.dataDir ?? path.dirname(path.dirname(instanceDir))
-    );
+    const stagingRoot = getStagedModpacksDir(this.dataDir ?? path.dirname(path.dirname(instanceDir)));
     const stagedPath = resolveStagedModpackPath(packSource, stagingRoot);
 
     if (stagedPath) {
@@ -439,7 +438,9 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       if (Boolean(instance.config.CROSSPLAY)) {
         valheimArgs.push('-crossplay');
       }
-      const preset = String(instance.config.WORLD_PRESET ?? 'normal').trim().toLowerCase();
+      const preset = String(instance.config.WORLD_PRESET ?? 'normal')
+        .trim()
+        .toLowerCase();
       if (preset && preset !== 'normal') {
         valheimArgs.push('-preset', preset);
       }
@@ -473,7 +474,9 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         if (!envMap.has('PGID') && typeof process.getgid === 'function') envMap.set('PGID', String(process.getgid()));
       }
     } else if (template.id === 'minecraft-custom') {
-      const currentType = String(envMap.get('TYPE') ?? '').trim().toUpperCase();
+      const currentType = String(envMap.get('TYPE') ?? '')
+        .trim()
+        .toUpperCase();
       if (currentType === 'AUTO_DETECT') {
         const dataPath = instanceDir ? path.join(instanceDir, 'data') : '';
         if (dataPath && fs.existsSync(path.join(dataPath, 'libraries', 'net', 'neoforged'))) {
@@ -641,7 +644,11 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
     const existingNanoCpus = info.HostConfig?.NanoCpus ?? 0;
     const existingCpuQuota = info.HostConfig?.CpuQuota ?? 0;
 
-    if (typeof instance.cpuLimitCores === 'number' && Number.isFinite(instance.cpuLimitCores) && instance.cpuLimitCores > 0) {
+    if (
+      typeof instance.cpuLimitCores === 'number' &&
+      Number.isFinite(instance.cpuLimitCores) &&
+      instance.cpuLimitCores > 0
+    ) {
       if (existingNanoCpus > 0) {
         throw new Error(
           'This running container was created with a legacy NanoCpus limit. Restart the server once to enable live CPU quota resizing.'
@@ -671,28 +678,25 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
 
   private attachLogs(instanceId: string, container: Docker.Container, onLog: (line: string) => void): void {
     this.detachLogs(instanceId);
-    container.logs(
-      { follow: true, stdout: true, stderr: true, tail: 50 },
-      (err, stream) => {
-        if (err || !stream) return;
-        this.activeLogStreams.set(instanceId, stream);
-        let leftover = '';
-        stream.on('data', (chunk: Buffer) => {
-          // Strip full ANSI escape sequences first (before control bytes), then Docker 8-byte header bytes
-          const text = chunk
-            .toString('utf8')
-            .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
-            .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
-            .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
-          const combined = leftover + text;
-          const lines = combined.split(/\r?\n/);
-          leftover = lines.pop() ?? '';
-          for (const line of lines) {
-            if (line.trim()) onLog(line);
-          }
-        });
-      }
-    );
+    container.logs({ follow: true, stdout: true, stderr: true, tail: 50 }, (err, stream) => {
+      if (err || !stream) return;
+      this.activeLogStreams.set(instanceId, stream);
+      let leftover = '';
+      stream.on('data', (chunk: Buffer) => {
+        // Strip full ANSI escape sequences first (before control bytes), then Docker 8-byte header bytes
+        const text = chunk
+          .toString('utf8')
+          .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+          .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+          .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+        const combined = leftover + text;
+        const lines = combined.split(/\r?\n/);
+        leftover = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.trim()) onLog(line);
+        }
+      });
+    });
   }
 
   private detachLogs(instanceId: string): void {
@@ -743,10 +747,8 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       };
 
       const cpuDelta =
-        (rawStats.cpu_stats?.cpu_usage?.total_usage ?? 0) -
-        (rawStats.precpu_stats?.cpu_usage?.total_usage ?? 0);
-      const sysDelta =
-        (rawStats.cpu_stats?.system_cpu_usage ?? 0) - (rawStats.precpu_stats?.system_cpu_usage ?? 0);
+        (rawStats.cpu_stats?.cpu_usage?.total_usage ?? 0) - (rawStats.precpu_stats?.cpu_usage?.total_usage ?? 0);
+      const sysDelta = (rawStats.cpu_stats?.system_cpu_usage ?? 0) - (rawStats.precpu_stats?.system_cpu_usage ?? 0);
       const cpus = rawStats.cpu_stats?.online_cpus ?? 1;
       const cpuPercent = sysDelta > 0 ? Math.max(0, Number(((cpuDelta / sysDelta) * cpus * 100).toFixed(1))) : 0;
       const { activeBytes, cacheBytes } = calculateDockerMemoryBreakdown(rawStats.memory_stats);

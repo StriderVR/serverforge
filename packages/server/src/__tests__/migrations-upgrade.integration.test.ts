@@ -62,17 +62,15 @@ describe('Database & Catalog Upgrade Migrations', () => {
       .run('legacy-user-1', 'legacyadmin', 'scrypt:fakehash', 'admin', now);
 
     // Legacy plaintext secrets stored directly in settings and instance config_json
-    legacyDb
-      .prepare('INSERT INTO settings (key, value_json) VALUES (?, ?)')
-      .run(
-        'system',
-        JSON.stringify({
-          discordBotToken: 'LEGACY_PLAINTEXT_DISCORD_TOKEN',
-          curseforgeApiKey: 'LEGACY_PLAINTEXT_CF_KEY',
-          duckdnsToken: 'LEGACY_PLAINTEXT_DUCKDNS_TOKEN',
-          maxConcurrentServers: 3,
-        })
-      );
+    legacyDb.prepare('INSERT INTO settings (key, value_json) VALUES (?, ?)').run(
+      'system',
+      JSON.stringify({
+        discordBotToken: 'LEGACY_PLAINTEXT_DISCORD_TOKEN',
+        curseforgeApiKey: 'LEGACY_PLAINTEXT_CF_KEY',
+        duckdnsToken: 'LEGACY_PLAINTEXT_DUCKDNS_TOKEN',
+        maxConcurrentServers: 3,
+      })
+    );
 
     legacyDb
       .prepare(
@@ -140,16 +138,16 @@ describe('Database & Catalog Upgrade Migrations', () => {
       expect(settings.maxConcurrentServers).toBe(3);
 
       // 4. Raw SQLite rows on disk MUST now be encrypted (no plaintext secrets left at rest)
-      const rawSettingsRow = sf.db.db
-        .prepare('SELECT value_json FROM settings WHERE key = ?')
-        .get('system') as { value_json: string };
+      const rawSettingsRow = sf.db.db.prepare('SELECT value_json FROM settings WHERE key = ?').get('system') as {
+        value_json: string;
+      };
       expect(rawSettingsRow.value_json).not.toContain('LEGACY_PLAINTEXT_DISCORD_TOKEN');
       expect(rawSettingsRow.value_json).not.toContain('LEGACY_PLAINTEXT_CF_KEY');
       expect(rawSettingsRow.value_json).not.toContain('LEGACY_PLAINTEXT_DUCKDNS_TOKEN');
 
-      const rawInstRow = sf.db.db
-        .prepare('SELECT config_json FROM instances WHERE id = ?')
-        .get('legacy-inst-1') as { config_json: string };
+      const rawInstRow = sf.db.db.prepare('SELECT config_json FROM instances WHERE id = ?').get('legacy-inst-1') as {
+        config_json: string;
+      };
       expect(rawInstRow.config_json).not.toContain('plaintext-rcon-secret');
     } finally {
       await sf.close();

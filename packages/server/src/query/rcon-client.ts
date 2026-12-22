@@ -179,7 +179,12 @@ export function parseRconPlayerCount(
       const multiLines = rawLines.slice(1);
       if (multiLines.length > 0) {
         const names = multiLines
-          .map((line) => line.trim().replace(/\s*\(online\)\s*$/i, '').trim())
+          .map((line) =>
+            line
+              .trim()
+              .replace(/\s*\(online\)\s*$/i, '')
+              .trim()
+          )
           .filter((name) => name.length > 0 && !/^online players\b/i.test(name));
         if (names.length > 0) {
           return { count, players: Array.from(new Set(names)) };

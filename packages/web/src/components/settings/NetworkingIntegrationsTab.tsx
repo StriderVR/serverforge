@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Eye, EyeOff, Globe, Lock, Network, Package, RefreshCw, Router, Shield } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Globe,
+  Lock,
+  Network,
+  Package,
+  RefreshCw,
+  Router,
+  Shield,
+} from 'lucide-react';
 import type {
   ConsolidatedPortMapEntry,
   DashboardAccessMode,
@@ -336,7 +348,9 @@ export function NetworkingIntegrationsTab({
           <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Package size={16} /> CurseForge Integration (Modded Minecraft)
           </h2>
-          <span className={`badge ${settings.hasCurseforgeApiKey || settings.curseforgeApiKey.trim() ? 'badge-running' : 'badge-stopped'}`}>
+          <span
+            className={`badge ${settings.hasCurseforgeApiKey || settings.curseforgeApiKey.trim() ? 'badge-running' : 'badge-stopped'}`}
+          >
             <span className="badge-dot" />
             {settings.hasCurseforgeApiKey || settings.curseforgeApiKey.trim() ? 'KEY CONFIGURED' : 'NOT SET'}
           </span>
@@ -446,7 +460,8 @@ export function NetworkingIntegrationsTab({
               >
                 console.curseforge.com
               </a>{' '}
-              (API keys tab). Clicking <strong>Verify &amp; Save Key</strong> tests live modpack search and saves automatically.
+              (API keys tab). Clicking <strong>Verify &amp; Save Key</strong> tests live modpack search and saves
+              automatically.
             </span>
           </div>
         </div>
@@ -460,15 +475,13 @@ export function NetworkingIntegrationsTab({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {portMapLanIp && (
               <span className="badge badge-stopped">
-                Target LAN IP: <strong className="mono" style={{ marginLeft: 4 }}>{portMapLanIp}</strong>
+                Target LAN IP:{' '}
+                <strong className="mono" style={{ marginLeft: 4 }}>
+                  {portMapLanIp}
+                </strong>
               </span>
             )}
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={loadingPortMap}
-              onClick={() => void loadPortMap()}
-            >
+            <button type="button" className="btn btn-sm" disabled={loadingPortMap} onClick={() => void loadPortMap()}>
               <RefreshCw size={12} className={loadingPortMap ? 'spin' : ''} /> Refresh
             </button>
           </div>
@@ -476,7 +489,8 @@ export function NetworkingIntegrationsTab({
         <div className="panel-body">
           <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-secondary)' }}>
             Only forward ports marked <strong>Required External</strong> in your router. Ports marked{' '}
-            <strong>Local Only</strong> (RCON / REST) and ServerForge&apos;s dashboard port (<code className="mono">3000</code>) must remain locked down locally.
+            <strong>Local Only</strong> (RCON / REST) and ServerForge&apos;s dashboard port (
+            <code className="mono">3000</code>) must remain locked down locally.
           </p>
 
           {portMap.length === 0 ? (
@@ -486,44 +500,47 @@ export function NetworkingIntegrationsTab({
           ) : (
             <div className="table-scroll">
               <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Server</th>
-                  <th>Purpose</th>
-                  <th>Port</th>
-                  <th>Protocol</th>
-                  <th>Exposure / Conflicts</th>
-                </tr>
-              </thead>
-              <tbody>
-                {portMap.map((entry) => (
-                  <tr key={`${entry.instanceId}-${entry.portKey}`}>
-                    <td>
-                      <strong>{entry.instanceName}</strong>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{entry.gameId}</div>
-                    </td>
-                    <td>{entry.label}</td>
-                    <td className="mono">{entry.port}</td>
-                    <td className="mono">{entry.protocol.toUpperCase()}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        {entry.internalOnly ? (
-                          <span className="badge badge-stopped">
-                            <Lock size={11} /> Local Only — Do NOT Forward
-                          </span>
-                        ) : (
-                          <span className="badge badge-running">Required External</span>
-                        )}
-                        {entry.conflictWith.length > 0 && (
-                          <span className="badge badge-error" title={`Overlaps with: ${entry.conflictWith.join(', ')}`}>
-                            <AlertTriangle size={11} /> Conflict: {entry.conflictWith[0]}
-                          </span>
-                        )}
-                      </div>
-                    </td>
+                <thead>
+                  <tr>
+                    <th>Server</th>
+                    <th>Purpose</th>
+                    <th>Port</th>
+                    <th>Protocol</th>
+                    <th>Exposure / Conflicts</th>
                   </tr>
-                ))}
-              </tbody>
+                </thead>
+                <tbody>
+                  {portMap.map((entry) => (
+                    <tr key={`${entry.instanceId}-${entry.portKey}`}>
+                      <td>
+                        <strong>{entry.instanceName}</strong>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{entry.gameId}</div>
+                      </td>
+                      <td>{entry.label}</td>
+                      <td className="mono">{entry.port}</td>
+                      <td className="mono">{entry.protocol.toUpperCase()}</td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          {entry.internalOnly ? (
+                            <span className="badge badge-stopped">
+                              <Lock size={11} /> Local Only — Do NOT Forward
+                            </span>
+                          ) : (
+                            <span className="badge badge-running">Required External</span>
+                          )}
+                          {entry.conflictWith.length > 0 && (
+                            <span
+                              className="badge badge-error"
+                              title={`Overlaps with: ${entry.conflictWith.join(', ')}`}
+                            >
+                              <AlertTriangle size={11} /> Conflict: {entry.conflictWith[0]}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
           )}
@@ -566,7 +583,9 @@ export function NetworkingIntegrationsTab({
             }
           />
           <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--text-muted)' }}>
-            Security: ServerForge only maps required external game ports while a server is running, never maps internal-only ports (RCON / REST / Dashboard), and automatically deletes mappings on stop, shutdown, or after a PC crash.
+            Security: ServerForge only maps required external game ports while a server is running, never maps
+            internal-only ports (RCON / REST / Dashboard), and automatically deletes mappings on stop, shutdown, or
+            after a PC crash.
           </p>
 
           {upnpRouter && (
@@ -596,13 +615,18 @@ export function NetworkingIntegrationsTab({
 
           {upnpRouter?.cgnatWarning && (
             <div className="alert alert-warn" style={{ marginTop: 10, marginBottom: 0 }}>
-              <strong>ISP Carrier-Grade NAT (CGNAT) Detected:</strong> Router WAN IP (<code className="mono">{upnpRouter.externalIp}</code>) is in <code className="mono">100.64.0.0/10</code>. Direct inbound port forwarding / UPnP cannot be reached from the internet unless your ISP assigns a public IPv4 address. Relay modes (Windrose Invite Code &amp; Valheim Crossplay) still work.
+              <strong>ISP Carrier-Grade NAT (CGNAT) Detected:</strong> Router WAN IP (
+              <code className="mono">{upnpRouter.externalIp}</code>) is in <code className="mono">100.64.0.0/10</code>.
+              Direct inbound port forwarding / UPnP cannot be reached from the internet unless your ISP assigns a public
+              IPv4 address. Relay modes (Windrose Invite Code &amp; Valheim Crossplay) still work.
             </div>
           )}
 
           {!upnpRouter?.cgnatWarning && upnpRouter?.doubleNatWarning && (
             <div className="alert alert-warn" style={{ marginTop: 10, marginBottom: 0 }}>
-              <strong>Double-NAT Detected:</strong> Router WAN IP (<code className="mono">{upnpRouter.externalIp}</code>) is a private address behind an upstream modem/router. Enable Bridge Mode on the upstream device or forward ports on both routers.
+              <strong>Double-NAT Detected:</strong> Router WAN IP (<code className="mono">{upnpRouter.externalIp}</code>
+              ) is a private address behind an upstream modem/router. Enable Bridge Mode on the upstream device or
+              forward ports on both routers.
             </div>
           )}
 
@@ -643,7 +667,9 @@ export function NetworkingIntegrationsTab({
         </div>
         <div className="panel-body">
           <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-secondary)' }}>
-            Controls which IP addresses may reach the ServerForge dashboard (port <code className="mono">3000</code>). Public internet IPs are blocked by default even if port 3000 is ever accidentally exposed. Localhost (<code className="mono">127.0.0.1</code>) is always permitted so you can never lock yourself out.
+            Controls which IP addresses may reach the ServerForge dashboard (port <code className="mono">3000</code>).
+            Public internet IPs are blocked by default even if port 3000 is ever accidentally exposed. Localhost (
+            <code className="mono">127.0.0.1</code>) is always permitted so you can never lock yourself out.
           </p>
           <div className="form-grid">
             <div className="field">

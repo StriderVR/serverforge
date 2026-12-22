@@ -29,12 +29,7 @@ function formatDownloads(n: number): string {
   return String(n);
 }
 
-export function ArkModsTab({
-  instanceId,
-  isRunning,
-  onChanged,
-  onToast,
-}: ArkModsTabProps) {
+export function ArkModsTab({ instanceId, isRunning, onChanged, onToast }: ArkModsTabProps) {
   const [data, setData] = useState<ArkModsResponse | null>(null);
   const [orderedMods, setOrderedMods] = useState<ArkModEntry[]>([]);
   const [autoManaged, setAutoManaged] = useState(false);
@@ -198,7 +193,8 @@ export function ArkModsTab({
               <Package size={16} /> ARK: ASA Crossplay Mod Load Order
             </h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Add, remove, and reorder CurseForge ARK: Survival Ascended mods. Order matters — first mod loads highest priority.
+              Add, remove, and reorder CurseForge ARK: Survival Ascended mods. Order matters — first mod loads highest
+              priority.
             </p>
           </div>
           <div className="btn-row">
@@ -214,12 +210,7 @@ export function ArkModsTab({
               <Save size={14} /> {saving ? 'Saving...' : dirty ? 'Save Mod Order' : 'Saved'}
             </button>
             {isRunning && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={saving}
-                onClick={() => void handleSave(true)}
-              >
+              <button type="button" className="btn btn-sm" disabled={saving} onClick={() => void handleSave(true)}>
                 <RotateCw size={14} /> Save &amp; Restart
               </button>
             )}
@@ -247,8 +238,7 @@ export function ArkModsTab({
             description="Automatically lets ArkAscendedServer.exe download & keep CurseForge crossplay mods updated on startup."
           />
           <div style={{ fontSize: 12 }} className="muted">
-            Launch flags preview:{' '}
-            <code className="mono">{liveArgsPreview || '(no mod flags — vanilla server)'}</code>
+            Launch flags preview: <code className="mono">{liveArgsPreview || '(no mod flags — vanilla server)'}</code>
           </div>
         </div>
 
@@ -307,7 +297,13 @@ export function ArkModsTab({
                         ID: {mod.id}
                       </code>
                       {mod.websiteUrl && (
-                        <a href={mod.websiteUrl} target="_blank" rel="noreferrer" className="muted" title="Open on CurseForge">
+                        <a
+                          href={mod.websiteUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="muted"
+                          title="Open on CurseForge"
+                        >
                           <ExternalLink size={12} />
                         </a>
                       )}
@@ -368,7 +364,8 @@ export function ArkModsTab({
 
         {data && !data.hasCurseForgeApiKey && (
           <div className="alert alert-info" style={{ marginBottom: 12, fontSize: 12.5 }}>
-            No CurseForge Core API key is configured yet. Add your free key in <strong>Settings -&gt; General</strong> to enable search, or paste numeric Mod IDs directly into the field above.
+            No CurseForge Core API key is configured yet. Add your free key in <strong>Settings -&gt; General</strong>{' '}
+            to enable search, or paste numeric Mod IDs directly into the field above.
           </div>
         )}
 
@@ -380,11 +377,7 @@ export function ArkModsTab({
             onChange={(e) => setSearchQuery(e.target.value)}
             disabled={!data?.hasCurseForgeApiKey || searching}
           />
-          <button
-            type="submit"
-            className="btn btn-primary btn-sm"
-            disabled={!data?.hasCurseForgeApiKey || searching}
-          >
+          <button type="submit" className="btn btn-primary btn-sm" disabled={!data?.hasCurseForgeApiKey || searching}>
             <Search size={14} /> {searching ? 'Searching...' : 'Search'}
           </button>
         </form>

@@ -52,10 +52,7 @@ export class IniConfigAdapter implements ConfigFormatAdapter {
     for (const field of fields) {
       const { section, prop } = parseIniFieldKey(field.key);
       const lookupKey = prop.toLowerCase();
-      const rawValue =
-        section === null
-          ? rootKeys.get(lookupKey)
-          : sections.get(section.toLowerCase())?.get(lookupKey);
+      const rawValue = section === null ? rootKeys.get(lookupKey) : sections.get(section.toLowerCase())?.get(lookupKey);
       values[field.key] = coerceFieldValue(rawValue, field);
     }
     return values;
@@ -91,8 +88,7 @@ export class IniConfigAdapter implements ConfigFormatAdapter {
     const visitedSections = new Set<string>();
 
     const flushPendingForCurrentSection = () => {
-      const pending =
-        currentSection === null ? rootUpdates : sectionUpdates.get(currentSection)?.entries;
+      const pending = currentSection === null ? rootUpdates : sectionUpdates.get(currentSection)?.entries;
       if (!pending || pending.size === 0) return;
 
       // Insert right before trailing blank lines of the section
@@ -133,8 +129,7 @@ export class IniConfigAdapter implements ConfigFormatAdapter {
 
       const rawKey = line.slice(0, eqIdx).trim();
       const lookup = rawKey.toLowerCase();
-      const targetMap =
-        currentSection === null ? rootUpdates : sectionUpdates.get(currentSection)?.entries;
+      const targetMap = currentSection === null ? rootUpdates : sectionUpdates.get(currentSection)?.entries;
       const replacement = targetMap?.get(lookup);
       if (replacement) {
         const leadingWs = line.match(/^(\s*)/)?.[1] ?? '';

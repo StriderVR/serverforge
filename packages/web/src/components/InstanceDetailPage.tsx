@@ -252,8 +252,7 @@ export function InstanceDetailPage({
           FACTORIO_SOURCE: String(data.config.FACTORIO_SOURCE ?? ''),
           FACTORIO_USERNAME: String(data.config.FACTORIO_USERNAME ?? ''),
           FACTORIO_TOKEN: String(data.config.FACTORIO_TOKEN ?? ''),
-          FACTORIO_EDITION:
-            String(data.config.FACTORIO_EDITION ?? 'alpha') === 'expansion' ? 'expansion' : 'alpha',
+          FACTORIO_EDITION: String(data.config.FACTORIO_EDITION ?? 'alpha') === 'expansion' ? 'expansion' : 'alpha',
         });
         setFactorioDirty(false);
         const mergedPorts: Record<string, number> = {};
@@ -373,13 +372,7 @@ export function InstanceDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [
-    instanceId,
-    detail?.status,
-    detail?.memoryLimitMb,
-    detail?.stats?.memoryMb,
-    detail?.stats?.playerCount,
-  ]);
+  }, [instanceId, detail?.status, detail?.memoryLimitMb, detail?.stats?.memoryMb, detail?.stats?.playerCount]);
 
   const isStatusTransition =
     detail?.status === 'installing' || detail?.status === 'starting' || detail?.status === 'stopping';
@@ -629,7 +622,10 @@ export function InstanceDetailPage({
     if (!detail) return null;
     const effectiveCores = Math.max(1, metrics?.dockerCpuCores ?? metrics?.cpuCores ?? 4);
     const osReserveCores = Math.min(effectiveCores, metrics?.cpuReservedForOsCores ?? 1);
-    const usableBudget = Math.max(0.5, metrics?.usableCpuBudgetCores ?? Number((effectiveCores - osReserveCores).toFixed(2)));
+    const usableBudget = Math.max(
+      0.5,
+      metrics?.usableCpuBudgetCores ?? Number((effectiveCores - osReserveCores).toFixed(2))
+    );
     const isRunningNow = detail.status === 'running' || detail.status === 'starting';
     const budgetInstances = allInstances.length > 0 ? allInstances : [detail];
     const currentLimit = detail.cpuLimitCores ?? null;
@@ -653,9 +649,7 @@ export function InstanceDetailPage({
 
     const otherActiveDocker = budgetInstances.filter(
       (inst) =>
-        inst.id !== detail.id &&
-        inst.runtime === 'docker' &&
-        (inst.status === 'running' || inst.status === 'starting')
+        inst.id !== detail.id && inst.runtime === 'docker' && (inst.status === 'running' || inst.status === 'starting')
     );
 
     const priorityOptions: Array<{ value: CpuPriority; label: string; desc: string }> = [
@@ -716,16 +710,14 @@ export function InstanceDetailPage({
               </span>
             </div>
             <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
-              Hard cap enforces CFS bandwidth quota (<span className="mono">{formatCpuLimitSummary(editCpuLimitCores, editCpuPriority)}</span>); priority sets contention weight out of {effectiveCores} usable host vCPUs.
+              Hard cap enforces CFS bandwidth quota (
+              <span className="mono">{formatCpuLimitSummary(editCpuLimitCores, editCpuPriority)}</span>); priority sets
+              contention weight out of {effectiveCores} usable host vCPUs.
             </div>
           </div>
 
           {mode === 'live' && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setShowLiveCpuTuner(false)}
-            >
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowLiveCpuTuner(false)}>
               Close
             </button>
           )}
@@ -745,9 +737,7 @@ export function InstanceDetailPage({
                   disabled={savingCpuLive || busy}
                   className={`btn btn-sm ${selected ? 'btn-primary' : 'btn-ghost'}`}
                   style={
-                    selected
-                      ? undefined
-                      : { border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }
+                    selected ? undefined : { border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }
                   }
                   onClick={() => setEditCpuLimitCores(preset.value)}
                 >
@@ -760,11 +750,16 @@ export function InstanceDetailPage({
 
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <label htmlFor={`cpu-limit-input-${mode}`} style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <label
+              htmlFor={`cpu-limit-input-${mode}`}
+              style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}
+            >
               Hard CPU Core Cap
             </label>
             <span className="mono" style={{ fontSize: 12, color: 'var(--text-primary)' }}>
-              {editCpuLimitCores !== null ? `${formatCpuCoresValue(editCpuLimitCores)} max` : `Unlimited (up to ${effectiveCores} vCPUs)`}
+              {editCpuLimitCores !== null
+                ? `${formatCpuCoresValue(editCpuLimitCores)} max`
+                : `Unlimited (up to ${effectiveCores} vCPUs)`}
             </span>
           </div>
           <div className="cpu-slider-row">
@@ -879,9 +874,7 @@ export function InstanceDetailPage({
               })}
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-              {activeSharesList
-                .map((s) => `${s.name}: ${Math.round((s.shares / totalShares) * 100)}%`)
-                .join(' · ')}
+              {activeSharesList.map((s) => `${s.name}: ${Math.round((s.shares / totalShares) * 100)}%`).join(' · ')}
             </div>
           </div>
         )}
@@ -1019,11 +1012,7 @@ export function InstanceDetailPage({
     }
   }, [metrics?.runtimesAvailable?.mock]);
 
-  const needsDockerSetupCheck = Boolean(
-    detail &&
-      detail.runtime === 'docker' &&
-      !metrics?.runtimesAvailable?.mock
-  );
+  const needsDockerSetupCheck = Boolean(detail && detail.runtime === 'docker' && !metrics?.runtimesAvailable?.mock);
 
   useEffect(() => {
     if (!needsDockerSetupCheck) return;
@@ -1199,16 +1188,10 @@ export function InstanceDetailPage({
                       onToast?.('info', 'No leftover crash or temp files found.');
                     } else {
                       const mb = (res.reclaimedBytes / (1024 * 1024)).toFixed(2);
-                      onToast?.(
-                        'success',
-                        `Removed ${res.removedCount} crash/temp file(s) and reclaimed ${mb} MB.`
-                      );
+                      onToast?.('success', `Removed ${res.removedCount} crash/temp file(s) and reclaimed ${mb} MB.`);
                     }
                   } catch (err) {
-                    onToast?.(
-                      'error',
-                      err instanceof Error ? err.message : 'Unable to clean temp files.'
-                    );
+                    onToast?.('error', err instanceof Error ? err.message : 'Unable to clean temp files.');
                   }
                 }}
               >
@@ -1248,11 +1231,7 @@ export function InstanceDetailPage({
               onClick={() => setShowUpdatePanel((v) => !v)}
             >
               <ArrowUpCircle size={14} />
-              {updatingServer
-                ? 'Updating...'
-                : updateCheck.updateAvailable
-                  ? 'Update Available'
-                  : 'Update Server'}
+              {updatingServer ? 'Updating...' : updateCheck.updateAvailable ? 'Update Available' : 'Update Server'}
             </button>
           )}
         </div>
@@ -1271,9 +1250,7 @@ export function InstanceDetailPage({
           }}
         >
           <div style={{ minWidth: 0, flex: '1 1 260px' }}>
-            <div style={{ fontWeight: 600 }}>
-              🚩 Flagged for Admin Review by {detail.flag.flaggedBy}
-            </div>
+            <div style={{ fontWeight: 600 }}>🚩 Flagged for Admin Review by {detail.flag.flaggedBy}</div>
             <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2, overflowWrap: 'anywhere' }}>
               {detail.flag.reason}
             </div>
@@ -1364,11 +1341,7 @@ export function InstanceDetailPage({
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
               <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={updateBackup}
-                  onChange={(e) => setUpdateBackup(e.target.checked)}
-                />
+                <input type="checkbox" checked={updateBackup} onChange={(e) => setUpdateBackup(e.target.checked)} />
                 <span>Create automatic pre-update safety backup before modifying server files (Recommended)</span>
               </label>
               {!isStopped && (
@@ -1454,7 +1427,7 @@ export function InstanceDetailPage({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {(detail.connectionMode === 'invite_code' || detail.connectionMode === 'crossplay') ? (
+          {detail.connectionMode === 'invite_code' || detail.connectionMode === 'crossplay' ? (
             <button
               type="button"
               className="copy-address"
@@ -1474,8 +1447,9 @@ export function InstanceDetailPage({
               }}
             >
               <span>
-                {detail.joinCodeLabel ?? (detail.connectionMode === 'crossplay' ? 'Crossplay Join Code' : 'Invite Code')}:{' '}
-                {detail.liveJoinCode ?? (isRunning ? 'Waiting for code…' : 'Start server to reveal')}
+                {detail.joinCodeLabel ??
+                  (detail.connectionMode === 'crossplay' ? 'Crossplay Join Code' : 'Invite Code')}
+                : {detail.liveJoinCode ?? (isRunning ? 'Waiting for code…' : 'Start server to reveal')}
               </span>
               {detail.liveJoinCode && (copied ? <Check size={13} color="var(--status-online)" /> : <Copy size={13} />)}
             </button>
@@ -1493,8 +1467,10 @@ export function InstanceDetailPage({
               }}
             >
               <span>
-                {detail.connectionMode === 'crossplay' ? 'PC Direct' : `Join (${formatHostSourceLabel(detail.publicHostSource)})`}:{' '}
-                {detail.joinAddress}
+                {detail.connectionMode === 'crossplay'
+                  ? 'PC Direct'
+                  : `Join (${formatHostSourceLabel(detail.publicHostSource)})`}
+                : {detail.joinAddress}
               </span>
               {copied ? <Check size={13} color="var(--status-online)" /> : <Copy size={13} />}
             </button>
@@ -1526,10 +1502,19 @@ export function InstanceDetailPage({
             </span>
           </span>
           {isRunning && detail.stats?.satisfactory && (
-            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'inline-flex', gap: 10, flexWrap: 'wrap' }}>
+            <span
+              style={{
+                fontSize: 12.5,
+                color: 'var(--text-secondary)',
+                display: 'inline-flex',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
               {detail.stats.satisfactory.sessionName && (
                 <span>
-                  Session: <strong style={{ color: 'var(--text-primary)' }}>{detail.stats.satisfactory.sessionName}</strong>
+                  Session:{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>{detail.stats.satisfactory.sessionName}</strong>
                 </span>
               )}
               {detail.stats.playerCount !== null && (
@@ -1542,7 +1527,10 @@ export function InstanceDetailPage({
               )}
               {detail.stats.satisfactory.tickRate !== null && (
                 <span className="tabular">
-                  Tick: <strong style={{ color: 'var(--text-primary)' }}>{detail.stats.satisfactory.tickRate.toFixed(1)} TPS</strong>
+                  Tick:{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {detail.stats.satisfactory.tickRate.toFixed(1)} TPS
+                  </strong>
                 </span>
               )}
               {detail.stats.satisfactory.gamePhase && (
@@ -1568,7 +1556,9 @@ export function InstanceDetailPage({
             <button
               className="btn btn-sm"
               disabled={busy}
-              onClick={() => runAction(() => api.promoteLease(detail.id), 'Removed idle auto-shutdown (now permanent).')}
+              onClick={() =>
+                runAction(() => api.promoteLease(detail.id), 'Removed idle auto-shutdown (now permanent).')
+              }
             >
               Make Permanent
             </button>
@@ -1576,323 +1566,318 @@ export function InstanceDetailPage({
         )}
       </div>
 
-      {isRunning && (() => {
-        const stats = detail.stats;
-        const usedMb = stats?.memoryMb ?? 0;
-        const cacheMb = stats?.memoryCacheMb ?? 0;
-        const limitMb = Math.max(1, detail.memoryLimitMb);
-        const ramPct = usedMb > 0 ? Math.min(100, Math.round((usedMb / limitMb) * 100)) : 0;
-        const cachePct =
-          cacheMb > 0 ? Math.min(Math.max(0, 100 - ramPct), Math.round((cacheMb / limitMb) * 100)) : 0;
-        const ramColor = ramPct >= 90 ? '#f87171' : ramPct >= 75 ? '#fbbf24' : 'var(--status-online)';
-        const isMc = isMinecraftGameId(detail.gameId);
-        const mcHeap =
-          detail.runtime === 'docker' && isMc
-            ? computeDockerMinecraftHeapMb(detail.memoryLimitMb, detail.gameId)
-            : null;
-        const ramBarTitle =
-          usedMb > 0
-            ? `Active RAM: ${(usedMb / 1024).toFixed(2)} GB (${ramPct}%)${
-                cacheMb > 0 ? ` • Linux page cache: ${(cacheMb / 1024).toFixed(2)} GB (excluded from usage)` : ''
-              }`
-            : 'Measuring live container RAM usage';
-        const uptimeSec = stats?.uptimeSeconds ?? 0;
-        const uptimeLabel =
-          uptimeSec >= 3600
-            ? `${Math.floor(uptimeSec / 3600)}h ${Math.floor((uptimeSec % 3600) / 60)}m`
-            : uptimeSec >= 60
-              ? `${Math.floor(uptimeSec / 60)}m`
-              : `${uptimeSec}s`;
+      {isRunning &&
+        (() => {
+          const stats = detail.stats;
+          const usedMb = stats?.memoryMb ?? 0;
+          const cacheMb = stats?.memoryCacheMb ?? 0;
+          const limitMb = Math.max(1, detail.memoryLimitMb);
+          const ramPct = usedMb > 0 ? Math.min(100, Math.round((usedMb / limitMb) * 100)) : 0;
+          const cachePct = cacheMb > 0 ? Math.min(Math.max(0, 100 - ramPct), Math.round((cacheMb / limitMb) * 100)) : 0;
+          const ramColor = ramPct >= 90 ? '#f87171' : ramPct >= 75 ? '#fbbf24' : 'var(--status-online)';
+          const isMc = isMinecraftGameId(detail.gameId);
+          const mcHeap =
+            detail.runtime === 'docker' && isMc
+              ? computeDockerMinecraftHeapMb(detail.memoryLimitMb, detail.gameId)
+              : null;
+          const ramBarTitle =
+            usedMb > 0
+              ? `Active RAM: ${(usedMb / 1024).toFixed(2)} GB (${ramPct}%)${
+                  cacheMb > 0 ? ` • Linux page cache: ${(cacheMb / 1024).toFixed(2)} GB (excluded from usage)` : ''
+                }`
+              : 'Measuring live container RAM usage';
+          const uptimeSec = stats?.uptimeSeconds ?? 0;
+          const uptimeLabel =
+            uptimeSec >= 3600
+              ? `${Math.floor(uptimeSec / 3600)}h ${Math.floor((uptimeSec % 3600) / 60)}m`
+              : uptimeSec >= 60
+                ? `${Math.floor(uptimeSec / 60)}m`
+                : `${uptimeSec}s`;
 
-        return (
-          <div
-            className="panel panel-body tabular"
-            style={{
-              marginBottom: 18,
-              padding: '12px 16px',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-              gap: 14,
-              alignItems: 'center',
-            }}
-          >
-            <div>
-              <div
-                className="meta-cell-label"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <MemoryStick size={12} /> Server RAM
-                  <PendingRamBadge
-                    currentMemoryMb={detail.memoryLimitMb}
-                    pendingMemoryMb={detail.pendingMemoryMb}
-                  />
-                </span>
-                {usedMb > 0 && (
-                  <span style={{ fontWeight: 600, color: ramPct >= 75 ? ramColor : 'var(--text-secondary)' }}>
-                    {ramPct}%
-                  </span>
-                )}
-              </div>
-              <div className="meta-cell-val" style={{ marginTop: 2 }}>
-                {usedMb > 0
-                  ? `${(usedMb / 1024).toFixed(2)} / ${(limitMb / 1024).toFixed(0)} GB`
-                  : `Measuring... (cap ${(limitMb / 1024).toFixed(0)} GB)`}
-              </div>
-              <div
-                title={ramBarTitle}
-                style={{
-                  marginTop: 6,
-                  height: 5,
-                  borderRadius: 999,
-                  background: 'rgba(148, 163, 184, 0.2)',
-                  overflow: 'hidden',
-                  display: 'flex',
-                }}
-              >
+          return (
+            <div
+              className="panel panel-body tabular"
+              style={{
+                marginBottom: 18,
+                padding: '12px 16px',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                gap: 14,
+                alignItems: 'center',
+              }}
+            >
+              <div>
                 <div
+                  className="meta-cell-label"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <MemoryStick size={12} /> Server RAM
+                    <PendingRamBadge currentMemoryMb={detail.memoryLimitMb} pendingMemoryMb={detail.pendingMemoryMb} />
+                  </span>
+                  {usedMb > 0 && (
+                    <span style={{ fontWeight: 600, color: ramPct >= 75 ? ramColor : 'var(--text-secondary)' }}>
+                      {ramPct}%
+                    </span>
+                  )}
+                </div>
+                <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                  {usedMb > 0
+                    ? `${(usedMb / 1024).toFixed(2)} / ${(limitMb / 1024).toFixed(0)} GB`
+                    : `Measuring... (cap ${(limitMb / 1024).toFixed(0)} GB)`}
+                </div>
+                <div
+                  title={ramBarTitle}
                   style={{
-                    width: `${ramPct}%`,
-                    height: '100%',
-                    background: ramColor,
-                    transition: 'width 0.3s ease',
+                    marginTop: 6,
+                    height: 5,
+                    borderRadius: 999,
+                    background: 'rgba(148, 163, 184, 0.2)',
+                    overflow: 'hidden',
+                    display: 'flex',
                   }}
-                />
-                {cachePct > 0 && (
+                >
                   <div
                     style={{
-                      width: `${cachePct}%`,
+                      width: `${ramPct}%`,
                       height: '100%',
-                      background: 'rgba(148, 163, 184, 0.35)',
+                      background: ramColor,
                       transition: 'width 0.3s ease',
                     }}
                   />
-                )}
-              </div>
-              {detail.runtime === 'docker' && cacheMb > 0 && (
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 5 }}>
-                  Page cache: {(cacheMb / 1024).toFixed(2)} GB (excluded)
-                </div>
-              )}
-              {mcHeap && (
-                <div
-                  style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}
-                  title={`INIT_MEMORY=${mcHeap.initHeapMb}M • MAX_MEMORY=${mcHeap.maxHeapMb}M (${mcHeap.overheadMb}M container off-heap headroom; applied on container start/restart)`}
-                >
-                  JVM Heap:{' '}
-                  {(mcHeap.initHeapMb / 1024).toFixed(mcHeap.initHeapMb % 1024 === 0 ? 0 : 1)}–
-                  {(mcHeap.maxHeapMb / 1024).toFixed(1)} GB (
-                  {(mcHeap.overheadMb / 1024).toFixed(2).replace(/\.00$/, '')} GB off-heap headroom)
-                </div>
-              )}
-              {ramAdvisor && (
-                <div
-                  style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 5 }}
-                  title={ramAdvisor.reasons.join(' • ')}
-                >
-                  Est. needed:{' '}
-                  <strong style={{ color: ramAdvisor.needsIncrease ? '#fbbf24' : 'var(--text-secondary)' }}>
-                    {Math.round(
-                      (((ramAdvisor.canLower && ramAdvisor.suggestedLowerLimitMb
-                        ? ramAdvisor.suggestedLowerLimitMb
-                        : ramAdvisor.recommendedLimitMb) /
-                        1024) *
-                        10)
-                    ) / 10}{' '}
-                    GB
-                  </strong>
-                  {ramAdvisor.reasons[0] ? ` · ${ramAdvisor.reasons[0]}` : ''}
-                </div>
-              )}
-              {ramAdvisor && (ramAdvisor.needsIncrease || (ramAdvisor.canLower && ramAdvisor.suggestedLowerLimitMb)) ? (
-                <AdvisorRamActions
-                  ramAdvisor={ramAdvisor}
-                  pendingMemoryMb={detail.pendingMemoryMb}
-                  busy={busy}
-                  savingPending={savingPendingRam}
-                  applyingNow={increasingRam}
-                  onQueueForNextRestart={(targetMb) => void handleQueuePendingRam(targetMb)}
-                  onApplyAndRestartNow={(targetMb) => void handleIncreaseRam(targetMb)}
-                />
-              ) : (
-                (isMc ? ramPct >= 95 : ramPct >= 85) && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{
-                      marginTop: 7,
-                      padding: '2px 8px',
-                      fontSize: 11.5,
-                      borderColor: ramColor,
-                      color: ramColor,
-                    }}
-                    onClick={() => setTab('config')}
-                  >
-                    Near RAM cap — Increase in Config
-                  </button>
-                )
-              )}
-              {ramAdvisor?.signals.javaGcWarning && (
-                <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 4 }}>
-                  Note: Java heaps above 16 GB can cause occasional GC pause spikes.
-                </div>
-              )}
-            </div>
-
-            {(() => {
-              const effectiveHostCores = Math.max(1, metrics?.dockerCpuCores ?? metrics?.cpuCores ?? 4);
-              const cpuMetrics = stats
-                ? computeCpuUsageMetrics({
-                    cpuPercent: stats.cpuPercent,
-                    cpuLimitCores: detail.cpuLimitCores,
-                    effectiveHostCores,
-                    runtime: detail.runtime,
-                  })
-                : null;
-              const cpuColor =
-                cpuMetrics?.tone === 'danger'
-                  ? '#f87171'
-                  : cpuMetrics?.tone === 'warn'
-                    ? '#fbbf24'
-                    : 'var(--status-online)';
-              const priority = detail.cpuPriority ?? 'normal';
-              return (
-                <div>
-                  <div
-                    className="meta-cell-label"
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      <Cpu size={12} /> Server CPU
-                    </span>
-                    {detail.runtime === 'docker' && (
-                      <span
-                        style={{
-                          fontSize: 10.5,
-                          padding: '1px 6px',
-                          borderRadius: 999,
-                          background:
-                            priority === 'high'
-                              ? 'var(--accent-soft)'
-                              : priority === 'low'
-                                ? 'rgba(251, 191, 36, 0.14)'
-                                : 'rgba(148, 163, 184, 0.14)',
-                          color:
-                            priority === 'high'
-                              ? 'var(--accent)'
-                              : priority === 'low'
-                                ? '#fbbf24'
-                                : 'var(--text-secondary)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {CPU_PRIORITY_LABELS[priority]} Priority
-                      </span>
-                    )}
-                  </div>
-                  <div className="meta-cell-val" style={{ marginTop: 2 }}>
-                    {cpuMetrics
-                      ? cpuMetrics.headline
-                      : detail.runtime === 'docker'
-                        ? `Measuring... (${formatCpuLimitSummary(detail.cpuLimitCores)})`
-                        : '—'}
-                  </div>
-                  {cpuMetrics && (
+                  {cachePct > 0 && (
                     <div
                       style={{
-                        marginTop: 6,
-                        height: 5,
-                        borderRadius: 999,
-                        background: 'rgba(148, 163, 184, 0.2)',
-                        overflow: 'hidden',
+                        width: `${cachePct}%`,
+                        height: '100%',
+                        background: 'rgba(148, 163, 184, 0.35)',
+                        transition: 'width 0.3s ease',
                       }}
+                    />
+                  )}
+                </div>
+                {detail.runtime === 'docker' && cacheMb > 0 && (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 5 }}>
+                    Page cache: {(cacheMb / 1024).toFixed(2)} GB (excluded)
+                  </div>
+                )}
+                {mcHeap && (
+                  <div
+                    style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}
+                    title={`INIT_MEMORY=${mcHeap.initHeapMb}M • MAX_MEMORY=${mcHeap.maxHeapMb}M (${mcHeap.overheadMb}M container off-heap headroom; applied on container start/restart)`}
+                  >
+                    JVM Heap: {(mcHeap.initHeapMb / 1024).toFixed(mcHeap.initHeapMb % 1024 === 0 ? 0 : 1)}–
+                    {(mcHeap.maxHeapMb / 1024).toFixed(1)} GB (
+                    {(mcHeap.overheadMb / 1024).toFixed(2).replace(/\.00$/, '')} GB off-heap headroom)
+                  </div>
+                )}
+                {ramAdvisor && (
+                  <div
+                    style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 5 }}
+                    title={ramAdvisor.reasons.join(' • ')}
+                  >
+                    Est. needed:{' '}
+                    <strong style={{ color: ramAdvisor.needsIncrease ? '#fbbf24' : 'var(--text-secondary)' }}>
+                      {Math.round(
+                        ((ramAdvisor.canLower && ramAdvisor.suggestedLowerLimitMb
+                          ? ramAdvisor.suggestedLowerLimitMb
+                          : ramAdvisor.recommendedLimitMb) /
+                          1024) *
+                          10
+                      ) / 10}{' '}
+                      GB
+                    </strong>
+                    {ramAdvisor.reasons[0] ? ` · ${ramAdvisor.reasons[0]}` : ''}
+                  </div>
+                )}
+                {ramAdvisor &&
+                (ramAdvisor.needsIncrease || (ramAdvisor.canLower && ramAdvisor.suggestedLowerLimitMb)) ? (
+                  <AdvisorRamActions
+                    ramAdvisor={ramAdvisor}
+                    pendingMemoryMb={detail.pendingMemoryMb}
+                    busy={busy}
+                    savingPending={savingPendingRam}
+                    applyingNow={increasingRam}
+                    onQueueForNextRestart={(targetMb) => void handleQueuePendingRam(targetMb)}
+                    onApplyAndRestartNow={(targetMb) => void handleIncreaseRam(targetMb)}
+                  />
+                ) : (
+                  (isMc ? ramPct >= 95 : ramPct >= 85) && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        marginTop: 7,
+                        padding: '2px 8px',
+                        fontSize: 11.5,
+                        borderColor: ramColor,
+                        color: ramColor,
+                      }}
+                      onClick={() => setTab('config')}
                     >
+                      Near RAM cap — Increase in Config
+                    </button>
+                  )
+                )}
+                {ramAdvisor?.signals.javaGcWarning && (
+                  <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 4 }}>
+                    Note: Java heaps above 16 GB can cause occasional GC pause spikes.
+                  </div>
+                )}
+              </div>
+
+              {(() => {
+                const effectiveHostCores = Math.max(1, metrics?.dockerCpuCores ?? metrics?.cpuCores ?? 4);
+                const cpuMetrics = stats
+                  ? computeCpuUsageMetrics({
+                      cpuPercent: stats.cpuPercent,
+                      cpuLimitCores: detail.cpuLimitCores,
+                      effectiveHostCores,
+                      runtime: detail.runtime,
+                    })
+                  : null;
+                const cpuColor =
+                  cpuMetrics?.tone === 'danger'
+                    ? '#f87171'
+                    : cpuMetrics?.tone === 'warn'
+                      ? '#fbbf24'
+                      : 'var(--status-online)';
+                const priority = detail.cpuPriority ?? 'normal';
+                return (
+                  <div>
+                    <div
+                      className="meta-cell-label"
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <Cpu size={12} /> Server CPU
+                      </span>
+                      {detail.runtime === 'docker' && (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            background:
+                              priority === 'high'
+                                ? 'var(--accent-soft)'
+                                : priority === 'low'
+                                  ? 'rgba(251, 191, 36, 0.14)'
+                                  : 'rgba(148, 163, 184, 0.14)',
+                            color:
+                              priority === 'high'
+                                ? 'var(--accent)'
+                                : priority === 'low'
+                                  ? '#fbbf24'
+                                  : 'var(--text-secondary)',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {CPU_PRIORITY_LABELS[priority]} Priority
+                        </span>
+                      )}
+                    </div>
+                    <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                      {cpuMetrics
+                        ? cpuMetrics.headline
+                        : detail.runtime === 'docker'
+                          ? `Measuring... (${formatCpuLimitSummary(detail.cpuLimitCores)})`
+                          : '—'}
+                    </div>
+                    {cpuMetrics && (
                       <div
                         style={{
-                          width: `${cpuMetrics.barPercent}%`,
-                          height: '100%',
-                          background: cpuColor,
+                          marginTop: 6,
+                          height: 5,
                           borderRadius: 999,
-                          transition: 'width 0.3s ease',
+                          background: 'rgba(148, 163, 184, 0.2)',
+                          overflow: 'hidden',
                         }}
-                      />
+                      >
+                        <div
+                          style={{
+                            width: `${cpuMetrics.barPercent}%`,
+                            height: '100%',
+                            background: cpuColor,
+                            borderRadius: 999,
+                            transition: 'width 0.3s ease',
+                          }}
+                        />
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color: cpuMetrics?.throttled ? '#f87171' : 'var(--text-muted)',
+                        marginTop: 4,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>
+                        {cpuMetrics
+                          ? cpuMetrics.subtitle
+                          : detail.runtime === 'docker'
+                            ? formatCpuLimitSummary(detail.cpuLimitCores, priority)
+                            : 'Live process-tree usage'}
+                      </span>
+                      {detail.runtime === 'docker' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          onClick={() => setShowLiveCpuTuner((prev) => !prev)}
+                        >
+                          {showLiveCpuTuner ? 'Hide Tuner' : 'Tune CPU Live'}
+                        </button>
+                      )}
                     </div>
-                  )}
+                  </div>
+                );
+              })()}
+
+              <div>
+                <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Users size={12} /> Players Online
+                </div>
+                <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                  {stats && stats.playerCount !== null && stats.playerCount !== undefined
+                    ? `${stats.playerCount} / ${stats.maxPlayers ?? '?'}`
+                    : 'Online'}
+                </div>
+                {stats?.players && stats.players.length > 0 && (
                   <div
                     style={{
                       fontSize: 11.5,
-                      color: cpuMetrics?.throttled ? '#f87171' : 'var(--text-muted)',
-                      marginTop: 4,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 6,
-                      flexWrap: 'wrap',
+                      color: 'var(--text-muted)',
+                      marginTop: 3,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
                     }}
+                    title={stats.players.join(', ')}
                   >
-                    <span>
-                      {cpuMetrics
-                        ? cpuMetrics.subtitle
-                        : detail.runtime === 'docker'
-                          ? formatCpuLimitSummary(detail.cpuLimitCores, priority)
-                          : 'Live process-tree usage'}
-                    </span>
-                    {detail.runtime === 'docker' && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ padding: '2px 7px', fontSize: 11 }}
-                        onClick={() => setShowLiveCpuTuner((prev) => !prev)}
-                      >
-                        {showLiveCpuTuner ? 'Hide Tuner' : 'Tune CPU Live'}
-                      </button>
-                    )}
+                    {stats.players.slice(0, 4).join(', ')}
+                    {stats.players.length > 4 ? ` +${stats.players.length - 4}` : ''}
                   </div>
-                </div>
-              );
-            })()}
+                )}
+              </div>
 
-            <div>
-              <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Users size={12} /> Players Online
-              </div>
-              <div className="meta-cell-val" style={{ marginTop: 2 }}>
-                {stats && stats.playerCount !== null && stats.playerCount !== undefined
-                  ? `${stats.playerCount} / ${stats.maxPlayers ?? '?'}`
-                  : 'Online'}
-              </div>
-              {stats?.players && stats.players.length > 0 && (
-                <div
-                  style={{
-                    fontSize: 11.5,
-                    color: 'var(--text-muted)',
-                    marginTop: 3,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={stats.players.join(', ')}
-                >
-                  {stats.players.slice(0, 4).join(', ')}
-                  {stats.players.length > 4 ? ` +${stats.players.length - 4}` : ''}
+              <div>
+                <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Clock size={12} /> Uptime
                 </div>
-              )}
-            </div>
-
-            <div>
-              <div className="meta-cell-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Clock size={12} /> Uptime
-              </div>
-              <div className="meta-cell-val" style={{ marginTop: 2 }}>
-                {stats ? uptimeLabel : '—'}
-              </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                Updates every 10s
+                <div className="meta-cell-val" style={{ marginTop: 2 }}>
+                  {stats ? uptimeLabel : '—'}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>Updates every 10s</div>
               </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
 
       {isRunning && showLiveCpuTuner && detail.runtime === 'docker' && renderDockerCpuAllocationPanel('live')}
 
@@ -1924,13 +1909,9 @@ export function InstanceDetailPage({
             }}
           >
             <div>
-              <strong>
-                Smart RAM Advisor: {ramAdvisor.headline}
-              </strong>
+              <strong>Smart RAM Advisor: {ramAdvisor.headline}</strong>
               {ramAdvisor.reasons.length > 0 && (
-                <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2 }}>
-                  {ramAdvisor.reasons.join(' • ')}
-                </div>
+                <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2 }}>{ramAdvisor.reasons.join(' • ')}</div>
               )}
               {ramAdvisor.signals.javaGcWarning && (
                 <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 2 }}>
@@ -1951,57 +1932,52 @@ export function InstanceDetailPage({
                 </>
               ) : (
                 <>
-                  <ArrowUpCircle size={13} /> Set RAM to{' '}
-                  {Math.round((ramAdvisor.recommendedLimitMb / 1024) * 10) / 10} GB
+                  <ArrowUpCircle size={13} /> Set RAM to {Math.round((ramAdvisor.recommendedLimitMb / 1024) * 10) / 10}{' '}
+                  GB
                 </>
               )}
             </button>
           </div>
         )}
 
-      {!isRunning &&
-        !ramAdvisor?.needsIncrease &&
-        ramAdvisor?.canLower &&
-        ramAdvisor.suggestedLowerLimitMb && (
-          <div
-            className="alert alert-info"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              flexWrap: 'wrap',
-              marginBottom: 16,
-            }}
-          >
-            <div>
-              <strong>Smart RAM Advisor: {ramAdvisor.headline}</strong>
-              {ramAdvisor.reasons.length > 0 && (
-                <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2 }}>
-                  {ramAdvisor.reasons.join(' • ')}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={busy || increasingRam}
-              onClick={() => void handleIncreaseRam(ramAdvisor.suggestedLowerLimitMb!)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-            >
-              {increasingRam ? (
-                <>
-                  <Loader2 size={13} className="spin" /> Updating...
-                </>
-              ) : (
-                <>
-                  <ArrowDownCircle size={13} /> Lower RAM to{' '}
-                  {Math.round((ramAdvisor.suggestedLowerLimitMb / 1024) * 10) / 10} GB
-                </>
-              )}
-            </button>
+      {!isRunning && !ramAdvisor?.needsIncrease && ramAdvisor?.canLower && ramAdvisor.suggestedLowerLimitMb && (
+        <div
+          className="alert alert-info"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+            marginBottom: 16,
+          }}
+        >
+          <div>
+            <strong>Smart RAM Advisor: {ramAdvisor.headline}</strong>
+            {ramAdvisor.reasons.length > 0 && (
+              <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2 }}>{ramAdvisor.reasons.join(' • ')}</div>
+            )}
           </div>
-        )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy || increasingRam}
+            onClick={() => void handleIncreaseRam(ramAdvisor.suggestedLowerLimitMb!)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
+            {increasingRam ? (
+              <>
+                <Loader2 size={13} className="spin" /> Updating...
+              </>
+            ) : (
+              <>
+                <ArrowDownCircle size={13} /> Lower RAM to{' '}
+                {Math.round((ramAdvisor.suggestedLowerLimitMb / 1024) * 10) / 10} GB
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       {detail.runtime === 'docker' &&
         !metrics?.runtimesAvailable?.mock &&
@@ -2017,17 +1993,11 @@ export function InstanceDetailPage({
               onGlobalRefresh();
               return loadDetail(false);
             }}
-            onStartNow={() =>
-              runAction(() => api.startInstance(detail.id, { temporary: false }), 'Server started.')
-            }
+            onStartNow={() => runAction(() => api.startInstance(detail.id, { temporary: false }), 'Server started.')}
             onRebootAndResume={async () => {
               setBusy(true);
               try {
-                await api.triggerPcReboot(
-                  true,
-                  `Activating Docker & WSL2 for ${detail.name}`,
-                  [detail.id]
-                );
+                await api.triggerPcReboot(true, `Activating Docker & WSL2 for ${detail.name}`, [detail.id]);
                 onStartReconnecting?.(
                   `Restarting server PC to activate Docker & WSL2 — ${detail.name} will auto-launch once back online...`
                 );
@@ -2109,11 +2079,7 @@ export function InstanceDetailPage({
             </div>
             <div className="btn-row">
               {detail.lastCrash.logTail.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => setShowCrashTail((v) => !v)}
-                >
+                <button type="button" className="btn btn-sm" onClick={() => setShowCrashTail((v) => !v)}>
                   {showCrashTail ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                   {showCrashTail ? 'Hide Crash Tail' : `Crash Tail (${detail.lastCrash.logTail.length} lines)`}
                 </button>
@@ -2182,9 +2148,7 @@ export function InstanceDetailPage({
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                {detail.lastCrash.analysis.summary}
-              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{detail.lastCrash.analysis.summary}</div>
               {detail.lastCrash.analysis.suspectedMods.length > 0 && (
                 <div className="crash-analysis-chips">
                   <span className="crash-analysis-label">Suspected:</span>
@@ -2208,7 +2172,8 @@ export function InstanceDetailPage({
               )}
               {detail.lastCrash.analysis.requiredJavaMajor && (
                 <div style={{ fontSize: 12, color: 'hsl(38, 95%, 76%)' }}>
-                  Required Java runtime: <strong className="mono">Java {detail.lastCrash.analysis.requiredJavaMajor}</strong>
+                  Required Java runtime:{' '}
+                  <strong className="mono">Java {detail.lastCrash.analysis.requiredJavaMajor}</strong>
                 </div>
               )}
               <div className="crash-analysis-fix">
@@ -2223,17 +2188,11 @@ export function InstanceDetailPage({
       )}
 
       {message && !(message.kind === 'error' && shouldSuppressFactorioErrorAlert(message.text)) && (
-        <div
-          className={`alert ${message.kind === 'error' ? 'alert-error alert-with-actions' : 'alert-success'}`}
-        >
+        <div className={`alert ${message.kind === 'error' ? 'alert-error alert-with-actions' : 'alert-success'}`}>
           <span>{message.text}</span>
           {message.kind === 'error' && (
             <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => void handleCopyErrorText(message.text)}
-              >
+              <button type="button" className="btn btn-sm" onClick={() => void handleCopyErrorText(message.text)}>
                 {copiedErrorText ? <Check size={12} color="var(--status-online)" /> : <Copy size={12} />}
                 Copy Error
               </button>
@@ -2270,11 +2229,7 @@ export function InstanceDetailPage({
               <strong>Last Error:</strong> {detail.lastError}
             </span>
             <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => void handleCopyErrorText(detail.lastError!)}
-              >
+              <button type="button" className="btn btn-sm" onClick={() => void handleCopyErrorText(detail.lastError!)}>
                 {copiedErrorText ? <Check size={12} color="var(--status-online)" /> : <Copy size={12} />}
                 Copy Error
               </button>
@@ -2322,11 +2277,9 @@ export function InstanceDetailPage({
           onRebootAndResume={async () => {
             setBusy(true);
             try {
-              await api.triggerPcReboot(
-                true,
-                `Activating Windows Linux runtime (WSL2) for ${detail.name}`,
-                [detail.id]
-              );
+              await api.triggerPcReboot(true, `Activating Windows Linux runtime (WSL2) for ${detail.name}`, [
+                detail.id,
+              ]);
               onStartReconnecting?.(
                 `Restarting server PC to activate WSL2 — ${detail.name} will auto-download and launch once back online...`
               );
@@ -2361,10 +2314,7 @@ export function InstanceDetailPage({
           detail.gameId === 'minecraft-modrinth' ||
           detail.gameId === 'minecraft-custom') && (
           <>
-            <button
-              className={`tab-btn ${tab === 'properties' ? 'active' : ''}`}
-              onClick={() => setTab('properties')}
-            >
+            <button className={`tab-btn ${tab === 'properties' ? 'active' : ''}`} onClick={() => setTab('properties')}>
               Server Properties
             </button>
             <button className={`tab-btn ${tab === 'mods' ? 'active' : ''}`} onClick={() => setTab('mods')}>
@@ -2443,10 +2393,7 @@ export function InstanceDetailPage({
             >
               Rates, Map &amp; Cluster
             </button>
-            <button
-              className={`tab-btn ${tab === 'ark-mods' ? 'active' : ''}`}
-              onClick={() => setTab('ark-mods')}
-            >
+            <button className={`tab-btn ${tab === 'ark-mods' ? 'active' : ''}`} onClick={() => setTab('ark-mods')}>
               CurseForge Mods
             </button>
           </>
@@ -2551,11 +2498,7 @@ export function InstanceDetailPage({
               visibleLogs.map((entry, idx) => {
                 const severity = classifyConsoleLine(entry.line);
                 const severityClass =
-                  severity === 'error'
-                    ? ' terminal-line-error'
-                    : severity === 'warn'
-                      ? ' terminal-line-warn'
-                      : '';
+                  severity === 'error' ? ' terminal-line-error' : severity === 'warn' ? ' terminal-line-warn' : '';
                 return (
                   <div key={`${entry.timestamp}-${idx}`} className={`terminal-line${severityClass}`}>
                     <span className="terminal-ts tabular">{entry.timestamp.slice(11, 19)}</span>
@@ -2605,9 +2548,7 @@ export function InstanceDetailPage({
                 value={editRuntime}
                 onChange={(e) => setEditRuntime(e.target.value as RuntimeKind)}
               >
-                {template?.runtimes.docker && (
-                  <option value="docker">Docker Container</option>
-                )}
+                {template?.runtimes.docker && <option value="docker">Docker Container</option>}
                 {template?.runtimes.native && (
                   <option value="native">Local Native Process (runs directly on this PC)</option>
                 )}
@@ -2617,10 +2558,7 @@ export function InstanceDetailPage({
             <div className="field">
               <label htmlFor="edit-ram" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 RAM Cap (GB)
-                <PendingRamBadge
-                  currentMemoryMb={detail.memoryLimitMb}
-                  pendingMemoryMb={detail.pendingMemoryMb}
-                />
+                <PendingRamBadge currentMemoryMb={detail.memoryLimitMb} pendingMemoryMb={detail.pendingMemoryMb} />
               </label>
               <input
                 id="edit-ram"
@@ -2644,19 +2582,21 @@ export function InstanceDetailPage({
                   onApplyAndRestartNow={(targetMb) => void handleIncreaseRam(targetMb)}
                 />
               )}
-              {editRuntime === 'docker' && isMinecraftGameId(detail.gameId) && (() => {
-                const effectiveGb =
-                  Number.isFinite(editMemoryGb) && editMemoryGb > 0
-                    ? editMemoryGb
-                    : Math.max(1, Math.round(detail.memoryLimitMb / 1024));
-                const heap = computeDockerMinecraftHeapMb(Math.round(effectiveGb * 1024), detail.gameId);
-                return (
-                  <span className="field-hint">
-                    Docker JVM: INIT_MEMORY={heap.initHeapMb}M · MAX_MEMORY={heap.maxHeapMb}M ({heap.overheadMb}M
-                    off-heap headroom)
-                  </span>
-                );
-              })()}
+              {editRuntime === 'docker' &&
+                isMinecraftGameId(detail.gameId) &&
+                (() => {
+                  const effectiveGb =
+                    Number.isFinite(editMemoryGb) && editMemoryGb > 0
+                      ? editMemoryGb
+                      : Math.max(1, Math.round(detail.memoryLimitMb / 1024));
+                  const heap = computeDockerMinecraftHeapMb(Math.round(effectiveGb * 1024), detail.gameId);
+                  return (
+                    <span className="field-hint">
+                      Docker JVM: INIT_MEMORY={heap.initHeapMb}M · MAX_MEMORY={heap.maxHeapMb}M ({heap.overheadMb}M
+                      off-heap headroom)
+                    </span>
+                  );
+                })()}
             </div>
 
             {editRuntime === 'native' && (
@@ -2717,7 +2657,8 @@ export function InstanceDetailPage({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  CPU core caps and priority weights apply to Docker containers. Switch Execution Runtime to Docker (when available) to control per-server CPU allocation.
+                  CPU core caps and priority weights apply to Docker containers. Switch Execution Runtime to Docker
+                  (when available) to control per-server CPU allocation.
                 </div>
               )}
             </div>
@@ -2740,15 +2681,12 @@ export function InstanceDetailPage({
                 <div>
                   <strong style={{ fontSize: 13 }}>Steam Workshop Collections &amp; Mods</strong>
                   <p className="muted" style={{ margin: '3px 0 0', fontSize: 12 }}>
-                    Import Steam Workshop Collections, reorder mods, toggle Build 42 <code className="mono">\ModID</code>{' '}
-                    formatting, and manage custom <code className="mono">Map=</code> folders in the dedicated tab.
+                    Import Steam Workshop Collections, reorder mods, toggle Build 42{' '}
+                    <code className="mono">\ModID</code> formatting, and manage custom{' '}
+                    <code className="mono">Map=</code> folders in the dedicated tab.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setTab('zomboid-mods')}
-                >
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('zomboid-mods')}>
                   Open Steam Workshop Mods →
                 </button>
               </div>
@@ -2757,57 +2695,56 @@ export function InstanceDetailPage({
             {(template?.configFields ?? [])
               .filter(
                 (field) =>
-                  detail.gameId !== 'project-zomboid' ||
-                  (field.key !== 'WORKSHOP_ITEMS' && field.key !== 'MOD_IDS')
+                  detail.gameId !== 'project-zomboid' || (field.key !== 'WORKSHOP_ITEMS' && field.key !== 'MOD_IDS')
               )
               .map((field) => (
-              <div key={field.key} className="field">
-                <label htmlFor={`edit-${field.key}`}>{field.label}</label>
-                {field.type === 'select' && field.options ? (
-                  <select
-                    id={`edit-${field.key}`}
-                    className="select"
-                    disabled={!isStopped}
-                    value={String(editConfig[field.key] ?? field.default ?? '')}
-                    onChange={(e) => setEditConfig((p) => ({ ...p, [field.key]: e.target.value }))}
-                  >
-                    {field.options.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {field.key === 'FACTORIO_EDITION'
-                          ? opt === 'expansion'
-                            ? 'Space Age DLC (expansion)'
-                            : 'Base Game (alpha)'
-                          : opt}
-                      </option>
-                    ))}
-                  </select>
-                ) : field.type === 'boolean' ? (
-                  <label className="checkbox-row">
-                    <input
-                      type="checkbox"
+                <div key={field.key} className="field">
+                  <label htmlFor={`edit-${field.key}`}>{field.label}</label>
+                  {field.type === 'select' && field.options ? (
+                    <select
+                      id={`edit-${field.key}`}
+                      className="select"
                       disabled={!isStopped}
-                      checked={Boolean(editConfig[field.key])}
-                      onChange={(e) => setEditConfig((p) => ({ ...p, [field.key]: e.target.checked }))}
+                      value={String(editConfig[field.key] ?? field.default ?? '')}
+                      onChange={(e) => setEditConfig((p) => ({ ...p, [field.key]: e.target.value }))}
+                    >
+                      {field.options.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {field.key === 'FACTORIO_EDITION'
+                            ? opt === 'expansion'
+                              ? 'Space Age DLC (expansion)'
+                              : 'Base Game (alpha)'
+                            : opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : field.type === 'boolean' ? (
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        disabled={!isStopped}
+                        checked={Boolean(editConfig[field.key])}
+                        onChange={(e) => setEditConfig((p) => ({ ...p, [field.key]: e.target.checked }))}
+                      />
+                      <span>Enabled</span>
+                    </label>
+                  ) : (
+                    <input
+                      id={`edit-${field.key}`}
+                      type={field.type === 'number' ? 'number' : 'text'}
+                      className="input"
+                      disabled={!isStopped}
+                      value={String(editConfig[field.key] ?? '')}
+                      onChange={(e) =>
+                        setEditConfig((p) => ({
+                          ...p,
+                          [field.key]: field.type === 'number' ? Number(e.target.value) : e.target.value,
+                        }))
+                      }
                     />
-                    <span>Enabled</span>
-                  </label>
-                ) : (
-                  <input
-                    id={`edit-${field.key}`}
-                    type={field.type === 'number' ? 'number' : 'text'}
-                    className="input"
-                    disabled={!isStopped}
-                    value={String(editConfig[field.key] ?? '')}
-                    onChange={(e) =>
-                      setEditConfig((p) => ({
-                        ...p,
-                        [field.key]: field.type === 'number' ? Number(e.target.value) : e.target.value,
-                      }))
-                    }
-                  />
-                )}
-              </div>
-            ))}
+                  )}
+                </div>
+              ))}
 
             {(template?.ports ?? []).map((portSpec) => (
               <div className="field" key={`edit-port-${portSpec.key}`}>
@@ -2909,100 +2846,109 @@ export function InstanceDetailPage({
           ) : (
             <div className="table-scroll">
               <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Archive</th>
-                  <th>Note</th>
-                  <th>Size</th>
-                  <th>Created</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.backups.map((b) => (
-                  <tr key={b.id}>
-                    <td className="mono">{b.filename}</td>
-                    <td>{b.note || '—'}</td>
-                    <td className="tabular">
-                      {b.sizeBytes >= 1024 * 1024
-                        ? `${(b.sizeBytes / (1024 * 1024)).toFixed(2)} MB`
-                        : `${(b.sizeBytes / 1024).toFixed(1)} KB`}
-                    </td>
-                    <td className="tabular">{new Date(b.createdAt).toLocaleString()}</td>
-                    <td>
-                      <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
-                        <a
-                          className="btn btn-sm"
-                          href={api.getBackupDownloadUrl(detail.id, b.id)}
-                          download={b.filename}
-                          style={{ textDecoration: 'none' }}
-                          title="Download backup ZIP to your PC"
-                        >
-                          <Download size={12} /> Download
-                        </a>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={busy}
-                          title="Restore this snapshot (auto-creates a safety backup first)"
-                          onClick={async () => {
-                            const confirmMsg = `Restore "${detail.name}" from backup "${b.filename}"?\n\n${
-                              !isStopped ? 'The running server will be saved & stopped first. ' : ''
-                            }ServerForge will automatically create a pre-restore safety snapshot before replacing world files.`;
-                            const confirmed = onConfirm
-                              ? await onConfirm({
-                                  title: 'Restore World Backup?',
-                                  message: confirmMsg,
-                                  confirmLabel: 'Restore Snapshot',
-                                  tone: 'primary',
-                                })
-                              : window.confirm(confirmMsg);
-                            if (!confirmed) return;
-                            const ok = await runAction(
-                              () => api.restoreBackup(detail.id, b.id),
-                              `Restored "${b.filename}" (safety snapshot created before restore).`
-                            );
-                            if (ok) onToast?.('success', `Restored backup "${b.filename}".`);
-                          }}
-                        >
-                          <RotateCcw size={12} /> Restore
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger"
-                          disabled={busy}
-                          title="Delete backup from disk"
-                          onClick={async () => {
-                            const confirmed = onConfirm
-                              ? await onConfirm({
-                                  title: 'Delete Backup Archive?',
-                                  message: `Permanently delete backup "${b.filename}" from disk?`,
-                                  confirmLabel: 'Delete Backup',
-                                  tone: 'danger',
-                                })
-                              : window.confirm(`Permanently delete backup "${b.filename}"?`);
-                            if (!confirmed) return;
-                            const ok = await runAction(
-                              () => api.deleteBackup(detail.id, b.id),
-                              `Deleted backup "${b.filename}".`
-                            );
-                            if (ok) onToast?.('info', `Deleted backup "${b.filename}".`);
-                          }}
-                        >
-                          <Trash2 size={12} /> Delete
-                        </button>
-                      </div>
-                    </td>
+                <thead>
+                  <tr>
+                    <th>Archive</th>
+                    <th>Note</th>
+                    <th>Size</th>
+                    <th>Created</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
-                ))}
-              </tbody>
+                </thead>
+                <tbody>
+                  {detail.backups.map((b) => (
+                    <tr key={b.id}>
+                      <td className="mono">{b.filename}</td>
+                      <td>{b.note || '—'}</td>
+                      <td className="tabular">
+                        {b.sizeBytes >= 1024 * 1024
+                          ? `${(b.sizeBytes / (1024 * 1024)).toFixed(2)} MB`
+                          : `${(b.sizeBytes / 1024).toFixed(1)} KB`}
+                      </td>
+                      <td className="tabular">{new Date(b.createdAt).toLocaleString()}</td>
+                      <td>
+                        <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+                          <a
+                            className="btn btn-sm"
+                            href={api.getBackupDownloadUrl(detail.id, b.id)}
+                            download={b.filename}
+                            style={{ textDecoration: 'none' }}
+                            title="Download backup ZIP to your PC"
+                          >
+                            <Download size={12} /> Download
+                          </a>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={busy}
+                            title="Restore this snapshot (auto-creates a safety backup first)"
+                            onClick={async () => {
+                              const confirmMsg = `Restore "${detail.name}" from backup "${b.filename}"?\n\n${
+                                !isStopped ? 'The running server will be saved & stopped first. ' : ''
+                              }ServerForge will automatically create a pre-restore safety snapshot before replacing world files.`;
+                              const confirmed = onConfirm
+                                ? await onConfirm({
+                                    title: 'Restore World Backup?',
+                                    message: confirmMsg,
+                                    confirmLabel: 'Restore Snapshot',
+                                    tone: 'primary',
+                                  })
+                                : window.confirm(confirmMsg);
+                              if (!confirmed) return;
+                              const ok = await runAction(
+                                () => api.restoreBackup(detail.id, b.id),
+                                `Restored "${b.filename}" (safety snapshot created before restore).`
+                              );
+                              if (ok) onToast?.('success', `Restored backup "${b.filename}".`);
+                            }}
+                          >
+                            <RotateCcw size={12} /> Restore
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            disabled={busy}
+                            title="Delete backup from disk"
+                            onClick={async () => {
+                              const confirmed = onConfirm
+                                ? await onConfirm({
+                                    title: 'Delete Backup Archive?',
+                                    message: `Permanently delete backup "${b.filename}" from disk?`,
+                                    confirmLabel: 'Delete Backup',
+                                    tone: 'danger',
+                                  })
+                                : window.confirm(`Permanently delete backup "${b.filename}"?`);
+                              if (!confirmed) return;
+                              const ok = await runAction(
+                                () => api.deleteBackup(detail.id, b.id),
+                                `Deleted backup "${b.filename}".`
+                              );
+                              if (ok) onToast?.('info', `Deleted backup "${b.filename}".`);
+                            }}
+                          >
+                            <Trash2 size={12} /> Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
           )}
 
           {/* Scheduled Backups & Retention Policy (Issue #10) */}
           <div className="backup-policy-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 12,
+                flexWrap: 'wrap',
+                gap: 10,
+              }}
+            >
               <div>
                 <h3 style={{ margin: 0, fontSize: 15 }}>Scheduled Auto-Backups &amp; Retention</h3>
                 <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
@@ -3122,9 +3068,7 @@ export function InstanceDetailPage({
         </div>
       )}
 
-      {tab === 'files' && (
-        <FilesTab instanceId={detail.id} onConfirm={onConfirm} onToast={onToast} />
-      )}
+      {tab === 'files' && <FilesTab instanceId={detail.id} onConfirm={onConfirm} onToast={onToast} />}
 
       {tab === 'properties' && (
         <MinecraftPropertiesTab
@@ -3163,11 +3107,7 @@ export function InstanceDetailPage({
       {tab === 'mods' && (
         <ModsPluginsTab
           instanceId={detail.id}
-          isRunning={
-            detail.status === 'running' ||
-            detail.status === 'starting' ||
-            detail.status === 'installing'
-          }
+          isRunning={detail.status === 'running' || detail.status === 'starting' || detail.status === 'installing'}
           onConfirm={onConfirm}
           onToast={onToast}
         />

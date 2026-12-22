@@ -9,10 +9,7 @@ import {
   type SatisfactorySettingsUpdateInput,
   type ServerInstance,
 } from '@serverforge/shared';
-import {
-  SatisfactoryApiClient,
-  SatisfactoryCertMismatchError,
-} from './satisfactory-api-client.js';
+import { SatisfactoryApiClient, SatisfactoryCertMismatchError } from './satisfactory-api-client.js';
 import {
   formatUnrealBool,
   parseIniBoolean,
@@ -34,10 +31,7 @@ const NETWORK_QUALITY_BANDWIDTH: Record<number, number> = {
 };
 
 function resolveConfigDir(serverDir: string, platform: NodeJS.Platform = process.platform): string {
-  const candidates =
-    platform === 'win32'
-      ? ['WindowsServer', 'LinuxServer']
-      : ['LinuxServer', 'WindowsServer'];
+  const candidates = platform === 'win32' ? ['WindowsServer', 'LinuxServer'] : ['LinuxServer', 'WindowsServer'];
 
   for (const sub of candidates) {
     const dir = path.join(serverDir, 'FactoryGame', 'Saved', 'Config', sub);
@@ -97,7 +91,10 @@ export class SatisfactorySettingsService {
       networkQuality: Math.min(3, Math.max(0, Math.round(parseIniNumber(optSection.get('fg.networkquality'), 3)))),
       disableSeasonalEvents: parseIniBoolean(optSection.get('fg.disableseasonalevents'), false),
       sendGameplayData: parseIniBoolean(optSection.get('fg.sendgameplaydata'), true),
-      maxPlayers: Math.min(32, Math.max(1, Math.round(parseIniNumber(gameSession.get('maxplayers'), defaultMaxPlayers)))),
+      maxPlayers: Math.min(
+        32,
+        Math.max(1, Math.round(parseIniNumber(gameSession.get('maxplayers'), defaultMaxPlayers)))
+      ),
       serverName: optSection.get('servername') || defaultServerName,
     });
 
@@ -122,7 +119,10 @@ export class SatisfactorySettingsService {
         agsSection.get('fg.gamerules.unlockallresourcesinkschematics'),
         false
       ),
-      setGamePhase: Math.min(6, Math.max(0, Math.round(parseIniNumber(agsSection.get('fg.gamerules.setgamephase'), 0)))),
+      setGamePhase: Math.min(
+        6,
+        Math.max(0, Math.round(parseIniNumber(agsSection.get('fg.gamerules.setgamephase'), 0)))
+      ),
     });
 
     const agsCreativeEnabled = parseIniBoolean(agsSection.get('creativemodeenabled'), false);
@@ -276,7 +276,10 @@ export class SatisfactorySettingsService {
               ),
               setGamePhase: Math.min(
                 6,
-                Math.max(0, Math.round(parseIniNumber(rawAgs['FG.GameRules.SetGamePhase'], advancedGameSettings.setGamePhase)))
+                Math.max(
+                  0,
+                  Math.round(parseIniNumber(rawAgs['FG.GameRules.SetGamePhase'], advancedGameSettings.setGamePhase))
+                )
               ),
             });
           }
@@ -324,9 +327,7 @@ export class SatisfactorySettingsService {
       ...(input.advancedGameSettings ?? {}),
     });
     const nextAgsEnabled =
-      input.enableAdvancedGameSettings !== undefined
-        ? input.enableAdvancedGameSettings
-        : current.agsCreativeEnabled;
+      input.enableAdvancedGameSettings !== undefined ? input.enableAdvancedGameSettings : current.agsCreativeEnabled;
 
     // 1. Always persist cleanly to INI files so settings survive restarts & work while stopped
     this.writeToDisk(serverDir, nextServerOptions, nextAgs, nextAgsEnabled);
@@ -375,9 +376,7 @@ export class SatisfactorySettingsService {
               'FG.GameRules.GiveAllTiers': formatUnrealBool(nextAgs.giveAllTiers),
               'FG.GameRules.UnlockAllResearchSchematics': formatUnrealBool(nextAgs.unlockAllResearchSchematics),
               'FG.GameRules.UnlockInstantAltRecipes': formatUnrealBool(nextAgs.unlockInstantAltRecipes),
-              'FG.GameRules.UnlockAllResourceSinkSchematics': formatUnrealBool(
-                nextAgs.unlockAllResourceSinkSchematics
-              ),
+              'FG.GameRules.UnlockAllResourceSinkSchematics': formatUnrealBool(nextAgs.unlockAllResourceSinkSchematics),
               'FG.GameRules.SetGamePhase': String(nextAgs.setGamePhase),
             });
           }
@@ -398,10 +397,7 @@ export class SatisfactorySettingsService {
     };
     if (input.serverOptions?.clearJoinPassword) {
       configPatch.SATISFACTORY_JOIN_PASSWORD = '';
-    } else if (
-      typeof input.serverOptions?.joinPassword === 'string' &&
-      input.serverOptions.joinPassword.length > 0
-    ) {
+    } else if (typeof input.serverOptions?.joinPassword === 'string' && input.serverOptions.joinPassword.length > 0) {
       configPatch.SATISFACTORY_JOIN_PASSWORD = input.serverOptions.joinPassword;
     }
 

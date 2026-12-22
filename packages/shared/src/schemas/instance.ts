@@ -1,14 +1,7 @@
 import { z } from 'zod';
 import { RuntimeKindSchema, type RuntimeKind } from './game-template.js';
 
-export const InstanceStatusSchema = z.enum([
-  'stopped',
-  'installing',
-  'starting',
-  'running',
-  'stopping',
-  'error',
-]);
+export const InstanceStatusSchema = z.enum(['stopped', 'installing', 'starting', 'running', 'stopping', 'error']);
 export type InstanceStatus = z.infer<typeof InstanceStatusSchema>;
 
 export const ConnectionModeKindSchema = z.enum(['direct', 'invite_code', 'crossplay']);
@@ -197,10 +190,9 @@ export const UpdateInstanceCpuInputSchema = z
     cpuLimitCores: CpuLimitCoresSchema.nullable().optional(),
     cpuPriority: CpuPrioritySchema.optional(),
   })
-  .refine(
-    (data) => data.cpuLimitCores !== undefined || data.cpuPriority !== undefined,
-    { message: 'At least one of cpuLimitCores or cpuPriority must be provided' }
-  );
+  .refine((data) => data.cpuLimitCores !== undefined || data.cpuPriority !== undefined, {
+    message: 'At least one of cpuLimitCores or cpuPriority must be provided',
+  });
 export type UpdateInstanceCpuInput = z.input<typeof UpdateInstanceCpuInputSchema>;
 
 export const ServerInstanceSchema = z.object({
@@ -283,14 +275,7 @@ export type StartInstanceInput = z.input<typeof StartInstanceInputSchema>;
 export const PublicHostModeSchema = z.enum(['auto', 'manual', 'duckdns']);
 export type PublicHostMode = z.infer<typeof PublicHostModeSchema>;
 
-export type PublicHostSource =
-  | 'duckdns'
-  | 'detected_duckdns'
-  | 'public_ip'
-  | 'manual'
-  | 'env'
-  | 'lan'
-  | 'fallback';
+export type PublicHostSource = 'duckdns' | 'detected_duckdns' | 'public_ip' | 'manual' | 'env' | 'lan' | 'fallback';
 
 export interface NetworkStatus {
   effectiveHost: string;
@@ -398,12 +383,7 @@ export const SystemSettingsSchema = z.object({
     .max(10)
     .transform((arr) => Array.from(new Set(arr)).sort((a, b) => b - a))
     .default([...DEFAULT_DAILY_REBOOT_WARNING_MINUTES]),
-  dailyRebootMaxGraceMinutes: z
-    .number()
-    .int()
-    .min(0)
-    .max(240)
-    .default(DEFAULT_DAILY_REBOOT_MAX_GRACE_MINUTES),
+  dailyRebootMaxGraceMinutes: z.number().int().min(0).max(240).default(DEFAULT_DAILY_REBOOT_MAX_GRACE_MINUTES),
   dailyRebootWarningMessage: z
     .string()
     .trim()
@@ -476,13 +456,7 @@ export interface WindowsToastTestResult {
 }
 
 export type BugReportCategory =
-  | 'networking'
-  | 'game_template'
-  | 'updater'
-  | 'web_ui'
-  | 'discord'
-  | 'security'
-  | 'other';
+  'networking' | 'game_template' | 'updater' | 'web_ui' | 'discord' | 'security' | 'other';
 
 export interface BugReportInput {
   title: string;
@@ -621,11 +595,7 @@ export interface DiscordRoleSummary {
 }
 
 export type DiscordAdminFeedCategory =
-  | 'player_activity'
-  | 'server_audit'
-  | 'crashes'
-  | 'security_maintenance'
-  | 'approvals';
+  'player_activity' | 'server_audit' | 'crashes' | 'security_maintenance' | 'approvals';
 
 export interface PlayerActivityEvent {
   instanceId: string;
@@ -808,11 +778,7 @@ export interface MaintenanceStatus {
 }
 
 export type WindowsAutostartMethod =
-  | 'logon_task'
-  | 'startup_shortcut'
-  | 'xdg_autostart'
-  | 'legacy_startup_task'
-  | 'none';
+  'logon_task' | 'startup_shortcut' | 'xdg_autostart' | 'legacy_startup_task' | 'none';
 
 export interface WindowsAutostartStatus {
   platform: string;
@@ -1404,9 +1370,7 @@ export const SatisfactoryPairInputSchema = z
     trustNewCertificate: z.boolean().optional().default(true),
   })
   .refine(
-    (v) =>
-      (v.mode === 'password' && Boolean(v.password?.trim())) ||
-      (v.mode === 'token' && Boolean(v.token?.trim())),
+    (v) => (v.mode === 'password' && Boolean(v.password?.trim())) || (v.mode === 'token' && Boolean(v.token?.trim())),
     { message: 'Provide either the server Admin Password or an API Token.' }
   );
 export type SatisfactoryPairInput = z.input<typeof SatisfactoryPairInputSchema>;
@@ -1871,19 +1835,24 @@ export type WsServerEvent =
   | { type: 'instance:deleted'; instanceId: string }
   | { type: 'instance:crash'; instanceId: string; instanceName: string; crash: CrashSummary }
   | { type: 'host:metrics'; metrics: HostMetrics }
-  | { type: 'lease:warning'; lease: ServerLease; instanceName: string; reason: 'ttl' | 'idle'; minutesRemaining: number }
-  | { type: 'updater:progress'; stage: 'downloading' | 'stopping_servers' | 'installing' | 'restarting' | 'error'; percent: number; message: string }
+  | {
+      type: 'lease:warning';
+      lease: ServerLease;
+      instanceName: string;
+      reason: 'ttl' | 'idle';
+      minutesRemaining: number;
+    }
+  | {
+      type: 'updater:progress';
+      stage: 'downloading' | 'stopping_servers' | 'installing' | 'restarting' | 'error';
+      percent: number;
+      message: string;
+    }
   | { type: 'maintenance:notice'; kind: 'warning' | 'deferred' | 'rebooting' | 'online'; message: string }
   | { type: 'update:countdowns'; countdowns: PendingUpdateCountdown[] };
 
 export type DockerSetupState =
-  | 'ready'
-  | 'installed_stopped'
-  | 'needs_wsl'
-  | 'needs_install'
-  | 'needs_reboot'
-  | 'disabled_by_config'
-  | 'unsupported';
+  'ready' | 'installed_stopped' | 'needs_wsl' | 'needs_install' | 'needs_reboot' | 'disabled_by_config' | 'unsupported';
 
 export interface DockerReadinessStatus {
   platform: string;
@@ -1929,10 +1898,7 @@ export function formatCpuCoresValue(cores: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0$/, '');
 }
 
-export function formatCpuLimitSummary(
-  cpuLimitCores: number | null | undefined,
-  cpuPriority?: CpuPriority
-): string {
+export function formatCpuLimitSummary(cpuLimitCores: number | null | undefined, cpuPriority?: CpuPriority): string {
   const capLabel =
     typeof cpuLimitCores === 'number' && Number.isFinite(cpuLimitCores) && cpuLimitCores > 0
       ? `${formatCpuCoresValue(cpuLimitCores)} ${cpuLimitCores === 1 ? 'core' : 'cores'}`
@@ -1961,8 +1927,7 @@ export function computeCpuUsageMetrics(params: {
     if (cap !== null) {
       const barPercent = Math.min(100, Math.round((usedCores / cap) * 100));
       const throttled = barPercent >= 95;
-      const tone: CpuUsageMetrics['tone'] =
-        barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
+      const tone: CpuUsageMetrics['tone'] = barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
       return {
         usedCores,
         capCores: cap,
@@ -1976,8 +1941,7 @@ export function computeCpuUsageMetrics(params: {
 
     const safeHost = Math.max(1, Math.floor(params.effectiveHostCores) || 1);
     const barPercent = Math.min(100, Math.round((usedCores / safeHost) * 100));
-    const tone: CpuUsageMetrics['tone'] =
-      barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
+    const tone: CpuUsageMetrics['tone'] = barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
     return {
       usedCores,
       capCores: null,
@@ -1990,8 +1954,7 @@ export function computeCpuUsageMetrics(params: {
   }
 
   const barPercent = Math.min(100, Math.round(safeCpuPercent));
-  const tone: CpuUsageMetrics['tone'] =
-    barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
+  const tone: CpuUsageMetrics['tone'] = barPercent >= 90 ? 'danger' : barPercent >= 75 ? 'warn' : 'good';
   return {
     usedCores: null,
     capCores: null,
@@ -2003,12 +1966,7 @@ export function computeCpuUsageMetrics(params: {
   };
 }
 
-const MINECRAFT_GAME_IDS = new Set([
-  'minecraft',
-  'minecraft-curseforge',
-  'minecraft-modrinth',
-  'minecraft-custom',
-]);
+const MINECRAFT_GAME_IDS = new Set(['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'minecraft-custom']);
 
 const MODDED_MINECRAFT_IDS = new Set(['minecraft-curseforge', 'minecraft-custom']);
 
@@ -2033,10 +1991,7 @@ export interface DockerMinecraftHeapConfig {
  *   matching the native runtime) instead of pinning `-Xms == -Xmx` so `-XX:+AlwaysPreTouch`
  *   does not lock 100% of host RAM at boot and Java 17/21/25 G1GC can shrink heap when idle.
  */
-export function computeDockerMinecraftHeapMb(
-  memoryLimitMb: number,
-  gameId: string
-): DockerMinecraftHeapConfig {
+export function computeDockerMinecraftHeapMb(memoryLimitMb: number, gameId: string): DockerMinecraftHeapConfig {
   const safeLimitMb = Math.max(512, Math.round(memoryLimitMb));
   const rawOverheadMb = Math.round((safeLimitMb * 0.12) / 256) * 256;
   const targetOverheadMb = Math.min(2048, Math.max(512, rawOverheadMb));

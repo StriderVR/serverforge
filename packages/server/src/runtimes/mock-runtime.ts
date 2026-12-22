@@ -192,17 +192,14 @@ export class MockRuntimeAdapter implements RuntimeAdapter {
     const baseMem = Math.round(template.resources.minRamGb * 1024 * 0.45);
     const maxPlayers = Number(instance.config.MAX_PLAYERS) || 10;
 
-    const effectiveCount =
-      state.playerCountOverride !== undefined ? state.playerCountOverride : state.players.length;
+    const effectiveCount = state.playerCountOverride !== undefined ? state.playerCountOverride : state.players.length;
     const countForLoad = effectiveCount ?? 0;
 
     let cpuPercent = Number((4.5 + countForLoad * 2.1).toFixed(1));
     if (instance.runtime === 'docker') {
       const simulatedDockerCpu = Number((35 + countForLoad * 28).toFixed(1));
       const capPct =
-        typeof instance.cpuLimitCores === 'number' && instance.cpuLimitCores > 0
-          ? instance.cpuLimitCores * 100
-          : null;
+        typeof instance.cpuLimitCores === 'number' && instance.cpuLimitCores > 0 ? instance.cpuLimitCores * 100 : null;
       cpuPercent = capPct !== null ? Math.min(simulatedDockerCpu, capPct) : simulatedDockerCpu;
     }
 

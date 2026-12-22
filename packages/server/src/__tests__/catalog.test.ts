@@ -26,7 +26,10 @@ describe('CatalogService & Built-in Game Templates', () => {
     tempDirs.push(customDir);
 
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
-    const ids = catalog.listTemplates().map((t) => t.id).sort();
+    const ids = catalog
+      .listTemplates()
+      .map((t) => t.id)
+      .sort();
 
     expect(ids).toEqual([
       'ark-survival-ascended',
@@ -318,7 +321,10 @@ maintenance:
     // User-edited built-in YAML with custom connectSteps must be preserved verbatim
     const customBuiltInDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cat-edited-builtin-'));
     tempDirs.push(customBuiltInDir);
-    const mcDoc = YAML.parse(fs.readFileSync(path.join(builtInDir, 'minecraft.yaml'), 'utf8')) as Record<string, unknown>;
+    const mcDoc = YAML.parse(fs.readFileSync(path.join(builtInDir, 'minecraft.yaml'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
     mcDoc.connectSteps = ['Custom server step for {address}'];
     fs.writeFileSync(path.join(customBuiltInDir, 'minecraft.yaml'), YAML.stringify(mcDoc), 'utf8');
 
@@ -400,10 +406,7 @@ maintenance:
       'Enter {host} and port {port}',
     ]);
 
-    const invalidStepsYaml = terrariaWithSteps.replace(
-      '  - "Open Terraria -> Multiplayer -> Join via IP"',
-      '  - ""'
-    );
+    const invalidStepsYaml = terrariaWithSteps.replace('  - "Open Terraria -> Multiplayer -> Join via IP"', '  - ""');
     const validation = catalog.validateYaml(invalidStepsYaml);
     expect(validation.valid).toBe(false);
     if (!validation.valid) {
@@ -435,7 +438,9 @@ maintenance:
         expect(typeof port.requiredForWan, `${id}.${port.key} must specify requiredForWan`).toBe('boolean');
         expect(port.notes?.length ?? 0, `${id}.${port.key} must specify notes`).toBeGreaterThan(0);
         if (!port.internalOnly) {
-          expect(port.alternatePortHint, `${id}.${port.key} should specify alternatePortHint`).toBeGreaterThanOrEqual(1024);
+          expect(port.alternatePortHint, `${id}.${port.key} should specify alternatePortHint`).toBeGreaterThanOrEqual(
+            1024
+          );
         }
       }
     }
@@ -553,7 +558,10 @@ maintenance:
       'v-rising',
       'project-zomboid',
     ]) {
-      expect(legacyCatalog.getTemplate(id)?.steamStoreAppId, `${id} should receive default steamStoreAppId`).toBeGreaterThan(0);
+      expect(
+        legacyCatalog.getTemplate(id)?.steamStoreAppId,
+        `${id} should receive default steamStoreAppId`
+      ).toBeGreaterThan(0);
     }
     for (const id of ['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'minecraft-custom', 'windrose']) {
       expect(legacyCatalog.getTemplate(id)?.boxArtUrl, `${id} should receive default boxArtUrl`).toMatch(/^https:\/\//);

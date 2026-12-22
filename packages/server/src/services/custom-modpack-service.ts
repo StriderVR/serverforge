@@ -20,15 +20,7 @@ export const CUSTOM_PACK_METADATA_FILE = '.serverforge-custom-pack.json';
 export const STAGED_SOURCE_PREFIX = 'staged://';
 const STAGED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-const BLOCKED_ARCHIVE_EXECUTABLE_EXTS = new Set([
-  '.exe',
-  '.dll',
-  '.msi',
-  '.vbs',
-  '.ps1',
-  '.scr',
-  '.com',
-]);
+const BLOCKED_ARCHIVE_EXECUTABLE_EXTS = new Set(['.exe', '.dll', '.msi', '.vbs', '.ps1', '.scr', '.com']);
 
 const RUN_SCRIPT_NAMES = new Set([
   'run.bat',
@@ -43,12 +35,7 @@ const RUN_SCRIPT_NAMES = new Set([
   'launch.sh',
 ]);
 
-const IGNORE_WRAPPER_ENTRIES = new Set([
-  '__macosx',
-  '.ds_store',
-  'thumbs.db',
-  'desktop.ini',
-]);
+const IGNORE_WRAPPER_ENTRIES = new Set(['__macosx', '.ds_store', 'thumbs.db', 'desktop.ini']);
 
 const ALWAYS_SKIP_ARCHIVE_ENTRIES = new Set([
   'logs',
@@ -343,7 +330,10 @@ export function readZipCentralDirectoryEntries(zipPath: string): RawZipCentralEn
   }
 }
 
-function unwrapSingleWrapperPaths(entries: RawZipCentralEntry[], maxPasses = 2): Array<{ rel: string; isDirectory: boolean }> {
+function unwrapSingleWrapperPaths(
+  entries: RawZipCentralEntry[],
+  maxPasses = 2
+): Array<{ rel: string; isDirectory: boolean }> {
   let items = entries
     .filter((e) => {
       const firstSeg = e.normalized.split('/')[0]?.toLowerCase() ?? '';
@@ -442,13 +432,26 @@ function detectLoaderAndMcHints(items: Array<{ rel: string; isDirectory: boolean
     const base = path.posix.basename(item.rel).toLowerCase();
     if (base.includes('neoforge')) {
       loaderVotes.NEOFORGE += 2;
-    } else if (base.includes('fabric-api') || base.includes('fabric_api') || base.includes('-fabric') || base.includes('+fabric') || base.includes('_fabric')) {
+    } else if (
+      base.includes('fabric-api') ||
+      base.includes('fabric_api') ||
+      base.includes('-fabric') ||
+      base.includes('+fabric') ||
+      base.includes('_fabric')
+    ) {
       loaderVotes.FABRIC += base.includes('fabric-api') ? 5 : 2;
-    } else if (base.includes('-forge') || base.includes('+forge') || base.includes('_forge') || base.includes('[forge]')) {
+    } else if (
+      base.includes('-forge') ||
+      base.includes('+forge') ||
+      base.includes('_forge') ||
+      base.includes('[forge]')
+    ) {
       loaderVotes.FORGE += 2;
     }
 
-    const mcMatches = base.matchAll(/(?:^|[-_+[\](])(1\.(?:1[2-9]|2[0-9])(?:\.\d{1,2})?|2[6-9]\.\d{1,2}(?:\.\d{1,2})?)(?=$|[-_+[\]).])/g);
+    const mcMatches = base.matchAll(
+      /(?:^|[-_+[\](])(1\.(?:1[2-9]|2[0-9])(?:\.\d{1,2})?|2[6-9]\.\d{1,2}(?:\.\d{1,2})?)(?=$|[-_+[\]).])/g
+    );
     for (const m of mcMatches) {
       const ver = m[1];
       mcVotes.set(ver, (mcVotes.get(ver) ?? 0) + 1);
@@ -558,7 +561,9 @@ export function inspectModpackZip(zipPath: string): ModpackZipInspection {
     hasInstallerJar,
     detectedLoaderHint: hints.loader,
     detectedMcVersionHint: hints.mcVersion,
-    topLevelEntries: Array.from(topLevelSet).sort((a, b) => a.localeCompare(b)).slice(0, 20),
+    topLevelEntries: Array.from(topLevelSet)
+      .sort((a, b) => a.localeCompare(b))
+      .slice(0, 20),
     totalEntries: entries.length,
   };
 }

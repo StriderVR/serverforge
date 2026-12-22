@@ -192,9 +192,9 @@ describe('Loopback Game Query & Control Protocols (TCP / UDP / HTTP)', () => {
       });
       expect(players).toEqual({ count: 2, players: ['PalTamer1', 'PalTamer2'] });
 
-      await expect(
-        queryPalworldRestPlayers({ host: '127.0.0.1', port, password: 'wrong' })
-      ).rejects.toThrow(/HTTP 401/);
+      await expect(queryPalworldRestPlayers({ host: '127.0.0.1', port, password: 'wrong' })).rejects.toThrow(
+        /HTTP 401/
+      );
 
       await saveAndShutdownPalworldRest({
         host: '127.0.0.1',
@@ -291,9 +291,7 @@ describe('Loopback Game Query & Control Protocols (TCP / UDP / HTTP)', () => {
             if (pkt.type === RCON_TYPE_AUTH) {
               socket.write(encodeRconPacket(pkt.id, RCON_TYPE_AUTH_RESPONSE, ''));
             } else if (pkt.type === RCON_TYPE_EXEC && pkt.body === 'players') {
-              socket.write(
-                encodeRconPacket(pkt.id, RCON_TYPE_RESPONSE, 'Players connected (2):\n-Alice\n-Bob\n')
-              );
+              socket.write(encodeRconPacket(pkt.id, RCON_TYPE_RESPONSE, 'Players connected (2):\n-Alice\n-Bob\n'));
             }
           }
         });

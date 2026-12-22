@@ -6,11 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import archiver from 'archiver';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  BackupPolicySchema,
-  GameTemplateSchema,
-  type ServerInstance,
-} from '@serverforge/shared';
+import { BackupPolicySchema, GameTemplateSchema, type ServerInstance } from '@serverforge/shared';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
 import { CatalogService } from '../catalog/catalog-service.js';
 import { migrateLegacyEnvRuntimeMode, WORKSPACE_ROOT } from '../config.js';
@@ -84,10 +80,7 @@ describe('Docker-First Deployment, Auto-Start, Auto-Setup, & Firewall Hardening 
     expect(migrated.content).toContain('RUNTIME_MODE=auto');
 
     // User-customized .env (no legacy default comment, or custom RUNTIME_MODE) must be untouched
-    const customNativeEnv = [
-      '# My custom setting',
-      'RUNTIME_MODE=native',
-    ].join('\n');
+    const customNativeEnv = ['# My custom setting', 'RUNTIME_MODE=native'].join('\n');
     const kept = migrateLegacyEnvRuntimeMode(customNativeEnv);
     expect(kept.migrated).toBe(false);
     expect(kept.content).toBe(customNativeEnv);
@@ -501,12 +494,7 @@ describe('Docker-First Deployment, Auto-Start, Auto-Setup, & Firewall Hardening 
 
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), tmpDir);
     const tpl = catalog.getTemplate('minecraft-custom')!;
-    const adapter = new DockerRuntimeAdapter(
-      new QueryService(),
-      () => ({}),
-      { host: '127.0.0.1', port },
-      dataDir
-    );
+    const adapter = new DockerRuntimeAdapter(new QueryService(), () => ({}), { host: '127.0.0.1', port }, dataDir);
 
     const hooked = vi.fn(async () => {});
     adapter.setBeforeStartHook(hooked);
@@ -685,11 +673,7 @@ describe('Docker-First Deployment, Auto-Start, Auto-Setup, & Firewall Hardening 
     const wslCfg = path.join(tmpDir, '.wslconfig');
     const desktopPath = 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe';
 
-    fs.writeFileSync(
-      wslCfg,
-      '[wsl2]\nmemory=12GB\nnetworkingMode=mirrored\nprocessors=4\n',
-      'utf8'
-    );
+    fs.writeFileSync(wslCfg, '[wsl2]\nmemory=12GB\nnetworkingMode=mirrored\nprocessors=4\n', 'utf8');
     expect(hasWslMirroredNetworkingConfig(wslCfg)).toBe(true);
 
     // 1. probeDockerReadiness flags wslMirroredConflict when Docker Engine is already running
@@ -857,4 +841,3 @@ describe('Docker-First Deployment, Auto-Start, Auto-Setup, & Firewall Hardening 
     expect(statusAfter.json().wslMirroredConflict).toBe(false);
   });
 });
-

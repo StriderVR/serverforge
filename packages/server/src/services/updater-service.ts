@@ -432,15 +432,12 @@ export class UpdaterService {
 
     try {
       const releases = await this.listReleases(forceRefresh);
-      const channelReleases =
-        channel === 'experimental' ? releases : releases.filter((r) => !r.prerelease);
+      const channelReleases = channel === 'experimental' ? releases : releases.filter((r) => !r.prerelease);
 
       const newestInChannel = channelReleases[0] ?? null;
       // Fix #69: In standalone .exe mode, never advertise an update until ServerForge.exe is attached
       const newestInstallable =
-        installMode === 'exe'
-          ? channelReleases.find((r) => r.hasExeAsset) ?? null
-          : newestInChannel;
+        installMode === 'exe' ? (channelReleases.find((r) => r.hasExeAsset) ?? null) : newestInChannel;
 
       const pendingExeBuild = Boolean(
         installMode === 'exe' &&
@@ -451,9 +448,7 @@ export class UpdaterService {
 
       const chosen = newestInstallable ?? newestInChannel;
       const latestVersion = newestInstallable?.version ?? null;
-      const updateAvailable = latestVersion
-        ? compareSemver(this.config.appVersion, latestVersion) < 0
-        : false;
+      const updateAvailable = latestVersion ? compareSemver(this.config.appVersion, latestVersion) < 0 : false;
 
       const status: UpdaterStatus = {
         currentVersion: this.config.appVersion,
@@ -463,7 +458,7 @@ export class UpdaterService {
         targetTag: newestInstallable?.tag ?? null,
         isPrerelease: newestInstallable?.prerelease ?? false,
         pendingExeBuild,
-        pendingVersion: pendingExeBuild ? newestInChannel?.version ?? null : null,
+        pendingVersion: pendingExeBuild ? (newestInChannel?.version ?? null) : null,
         releaseName: chosen?.name ?? null,
         releaseNotes: chosen?.releaseNotes ?? null,
         releaseUrl: chosen?.releaseUrl ?? null,
@@ -524,7 +519,11 @@ export class UpdaterService {
         // ignore log write failures
       }
     };
-    fs.writeFileSync(logPath, `[${new Date().toISOString()}] Update triggered by ${options.actor || 'admin'}\n`, 'utf8');
+    fs.writeFileSync(
+      logPath,
+      `[${new Date().toISOString()}] Update triggered by ${options.actor || 'admin'}\n`,
+      'utf8'
+    );
 
     const report = (
       stage: 'downloading' | 'stopping_servers' | 'installing' | 'restarting' | 'error',
@@ -546,17 +545,13 @@ export class UpdaterService {
         const wantedClean = wanted.replace(/^v/i, '');
         const releases = await this.listReleases(true);
         const match = releases.find(
-          (r) =>
-            r.tag.toLowerCase() === wanted.toLowerCase() ||
-            r.version.toLowerCase() === wantedClean.toLowerCase()
+          (r) => r.tag.toLowerCase() === wanted.toLowerCase() || r.version.toLowerCase() === wantedClean.toLowerCase()
         );
         if (!match) {
           throw new Error(`Release "${wanted}" was not found on GitHub.`);
         }
         if (installMode === 'exe' && !match.exeDownloadUrl) {
-          throw new Error(
-            `Release ${match.tag} does not have a ServerForge.exe binary attached yet.`
-          );
+          throw new Error(`Release ${match.tag} does not have a ServerForge.exe binary attached yet.`);
         }
         targetVersion = match.version;
         exeDownloadUrl = match.exeDownloadUrl;

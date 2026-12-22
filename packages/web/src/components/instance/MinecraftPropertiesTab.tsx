@@ -48,7 +48,12 @@ const PROPERTY_CATEGORIES: Array<{ title: string; fields: PropertyFieldDef[] }> 
   {
     title: 'Gameplay',
     fields: [
-      { key: 'gamemode', label: 'Default Game Mode', type: 'select', options: ['survival', 'creative', 'adventure', 'spectator'] },
+      {
+        key: 'gamemode',
+        label: 'Default Game Mode',
+        type: 'select',
+        options: ['survival', 'creative', 'adventure', 'spectator'],
+      },
       { key: 'difficulty', label: 'Difficulty', type: 'select', options: ['peaceful', 'easy', 'normal', 'hard'] },
       { key: 'hardcore', label: 'Hardcore Mode', type: 'boolean' },
       { key: 'pvp', label: 'Allow PvP', type: 'boolean' },
@@ -113,9 +118,7 @@ export function MinecraftPropertiesTab({
   const [error, setError] = useState<string | null>(null);
 
   const isTransitioning =
-    instanceStatus === 'starting' ||
-    instanceStatus === 'stopping' ||
-    instanceStatus === 'installing';
+    instanceStatus === 'starting' || instanceStatus === 'stopping' || instanceStatus === 'installing';
 
   const loadProperties = async () => {
     setLoading(true);
@@ -281,19 +284,14 @@ export function MinecraftPropertiesTab({
             >
               <span className="badge-dot" />
               Nether:{' '}
-              {worldInfo.dimensions.nether.exists
-                ? formatWorldBytes(worldInfo.dimensions.nether.sizeBytes)
-                : 'None'}
+              {worldInfo.dimensions.nether.exists ? formatWorldBytes(worldInfo.dimensions.nether.sizeBytes) : 'None'}
             </span>
             <span
               className={`badge ${worldInfo.dimensions.end.exists ? 'badge-running' : 'badge-stopped'}`}
               title={worldInfo.dimensions.end.paths.join(', ') || 'Not generated yet'}
             >
               <span className="badge-dot" />
-              The End:{' '}
-              {worldInfo.dimensions.end.exists
-                ? formatWorldBytes(worldInfo.dimensions.end.sizeBytes)
-                : 'None'}
+              The End: {worldInfo.dimensions.end.exists ? formatWorldBytes(worldInfo.dimensions.end.sizeBytes) : 'None'}
             </span>
           </div>
         ) : (
@@ -319,7 +317,8 @@ export function MinecraftPropertiesTab({
             <h3 style={{ marginTop: 0 }}>server.properties Not Generated Yet</h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
               Minecraft generates <code>server.properties</code> automatically on first launch. You can either start the
-              server once, or pre-create a default <code>server.properties</code> now to customize settings before booting.
+              server once, or pre-create a default <code>server.properties</code> now to customize settings before
+              booting.
             </p>
             <div className="btn-row">
               <button
@@ -342,11 +341,17 @@ export function MinecraftPropertiesTab({
           {isRunning && (
             <div
               className="alert alert-info"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
             >
               <span>
-                <strong>Restart Required to Apply:</strong> This server is currently online. Saved edits take effect after
-                restarting Minecraft.
+                <strong>Restart Required to Apply:</strong> This server is currently online. Saved edits take effect
+                after restarting Minecraft.
               </span>
               <button
                 type="button"
@@ -359,7 +364,15 @@ export function MinecraftPropertiesTab({
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button
                 type="button"
@@ -395,8 +408,9 @@ export function MinecraftPropertiesTab({
             <>
               <section className="panel panel-body">
                 <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 0 }}>
-                  ServerForge-managed keys (<code>server-port</code>, <code>rcon.port</code>, <code>rcon.password</code>,{' '}
-                  <code>enable-rcon</code>) are automatically preserved on save so RCON and port allocations stay intact.
+                  ServerForge-managed keys (<code>server-port</code>, <code>rcon.port</code>, <code>rcon.password</code>
+                  , <code>enable-rcon</code>) are automatically preserved on save so RCON and port allocations stay
+                  intact.
                 </p>
                 <textarea
                   className="textarea mono"
@@ -423,7 +437,10 @@ export function MinecraftPropertiesTab({
                           return (
                             <div key={field.key} className="field">
                               <label htmlFor={`mcprop-${field.key}`}>
-                                {field.label} <span className="mono" style={{ opacity: 0.65, fontSize: 11 }}>({field.key})</span>
+                                {field.label}{' '}
+                                <span className="mono" style={{ opacity: 0.65, fontSize: 11 }}>
+                                  ({field.key})
+                                </span>
                               </label>
                               {field.type === 'boolean' ? (
                                 <label className="checkbox-row">
@@ -432,7 +449,10 @@ export function MinecraftPropertiesTab({
                                     type="checkbox"
                                     checked={val === 'true'}
                                     onChange={(e) =>
-                                      setPropsMap((prev) => ({ ...prev, [field.key]: e.target.checked ? 'true' : 'false' }))
+                                      setPropsMap((prev) => ({
+                                        ...prev,
+                                        [field.key]: e.target.checked ? 'true' : 'false',
+                                      }))
                                     }
                                   />
                                   <span>{val === 'true' ? 'Enabled (true)' : 'Disabled (false)'}</span>
@@ -490,7 +510,10 @@ export function MinecraftPropertiesTab({
                       const isLocked = managedKeySet.has(key);
                       return (
                         <div key={key} className="field">
-                          <label htmlFor={`mcprop-extra-${key}`} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <label
+                            htmlFor={`mcprop-extra-${key}`}
+                            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                          >
                             <span className="mono">{key}</span>
                             {isLocked && (
                               <span
@@ -576,12 +599,7 @@ export function MinecraftPropertiesTab({
             if (!regenerating && e.target === e.currentTarget) setShowRegenModal(false);
           }}
         >
-          <div
-            className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="regen-world-modal-title"
-          >
+          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="regen-world-modal-title">
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span className="modal-icon modal-icon-danger">
@@ -609,25 +627,23 @@ export function MinecraftPropertiesTab({
                 <div className="field">
                   <label>What to Regenerate</label>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {(
-                      [
-                        {
-                          value: 'full' as const,
-                          title: 'Full World (Overworld + Nether + End)',
-                          detail: `Deletes world data inside "${activeWorldName}/" (preserving datapacks/), plus "${activeWorldName}_nether/" and "${activeWorldName}_the_end/" if present.`,
-                        },
-                        {
-                          value: 'nether' as const,
-                          title: 'Nether Only',
-                          detail: `Deletes ${worldInfo?.dimensions.nether.paths.join(', ') || `${activeWorldName}/DIM-1 & ${activeWorldName}_nether`} while keeping Overworld builds & inventories intact.`,
-                        },
-                        {
-                          value: 'end' as const,
-                          title: 'The End Only',
-                          detail: `Deletes ${worldInfo?.dimensions.end.paths.join(', ') || `${activeWorldName}/DIM1 & ${activeWorldName}_the_end`} while keeping Overworld builds & inventories intact.`,
-                        },
-                      ]
-                    ).map((opt) => (
+                    {[
+                      {
+                        value: 'full' as const,
+                        title: 'Full World (Overworld + Nether + End)',
+                        detail: `Deletes world data inside "${activeWorldName}/" (preserving datapacks/), plus "${activeWorldName}_nether/" and "${activeWorldName}_the_end/" if present.`,
+                      },
+                      {
+                        value: 'nether' as const,
+                        title: 'Nether Only',
+                        detail: `Deletes ${worldInfo?.dimensions.nether.paths.join(', ') || `${activeWorldName}/DIM-1 & ${activeWorldName}_nether`} while keeping Overworld builds & inventories intact.`,
+                      },
+                      {
+                        value: 'end' as const,
+                        title: 'The End Only',
+                        detail: `Deletes ${worldInfo?.dimensions.end.paths.join(', ') || `${activeWorldName}/DIM1 & ${activeWorldName}_the_end`} while keeping Overworld builds & inventories intact.`,
+                      },
+                    ].map((opt) => (
                       <label
                         key={opt.value}
                         style={{
@@ -637,11 +653,8 @@ export function MinecraftPropertiesTab({
                           padding: '10px 12px',
                           borderRadius: 8,
                           border:
-                            regenScope === opt.value
-                              ? '1px solid var(--accent)'
-                              : '1px solid var(--border-subtle)',
-                          background:
-                            regenScope === opt.value ? 'rgba(99, 102, 241, 0.08)' : 'transparent',
+                            regenScope === opt.value ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
+                          background: regenScope === opt.value ? 'rgba(99, 102, 241, 0.08)' : 'transparent',
                           cursor: regenerating ? 'not-allowed' : 'pointer',
                         }}
                       >
@@ -678,8 +691,8 @@ export function MinecraftPropertiesTab({
                     <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                       {activeSeed ? (
                         <>
-                          Current <code>level-seed</code> is <code>{activeSeed}</code>. Leaving this blank clears the old
-                          seed for a random world.
+                          Current <code>level-seed</code> is <code>{activeSeed}</code>. Leaving this blank clears the
+                          old seed for a random world.
                         </>
                       ) : (
                         'Enter a specific seed (e.g. a biome seed or number), or leave blank for a random world.'
@@ -702,27 +715,18 @@ export function MinecraftPropertiesTab({
                 </label>
 
                 <div className="alert alert-error" style={{ marginBottom: 0, fontSize: 12.5, lineHeight: 1.5 }}>
-                  <strong>Permanent World Wipe:</strong> This permanently deletes the selected world/dimension folders and
-                  cannot be undone without a backup from the <strong>Backups</strong> tab. Mods, plugins, configs,{' '}
+                  <strong>Permanent World Wipe:</strong> This permanently deletes the selected world/dimension folders
+                  and cannot be undone without a backup from the <strong>Backups</strong> tab. Mods, plugins, configs,{' '}
                   <code>server.properties</code>, <code>whitelist.json</code>, <code>ops.json</code>, and{' '}
                   <code>{activeWorldName}/datapacks</code> are preserved.
                 </div>
               </div>
 
               <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={regenerating}
-                  onClick={() => setShowRegenModal(false)}
-                >
+                <button type="button" className="btn" disabled={regenerating} onClick={() => setShowRegenModal(false)}>
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="btn btn-danger"
-                  disabled={regenerating}
-                >
+                <button type="submit" className="btn btn-danger" disabled={regenerating}>
                   {regenerating ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
                   {regenerating
                     ? 'Regenerating...'

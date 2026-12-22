@@ -5,10 +5,7 @@ import {
 } from '@serverforge/shared';
 import type { FastifyInstance } from 'fastify';
 import { writeProjectZomboidServerIni } from '../../../runtimes/steamcmd-helper.js';
-import {
-  formatZomboidModIds,
-  normalizeZomboidModId,
-} from '../../../services/zomboid-workshop-service.js';
+import { formatZomboidModIds, normalizeZomboidModId } from '../../../services/zomboid-workshop-service.js';
 import type { ApiContext } from '../../context.js';
 import { formatZodIssues } from '../../middleware/error-handler.js';
 
@@ -18,9 +15,7 @@ export function registerZomboidRoutes(app: FastifyInstance, ctx: ApiContext): vo
   app.post('/api/zomboid/workshop/resolve', { preHandler: ctx.requireAuth }, async (req, reply) => {
     const parsed = ZomboidResolveWorkshopRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: parsed.error.issues[0]?.message || 'Invalid Steam Workshop URL or ID.' });
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid Steam Workshop URL or ID.' });
     }
     try {
       return await ctx.zomboidWorkshop.resolveWorkshopInput(parsed.data.input);
@@ -55,9 +50,7 @@ export function registerZomboidRoutes(app: FastifyInstance, ctx: ApiContext): vo
     }
     const parsed = ZomboidResolveWorkshopRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: parsed.error.issues[0]?.message || 'Invalid Steam Workshop URL or ID.' });
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid Steam Workshop URL or ID.' });
     }
     const serverDir = ctx.orchestrator.getServerContentDir(inst);
     try {

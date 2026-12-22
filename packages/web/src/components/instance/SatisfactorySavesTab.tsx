@@ -26,12 +26,7 @@ function formatDuration(seconds: number | null): string {
   return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
 }
 
-export function SatisfactorySavesTab({
-  instanceId,
-  isRunning,
-  onChanged,
-  onToast,
-}: SatisfactorySavesTabProps) {
+export function SatisfactorySavesTab({ instanceId, isRunning, onChanged, onToast }: SatisfactorySavesTabProps) {
   const [data, setData] = useState<SatisfactorySavesResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -140,7 +135,8 @@ export function SatisfactorySavesTab({
           <div>
             <h3 style={{ margin: 0 }}>Satisfactory .sav Save Manager</h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Upload single-player <code>.sav</code> factories, download server saves, trigger Named Saves, or switch active saves via the HTTPS API. Overwriting an existing save automatically creates a safety backup.
+              Upload single-player <code>.sav</code> factories, download server saves, trigger Named Saves, or switch
+              active saves via the HTTPS API. Overwriting an existing save automatically creates a safety backup.
             </p>
           </div>
           <button type="button" className="btn btn-sm" onClick={() => void loadSaves()} disabled={loading}>
@@ -237,7 +233,8 @@ export function SatisfactorySavesTab({
           <div className="empty-state" style={{ padding: 24 }}>
             <Plus size={22} className="muted" />
             <p className="muted" style={{ marginTop: 8 }}>
-              No <code>.sav</code> files found yet in <code style={{ fontSize: 11.5 }}>{data?.savesDir}</code>. Upload a single-player factory save above to get started!
+              No <code>.sav</code> files found yet in <code style={{ fontSize: 11.5 }}>{data?.savesDir}</code>. Upload a
+              single-player factory save above to get started!
             </p>
           </div>
         ) : (
@@ -258,7 +255,9 @@ export function SatisfactorySavesTab({
                   <tr key={save.filename}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <strong className="mono" style={{ fontSize: 12.5 }}>{save.saveName}</strong>
+                        <strong className="mono" style={{ fontSize: 12.5 }}>
+                          {save.saveName}
+                        </strong>
                         {save.isActive && (
                           <span className="badge badge-running" style={{ fontSize: 10.5 }}>
                             <CheckCircle2 size={11} /> Active

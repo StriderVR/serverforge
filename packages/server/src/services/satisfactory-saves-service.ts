@@ -1,10 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type {
-  SatisfactorySaveEntry,
-  SatisfactorySavesResponse,
-  ServerInstance,
-} from '@serverforge/shared';
+import type { SatisfactorySaveEntry, SatisfactorySavesResponse, ServerInstance } from '@serverforge/shared';
 import { SatisfactoryApiClient } from './satisfactory-api-client.js';
 
 const MAX_SAV_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB (aligns with Fastify octet-stream limit)
@@ -137,7 +133,10 @@ export class SatisfactorySavesService {
                 sizeBytes: diskEntry?.sizeBytes ?? existing?.sizeBytes ?? 0,
                 modifiedAt,
                 playDurationSeconds: header.playDurationSeconds ?? null,
-                isActive: Boolean(activeSessionName && (header.sessionName === activeSessionName || group.sessionName === activeSessionName)),
+                isActive: Boolean(
+                  activeSessionName &&
+                    (header.sessionName === activeSessionName || group.sessionName === activeSessionName)
+                ),
                 source: diskEntry ? 'both' : 'api',
               });
             }
@@ -191,7 +190,9 @@ export class SatisfactorySavesService {
       throw new Error('Uploaded .sav file is empty.');
     }
     if (buffer.length > MAX_SAV_UPLOAD_BYTES) {
-      throw new Error(`Save file exceeds the maximum allowed upload size (${Math.round(MAX_SAV_UPLOAD_BYTES / (1024 * 1024))} MB).`);
+      throw new Error(
+        `Save file exceeds the maximum allowed upload size (${Math.round(MAX_SAV_UPLOAD_BYTES / (1024 * 1024))} MB).`
+      );
     }
 
     const savesDir = this.getSavesDir(serverDir);

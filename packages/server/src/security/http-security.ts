@@ -20,17 +20,15 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze(
 });
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const DEV_ALLOWED_ORIGINS = new Set([
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://[::1]:5173',
-]);
+const DEV_ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173']);
 
 /**
  * Strips IPv4-mapped IPv6 prefix (`::ffff:`) and surrounding brackets.
  */
 export function normalizeRemoteIp(rawIp: string | undefined | null): string {
-  const trimmed = String(rawIp ?? '').trim().replace(/^\[|\]$/g, '');
+  const trimmed = String(rawIp ?? '')
+    .trim()
+    .replace(/^\[|\]$/g, '');
   if (!trimmed) return '';
   if (trimmed.toLowerCase().startsWith('::ffff:')) {
     const v4 = trimmed.slice('::ffff:'.length);
@@ -53,7 +51,7 @@ function ipv4ToUint32(ip: string): number | null {
   if (net.isIP(ip) !== 4) return null;
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) return null;
-  return (((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0);
+  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
 }
 
 /**
@@ -77,7 +75,7 @@ export function ipMatchesCidr(rawIp: string, rawRule: string): boolean {
   if (prefix === 0) return true;
 
   const mask = (0xffffffff << (32 - prefix)) >>> 0;
-  return ((ipNum & mask) >>> 0) === ((netNum & mask) >>> 0);
+  return (ipNum & mask) >>> 0 === (netNum & mask) >>> 0;
 }
 
 /**
@@ -109,11 +107,7 @@ export function isLanOrTailscaleIp(rawIp: string): boolean {
  * Evaluates whether a client IP is permitted to access the ServerForge control plane (:3000).
  * Loopback (127.0.0.0/8, ::1) is always allowed so the host admin can never lock themselves out.
  */
-export function isIpAllowedByPolicy(
-  rawIp: string,
-  mode: DashboardAccessMode,
-  trustedCidrs: string[] = []
-): boolean {
+export function isIpAllowedByPolicy(rawIp: string, mode: DashboardAccessMode, trustedCidrs: string[] = []): boolean {
   const ip = normalizeRemoteIp(rawIp);
   if (!ip) return false;
   if (isLoopbackIp(ip)) return true;

@@ -17,7 +17,9 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK: ASA settings are only available for ARK: Survival Ascended instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'ARK: ASA settings are only available for ARK: Survival Ascended instances.' });
     }
     const serverDir = ctx.orchestrator.getServerContentDir(inst);
     const preview = buildArkAsaLaunchArgs(inst, { dataDir: ctx.config.dataDir, createClusterDir: false });
@@ -29,7 +31,9 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK: ASA settings are only available for ARK: Survival Ascended instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'ARK: ASA settings are only available for ARK: Survival Ascended instances.' });
     }
     const parsed = ArkSettingsUpdateInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -62,12 +66,17 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
       if (parsed.data.restartAfterSave && inst.status === 'running') {
         await ctx.orchestrator.restartInstance(inst.id, req.authUser?.username || 'admin');
         const refreshed = ctx.orchestrator.getInstance(inst.id) ?? inst;
-        const refreshedPreview = buildArkAsaLaunchArgs(refreshed, { dataDir: ctx.config.dataDir, createClusterDir: false });
+        const refreshedPreview = buildArkAsaLaunchArgs(refreshed, {
+          dataDir: ctx.config.dataDir,
+          createClusterDir: false,
+        });
         return { ...ctx.arkSettings.read(serverDir, refreshed, ctx.config.dataDir, refreshedPreview), restarted: true };
       }
       return { ...response, restarted: false };
     } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save ARK: ASA settings.' });
+      return reply
+        .status(400)
+        .send({ error: err instanceof Error ? err.message : 'Failed to save ARK: ASA settings.' });
     }
   });
 
@@ -76,7 +85,9 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK cluster listing is only available for ARK: Survival Ascended instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'ARK cluster listing is only available for ARK: Survival Ascended instances.' });
     }
     const allInstances = ctx.db.listInstances();
     return { clusters: ctx.arkSettings.listClusters(allInstances, ctx.config.dataDir) };
@@ -87,7 +98,9 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK: ASA mod manager is only available for ARK: Survival Ascended instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'ARK: ASA mod manager is only available for ARK: Survival Ascended instances.' });
     }
 
     const modIds = normalizeArkModIds(String(inst.config.MOD_IDS ?? ''));
@@ -95,7 +108,10 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const cfKey = ctx.getEffectiveCurseForgeKey();
     const hasCurseForgeApiKey = Boolean(cfKey);
 
-    let metaById = new Map<number, { name: string; summary: string; logoUrl: string | null; websiteUrl: string; downloadCount: number }>();
+    let metaById = new Map<
+      number,
+      { name: string; summary: string; logoUrl: string | null; websiteUrl: string; downloadCount: number }
+    >();
     if (hasCurseForgeApiKey && modIds.length > 0) {
       try {
         const fetched = await ctx.curseforge.getArkModsByIds(
@@ -139,7 +155,9 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'ark-survival-ascended') {
-      return reply.status(400).send({ error: 'ARK: ASA mod manager is only available for ARK: Survival Ascended instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'ARK: ASA mod manager is only available for ARK: Survival Ascended instances.' });
     }
     const parsed = ArkModsUpdateInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -178,7 +196,10 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
 
     const cfKey = ctx.getEffectiveCurseForgeKey();
     const hasCurseForgeApiKey = Boolean(cfKey);
-    let metaById = new Map<number, { name: string; summary: string; logoUrl: string | null; websiteUrl: string; downloadCount: number }>();
+    let metaById = new Map<
+      number,
+      { name: string; summary: string; logoUrl: string | null; websiteUrl: string; downloadCount: number }
+    >();
     if (hasCurseForgeApiKey && nextMods.length > 0) {
       try {
         metaById = await ctx.curseforge.getArkModsByIds(
@@ -225,14 +246,12 @@ export function registerArkRoutes(app: FastifyInstance, ctx: ApiContext): void {
       });
     }
     try {
-      const results = await ctx.curseforge.searchArkMods(
-        String(q.q ?? ''),
-        cfKey,
-        Number(q.pageSize ?? 15) || 15
-      );
+      const results = await ctx.curseforge.searchArkMods(String(q.q ?? ''), cfKey, Number(q.pageSize ?? 15) || 15);
       return { query: String(q.q ?? ''), results };
     } catch (err) {
-      return reply.status(502).send({ error: err instanceof Error ? err.message : 'CurseForge ARK mod search failed.' });
+      return reply
+        .status(502)
+        .send({ error: err instanceof Error ? err.message : 'CurseForge ARK mod search failed.' });
     }
   });
 }

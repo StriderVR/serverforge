@@ -45,10 +45,7 @@ describe('Native Process-Tree RAM & CPU Telemetry (v1.9.2)', () => {
   });
 
   it('parses compact Windows Win32_Process CSV output and computes delta CPU% cleanly (v1.9.3)', () => {
-    const sample1Out = [
-      '100,4,16777216,1000000,500000',
-      '200,100,4294967296,50000000,10000000',
-    ].join('\r\n');
+    const sample1Out = ['100,4,16777216,1000000,500000', '200,100,4294967296,50000000,10000000'].join('\r\n');
     const first = parseWindowsProcessCsv(sample1Out, null, 10_000, 8);
     expect(computeProcessTreeUsageFromList(100, first.entries)).toEqual({
       cpuPercent: 0,
@@ -57,10 +54,7 @@ describe('Native Process-Tree RAM & CPU Telemetry (v1.9.2)', () => {
 
     // 10 seconds later on an 8-core host -> total available ticks = 10_000 * 10_000 * 8 = 800_000_000
     // PID 200 used +80_000_000 ticks = 10.0% total host CPU
-    const sample2Out = [
-      '100,4,16777216,1000000,500000',
-      '200,100,4831838208,110000000,30000000',
-    ].join('\r\n');
+    const sample2Out = ['100,4,16777216,1000000,500000', '200,100,4831838208,110000000,30000000'].join('\r\n');
     const second = parseWindowsProcessCsv(sample2Out, first.nextSample, 20_000, 8);
     expect(computeProcessTreeUsageFromList(100, second.entries)).toEqual({
       cpuPercent: 10.0,

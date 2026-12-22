@@ -1,9 +1,5 @@
 import path from 'node:path';
-import {
-  FirewallApplyInputSchema,
-  UpnpModeSchema,
-  type SystemSettings,
-} from '@serverforge/shared';
+import { FirewallApplyInputSchema, UpnpModeSchema, type SystemSettings } from '@serverforge/shared';
 import type { FastifyInstance } from 'fastify';
 import { resolveInstanceExecutablePath } from '../../services/firewall-service.js';
 import type { ApiContext } from '../context.js';

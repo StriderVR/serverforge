@@ -71,12 +71,7 @@ function SliderField({ id, label, value, min, max, step, suffix = 'x', onChange 
   );
 }
 
-export function PalworldSettingsTab({
-  instanceId,
-  isRunning,
-  onSaved,
-  onToast,
-}: PalworldSettingsTabProps) {
+export function PalworldSettingsTab({ instanceId, isRunning, onSaved, onToast }: PalworldSettingsTabProps) {
   const [data, setData] = useState<PalworldSettingsResponse | null>(null);
   const [draft, setDraft] = useState<PalworldSettingsData | null>(null);
   const [rawMode, setRawMode] = useState(false);
@@ -138,9 +133,7 @@ export function PalworldSettingsTab({
       onSaved?.();
       onToast?.(
         'success',
-        res.restarted
-          ? 'PalWorldSettings.ini saved and server restarted.'
-          : 'PalWorldSettings.ini saved losslessly.'
+        res.restarted ? 'PalWorldSettings.ini saved and server restarted.' : 'PalWorldSettings.ini saved losslessly.'
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to save PalWorldSettings.ini';
@@ -265,13 +258,69 @@ export function PalworldSettingsTab({
           <section>
             <h4 style={{ margin: '0 0 10px' }}>Rates (XP, Capture, Drops &amp; Gathering)</h4>
             <div className="form-grid">
-              <SliderField id="pal-exp" label="XP Multiplier" value={draft.ExpRate} min={0.1} max={20} step={0.1} onChange={(v) => patch('ExpRate', v)} />
-              <SliderField id="pal-cap" label="Pal Capture Rate" value={draft.PalCaptureRate} min={0.1} max={10} step={0.1} onChange={(v) => patch('PalCaptureRate', v)} />
-              <SliderField id="pal-spawn" label="Pal Spawn Density" value={draft.PalSpawnNumRate} min={0.5} max={5} step={0.1} onChange={(v) => patch('PalSpawnNumRate', v)} />
-              <SliderField id="pal-drop" label="Gather / Collection Drop Rate" value={draft.CollectionDropRate} min={0.5} max={10} step={0.1} onChange={(v) => patch('CollectionDropRate', v)} />
-              <SliderField id="pal-nodehp" label="Resource Node HP" value={draft.CollectionObjectHpRate} min={0.5} max={5} step={0.1} onChange={(v) => patch('CollectionObjectHpRate', v)} />
-              <SliderField id="pal-enemydrop" label="Enemy Item Drop Rate" value={draft.EnemyDropItemRate} min={0.5} max={10} step={0.1} onChange={(v) => patch('EnemyDropItemRate', v)} />
-              <SliderField id="pal-work" label="Pal Work Speed" value={draft.WorkSpeedRate} min={0.1} max={10} step={0.1} onChange={(v) => patch('WorkSpeedRate', v)} />
+              <SliderField
+                id="pal-exp"
+                label="XP Multiplier"
+                value={draft.ExpRate}
+                min={0.1}
+                max={20}
+                step={0.1}
+                onChange={(v) => patch('ExpRate', v)}
+              />
+              <SliderField
+                id="pal-cap"
+                label="Pal Capture Rate"
+                value={draft.PalCaptureRate}
+                min={0.1}
+                max={10}
+                step={0.1}
+                onChange={(v) => patch('PalCaptureRate', v)}
+              />
+              <SliderField
+                id="pal-spawn"
+                label="Pal Spawn Density"
+                value={draft.PalSpawnNumRate}
+                min={0.5}
+                max={5}
+                step={0.1}
+                onChange={(v) => patch('PalSpawnNumRate', v)}
+              />
+              <SliderField
+                id="pal-drop"
+                label="Gather / Collection Drop Rate"
+                value={draft.CollectionDropRate}
+                min={0.5}
+                max={10}
+                step={0.1}
+                onChange={(v) => patch('CollectionDropRate', v)}
+              />
+              <SliderField
+                id="pal-nodehp"
+                label="Resource Node HP"
+                value={draft.CollectionObjectHpRate}
+                min={0.5}
+                max={5}
+                step={0.1}
+                onChange={(v) => patch('CollectionObjectHpRate', v)}
+              />
+              <SliderField
+                id="pal-enemydrop"
+                label="Enemy Item Drop Rate"
+                value={draft.EnemyDropItemRate}
+                min={0.5}
+                max={10}
+                step={0.1}
+                onChange={(v) => patch('EnemyDropItemRate', v)}
+              />
+              <SliderField
+                id="pal-work"
+                label="Pal Work Speed"
+                value={draft.WorkSpeedRate}
+                min={0.1}
+                max={10}
+                step={0.1}
+                onChange={(v) => patch('WorkSpeedRate', v)}
+              />
             </div>
           </section>
 
@@ -279,12 +328,60 @@ export function PalworldSettingsTab({
           <section style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
             <h4 style={{ margin: '0 0 10px' }}>World &amp; Survival</h4>
             <div className="form-grid">
-              <SliderField id="pal-day" label="Daytime Speed" value={draft.DayTimeSpeedRate} min={0.1} max={5} step={0.1} onChange={(v) => patch('DayTimeSpeedRate', v)} />
-              <SliderField id="pal-night" label="Nighttime Speed" value={draft.NightTimeSpeedRate} min={0.1} max={5} step={0.1} onChange={(v) => patch('NightTimeSpeedRate', v)} />
-              <SliderField id="pal-pstam" label="Player Stamina Drain" value={draft.PlayerStaminaDecreaceRate} min={0.1} max={5} step={0.1} onChange={(v) => patch('PlayerStaminaDecreaceRate', v)} />
-              <SliderField id="pal-phung" label="Player Hunger Drain" value={draft.PlayerStomachDecreaceRate} min={0.1} max={5} step={0.1} onChange={(v) => patch('PlayerStomachDecreaceRate', v)} />
-              <SliderField id="pal-palstam" label="Pal Stamina Drain" value={draft.PalStaminaDecreaceRate} min={0.1} max={5} step={0.1} onChange={(v) => patch('PalStaminaDecreaceRate', v)} />
-              <SliderField id="pal-palhung" label="Pal Hunger Drain" value={draft.PalStomachDecreaceRate} min={0.1} max={5} step={0.1} onChange={(v) => patch('PalStomachDecreaceRate', v)} />
+              <SliderField
+                id="pal-day"
+                label="Daytime Speed"
+                value={draft.DayTimeSpeedRate}
+                min={0.1}
+                max={5}
+                step={0.1}
+                onChange={(v) => patch('DayTimeSpeedRate', v)}
+              />
+              <SliderField
+                id="pal-night"
+                label="Nighttime Speed"
+                value={draft.NightTimeSpeedRate}
+                min={0.1}
+                max={5}
+                step={0.1}
+                onChange={(v) => patch('NightTimeSpeedRate', v)}
+              />
+              <SliderField
+                id="pal-pstam"
+                label="Player Stamina Drain"
+                value={draft.PlayerStaminaDecreaceRate}
+                min={0.1}
+                max={5}
+                step={0.1}
+                onChange={(v) => patch('PlayerStaminaDecreaceRate', v)}
+              />
+              <SliderField
+                id="pal-phung"
+                label="Player Hunger Drain"
+                value={draft.PlayerStomachDecreaceRate}
+                min={0.1}
+                max={5}
+                step={0.1}
+                onChange={(v) => patch('PlayerStomachDecreaceRate', v)}
+              />
+              <SliderField
+                id="pal-palstam"
+                label="Pal Stamina Drain"
+                value={draft.PalStaminaDecreaceRate}
+                min={0.1}
+                max={5}
+                step={0.1}
+                onChange={(v) => patch('PalStaminaDecreaceRate', v)}
+              />
+              <SliderField
+                id="pal-palhung"
+                label="Pal Hunger Drain"
+                value={draft.PalStomachDecreaceRate}
+                min={0.1}
+                max={5}
+                step={0.1}
+                onChange={(v) => patch('PalStomachDecreaceRate', v)}
+              />
               <div className="field">
                 <label htmlFor="pal-death">Death Penalty</label>
                 <select
@@ -306,8 +403,25 @@ export function PalworldSettingsTab({
           <section style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
             <h4 style={{ margin: '0 0 10px' }}>Bases &amp; Breeding</h4>
             <div className="form-grid">
-              <SliderField id="pal-egg" label="Massive Egg Hatching Time" value={draft.PalEggDefaultHatchingTime} min={0} max={240} step={0.5} suffix="h" onChange={(v) => patch('PalEggDefaultHatchingTime', v)} />
-              <SliderField id="pal-deter" label="Structure Deterioration Rate" value={draft.BuildObjectDeteriorationDamageRate} min={0} max={10} step={0.1} onChange={(v) => patch('BuildObjectDeteriorationDamageRate', v)} />
+              <SliderField
+                id="pal-egg"
+                label="Massive Egg Hatching Time"
+                value={draft.PalEggDefaultHatchingTime}
+                min={0}
+                max={240}
+                step={0.5}
+                suffix="h"
+                onChange={(v) => patch('PalEggDefaultHatchingTime', v)}
+              />
+              <SliderField
+                id="pal-deter"
+                label="Structure Deterioration Rate"
+                value={draft.BuildObjectDeteriorationDamageRate}
+                min={0}
+                max={10}
+                step={0.1}
+                onChange={(v) => patch('BuildObjectDeteriorationDamageRate', v)}
+              />
               <div className="field">
                 <label htmlFor="pal-base-guild">Max Bases per Guild (1–10)</label>
                 <input
@@ -317,7 +431,9 @@ export function PalworldSettingsTab({
                   min={1}
                   max={10}
                   value={draft.BaseCampMaxNumInGuild}
-                  onChange={(e) => patch('BaseCampMaxNumInGuild', Math.max(1, Math.min(10, Number(e.target.value) || 4)))}
+                  onChange={(e) =>
+                    patch('BaseCampMaxNumInGuild', Math.max(1, Math.min(10, Number(e.target.value) || 4)))
+                  }
                 />
               </div>
               <div className="field">
@@ -329,7 +445,9 @@ export function PalworldSettingsTab({
                   min={1}
                   max={50}
                   value={draft.BaseCampWorkerMaxNum}
-                  onChange={(e) => patch('BaseCampWorkerMaxNum', Math.max(1, Math.min(50, Number(e.target.value) || 15)))}
+                  onChange={(e) =>
+                    patch('BaseCampWorkerMaxNum', Math.max(1, Math.min(50, Number(e.target.value) || 15)))
+                  }
                 />
               </div>
               <div className="field">
@@ -354,7 +472,9 @@ export function PalworldSettingsTab({
                   max={10000}
                   step={100}
                   value={draft.DropItemMaxNum}
-                  onChange={(e) => patch('DropItemMaxNum', Math.max(100, Math.min(10000, Number(e.target.value) || 3000)))}
+                  onChange={(e) =>
+                    patch('DropItemMaxNum', Math.max(100, Math.min(10000, Number(e.target.value) || 3000)))
+                  }
                 />
               </div>
             </div>
@@ -384,11 +504,7 @@ export function PalworldSettingsTab({
                 label="Enable Base Raids (Invaders)"
                 description="Periodic NPC and Pal raid events attacking player bases."
               />
-              <ToggleSwitch
-                checked={draft.bIsPvP}
-                onChange={(v) => patch('bIsPvP', v)}
-                label="Enable PvP Mode"
-              />
+              <ToggleSwitch checked={draft.bIsPvP} onChange={(v) => patch('bIsPvP', v)} label="Enable PvP Mode" />
               <ToggleSwitch
                 checked={draft.bEnablePlayerToPlayerDamage}
                 onChange={(v) => patch('bEnablePlayerToPlayerDamage', v)}

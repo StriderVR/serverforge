@@ -25,9 +25,10 @@ export function registerFactorioRoutes(app: FastifyInstance, ctx: ApiContext): v
   app.post('/api/games/factorio/readiness', { preHandler: ctx.requireAuth }, async (req, reply) => {
     const parsed = FactorioReadinessInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid readiness check input', parsed.error.issues), issues: parsed.error.issues });
+      return reply.status(400).send({
+        error: formatZodIssues('Invalid readiness check input', parsed.error.issues),
+        issues: parsed.error.issues,
+      });
     }
 
     let serverDir = '';
@@ -176,7 +177,9 @@ export function registerFactorioRoutes(app: FastifyInstance, ctx: ApiContext): v
       }
       return { ...response, restarted: false };
     } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save server-settings.json' });
+      return reply
+        .status(400)
+        .send({ error: err instanceof Error ? err.message : 'Failed to save server-settings.json' });
     }
   });
 
@@ -230,50 +233,58 @@ export function registerFactorioRoutes(app: FastifyInstance, ctx: ApiContext): v
     }
   });
 
-  app.get('/api/instances/:id/factorio/saves/:filename/download', { preHandler: ctx.requireAuth }, async (req, reply) => {
-    const { id, filename } = req.params as { id: string; filename: string };
-    const inst = ctx.orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    if (inst.gameId !== 'factorio') {
-      return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+  app.get(
+    '/api/instances/:id/factorio/saves/:filename/download',
+    { preHandler: ctx.requireAuth },
+    async (req, reply) => {
+      const { id, filename } = req.params as { id: string; filename: string };
+      const inst = ctx.orchestrator.getInstance(id);
+      if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+      if (inst.gameId !== 'factorio') {
+        return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+      }
+      try {
+        const serverDir = ctx.orchestrator.getServerContentDir(inst);
+        const resolved = ctx.factorioSaves.resolveExistingSavePath(serverDir, filename);
+        reply.header('Content-Type', 'application/zip');
+        reply.header('Content-Disposition', `attachment; filename="${resolved.filename}"`);
+        return reply.send(fs.createReadStream(resolved.fullPath));
+      } catch (err) {
+        return reply.status(404).send({ error: err instanceof Error ? err.message : 'Save not found' });
+      }
     }
-    try {
-      const serverDir = ctx.orchestrator.getServerContentDir(inst);
-      const resolved = ctx.factorioSaves.resolveExistingSavePath(serverDir, filename);
-      reply.header('Content-Type', 'application/zip');
-      reply.header('Content-Disposition', `attachment; filename="${resolved.filename}"`);
-      return reply.send(fs.createReadStream(resolved.fullPath));
-    } catch (err) {
-      return reply.status(404).send({ error: err instanceof Error ? err.message : 'Save not found' });
-    }
-  });
+  );
 
-  app.post('/api/instances/:id/factorio/saves/:filename/select', { preHandler: ctx.requireAuth }, async (req, reply) => {
-    const { id, filename } = req.params as { id: string; filename: string };
-    const inst = ctx.orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    if (inst.gameId !== 'factorio') {
-      return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+  app.post(
+    '/api/instances/:id/factorio/saves/:filename/select',
+    { preHandler: ctx.requireAuth },
+    async (req, reply) => {
+      const { id, filename } = req.params as { id: string; filename: string };
+      const inst = ctx.orchestrator.getInstance(id);
+      if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+      if (inst.gameId !== 'factorio') {
+        return reply.status(400).send({ error: 'Factorio save manager is only available for Factorio instances.' });
+      }
+      try {
+        const serverDir = ctx.orchestrator.getServerContentDir(inst);
+        const resolved = ctx.factorioSaves.resolveExistingSavePath(serverDir, filename);
+        const updated =
+          ctx.db.updateInstance(inst.id, {
+            config: { ...inst.config, ACTIVE_SAVE: resolved.filename },
+          }) ?? inst;
+        ctx.db.addAuditLog({
+          actor: req.authUser?.username || 'admin',
+          source: 'web',
+          action: 'instance.factorio_save_select',
+          instanceId: inst.id,
+          details: `Selected active Factorio save ${resolved.filename}`,
+        });
+        return ctx.factorioSaves.listSaves(serverDir, updated);
+      } catch (err) {
+        return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to select save' });
+      }
     }
-    try {
-      const serverDir = ctx.orchestrator.getServerContentDir(inst);
-      const resolved = ctx.factorioSaves.resolveExistingSavePath(serverDir, filename);
-      const updated =
-        ctx.db.updateInstance(inst.id, {
-          config: { ...inst.config, ACTIVE_SAVE: resolved.filename },
-        }) ?? inst;
-      ctx.db.addAuditLog({
-        actor: req.authUser?.username || 'admin',
-        source: 'web',
-        action: 'instance.factorio_save_select',
-        instanceId: inst.id,
-        details: `Selected active Factorio save ${resolved.filename}`,
-      });
-      return ctx.factorioSaves.listSaves(serverDir, updated);
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to select save' });
-    }
-  });
+  );
 
   app.delete('/api/instances/:id/factorio/saves/:filename', { preHandler: ctx.requireAuth }, async (req, reply) => {
     const { id, filename } = req.params as { id: string; filename: string };
@@ -416,7 +427,9 @@ export function registerFactorioRoutes(app: FastifyInstance, ctx: ApiContext): v
     try {
       return await ctx.factorioMods.searchPortal(String(q.q ?? ''), Number(q.page ?? 1));
     } catch (err) {
-      return reply.status(502).send({ error: err instanceof Error ? err.message : 'Factorio Mod Portal search failed' });
+      return reply
+        .status(502)
+        .send({ error: err instanceof Error ? err.message : 'Factorio Mod Portal search failed' });
     }
   });
 
@@ -433,13 +446,10 @@ export function registerFactorioRoutes(app: FastifyInstance, ctx: ApiContext): v
     }
 
     const effectiveUsername =
-      (parsed.data.username && parsed.data.username.trim()) ||
-      String(inst.config.FACTORIO_USERNAME ?? '').trim();
+      (parsed.data.username && parsed.data.username.trim()) || String(inst.config.FACTORIO_USERNAME ?? '').trim();
     const rawToken = parsed.data.token?.trim() ?? '';
     const effectiveToken =
-      rawToken && rawToken !== SECRET_MASK_SENTINEL
-        ? rawToken
-        : String(inst.config.FACTORIO_TOKEN ?? '').trim();
+      rawToken && rawToken !== SECRET_MASK_SENTINEL ? rawToken : String(inst.config.FACTORIO_TOKEN ?? '').trim();
 
     try {
       const serverDir = ctx.orchestrator.getServerContentDir(inst);

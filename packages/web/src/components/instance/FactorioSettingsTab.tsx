@@ -12,12 +12,7 @@ interface FactorioSettingsTabProps {
   onToast?: PushToastFn;
 }
 
-export function FactorioSettingsTab({
-  instanceId,
-  isRunning,
-  onSaved,
-  onToast,
-}: FactorioSettingsTabProps) {
+export function FactorioSettingsTab({ instanceId, isRunning, onSaved, onToast }: FactorioSettingsTabProps) {
   const [data, setData] = useState<FactorioServerSettingsResponse | null>(null);
   const [draft, setDraft] = useState<FactorioServerSettingsData | null>(null);
   const [rawMode, setRawMode] = useState(false);
@@ -100,7 +95,8 @@ export function FactorioSettingsTab({
         <div>
           <h3 style={{ margin: 0 }}>Factorio Server Settings</h3>
           <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-            Visual editor for <code>server-settings.json</code>. Unknown fields and your Factorio token are preserved automatically.
+            Visual editor for <code>server-settings.json</code>. Unknown fields and your Factorio token are preserved
+            automatically.
           </p>
         </div>
         <div className="btn-row">
@@ -112,12 +108,7 @@ export function FactorioSettingsTab({
           >
             <Code size={14} /> {rawMode ? 'Visual Editor' : 'Raw JSON'}
           </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => void loadSettings()}
-            disabled={loading || saving}
-          >
+          <button type="button" className="btn btn-sm" onClick={() => void loadSettings()} disabled={loading || saving}>
             <RefreshCw size={14} /> Refresh
           </button>
           <button
@@ -165,7 +156,10 @@ export function FactorioSettingsTab({
           {/* Identity & Visibility */}
           <div className="subcard" style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)' }}>
             <h4 style={{ margin: '0 0 12px' }}>Server Identity &amp; Visibility</h4>
-            <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+            <div
+              className="form-grid"
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}
+            >
               <div className="form-group">
                 <label>Server Name</label>
                 <input
@@ -238,7 +232,10 @@ export function FactorioSettingsTab({
           {/* Saving & Lifecycle */}
           <div className="subcard" style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)' }}>
             <h4 style={{ margin: '0 0 12px' }}>Autosaves, Pause &amp; AFK Policy</h4>
-            <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+            <div
+              className="form-grid"
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}
+            >
               <div className="form-group">
                 <label>Autosave Interval (minutes, 0 = off)</label>
                 <input
@@ -269,7 +266,9 @@ export function FactorioSettingsTab({
                   min={0}
                   max={1440}
                   value={draft.afk_autokick_interval}
-                  onChange={(e) => setDraft({ ...draft, afk_autokick_interval: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, afk_autokick_interval: Math.max(0, Number(e.target.value) || 0) })
+                  }
                 />
               </div>
               <div className="form-group">
@@ -378,7 +377,8 @@ export function FactorioSettingsTab({
 
       {data && !data.exists && (
         <p className="muted" style={{ marginTop: 12, fontSize: 12 }}>
-          <code>server-settings.json</code> has not been written yet — clicking <strong>Save Settings</strong> will create it now.
+          <code>server-settings.json</code> has not been written yet — clicking <strong>Save Settings</strong> will
+          create it now.
         </p>
       )}
     </div>

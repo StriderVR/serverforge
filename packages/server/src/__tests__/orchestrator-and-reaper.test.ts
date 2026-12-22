@@ -32,8 +32,20 @@ describe('ServerOrchestrator & LeaseReaper', () => {
 
   it('auto-offsets ports when deploying multiple instances of the same game', async () => {
     const sf = await makeApp();
-    const mc1 = sf.orchestrator.createInstance({ name: 'MC Vanilla', gameId: 'minecraft', config: {}, discordEnabled: true, startImmediately: false });
-    const mc2 = sf.orchestrator.createInstance({ name: 'MC Modded', gameId: 'minecraft', config: {}, discordEnabled: true, startImmediately: false });
+    const mc1 = sf.orchestrator.createInstance({
+      name: 'MC Vanilla',
+      gameId: 'minecraft',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    const mc2 = sf.orchestrator.createInstance({
+      name: 'MC Modded',
+      gameId: 'minecraft',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
 
     expect(mc1.ports.game).toBe(25565);
     expect(mc1.ports.rcon).toBe(25575);
@@ -78,9 +90,27 @@ describe('ServerOrchestrator & LeaseReaper', () => {
     const sf = await makeApp();
     sf.db.saveSettings({ maxConcurrentServers: 1, hostRamReserveGb: 4 });
 
-    const mc = sf.orchestrator.createInstance({ name: 'MC One', gameId: 'minecraft', config: {}, discordEnabled: true, startImmediately: false });
-    const fac = sf.orchestrator.createInstance({ name: 'Factorio One', gameId: 'factorio', config: {}, discordEnabled: true, startImmediately: false });
-    const asa = sf.orchestrator.createInstance({ name: 'Ark ASA', gameId: 'ark-survival-ascended', config: {}, discordEnabled: true, startImmediately: false });
+    const mc = sf.orchestrator.createInstance({
+      name: 'MC One',
+      gameId: 'minecraft',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    const fac = sf.orchestrator.createInstance({
+      name: 'Factorio One',
+      gameId: 'factorio',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
+    const asa = sf.orchestrator.createInstance({
+      name: 'Ark ASA',
+      gameId: 'ark-survival-ascended',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
 
     await sf.orchestrator.startInstance(mc.id);
 
@@ -98,7 +128,13 @@ describe('ServerOrchestrator & LeaseReaper', () => {
     const sf = await makeApp();
     sf.db.saveSettings({ warningBeforeStopMinutes: 10, defaultIdleTimeoutMinutes: 30 });
 
-    const mc = sf.orchestrator.createInstance({ name: 'Idle Test MC', gameId: 'minecraft', config: {}, discordEnabled: true, startImmediately: false });
+    const mc = sf.orchestrator.createInstance({
+      name: 'Idle Test MC',
+      gameId: 'minecraft',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
     const started = await sf.orchestrator.startInstance(mc.id, {
       temporary: true,
       durationMinutes: 180,
@@ -109,7 +145,9 @@ describe('ServerOrchestrator & LeaseReaper', () => {
 
     const warnings: Array<{ reason: string; minutesRemaining: number }> = [];
     const expirations: Array<{ reason: string }> = [];
-    sf.orchestrator.on('lease:warning', (w) => warnings.push({ reason: w.reason, minutesRemaining: w.minutesRemaining }));
+    sf.orchestrator.on('lease:warning', (w) =>
+      warnings.push({ reason: w.reason, minutesRemaining: w.minutesRemaining })
+    );
     sf.orchestrator.on('lease:expired', (e) => expirations.push({ reason: e.reason }));
 
     const t0 = new Date(started.activeLease!.startedAt).getTime();
@@ -150,7 +188,13 @@ describe('ServerOrchestrator & LeaseReaper', () => {
 
   it('creates a valid zip backup archive of the instance directory', async () => {
     const sf = await makeApp();
-    const inst = sf.orchestrator.createInstance({ name: 'Backup MC', gameId: 'minecraft', config: {}, discordEnabled: true, startImmediately: false });
+    const inst = sf.orchestrator.createInstance({
+      name: 'Backup MC',
+      gameId: 'minecraft',
+      config: {},
+      discordEnabled: true,
+      startImmediately: false,
+    });
     await sf.orchestrator.startInstance(inst.id);
     const backup = await sf.orchestrator.createBackup(inst.id, 'Before Ender Dragon');
 
@@ -360,10 +404,7 @@ describe('ServerOrchestrator & LeaseReaper', () => {
     expect(events[2]).toEqual({ instanceId: mc.id, joined: ['.BedrockBob'], left: [], source: 'log' });
 
     // 4. Leave with trailing ANSI reset
-    sf.runtimeManager.mock.emitConsoleLine(
-      mc.id,
-      '[21:49:10] [Server thread/INFO]: StriderVR left the game\u001b[m'
-    );
+    sf.runtimeManager.mock.emitConsoleLine(mc.id, '[21:49:10] [Server thread/INFO]: StriderVR left the game\u001b[m');
     expect(events[3]).toEqual({ instanceId: mc.id, joined: [], left: ['StriderVR'], source: 'log' });
 
     // 5. Freshly started server detects query-only join on the VERY FIRST poll (not swallowed as boot snapshot!)

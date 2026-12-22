@@ -43,9 +43,7 @@ test.describe('Backups, Files & Mods/Plugins E2E', () => {
     await expect(page.locator('body')).toContainText('sample-e2e-mod.jar');
     const toggleBtn = page.getByRole('button', { name: /Disable/i }).first();
     await toggleBtn.click();
-    await expect
-      .poll(() => fs.existsSync(path.join(modsDir, 'sample-e2e-mod.jar.disabled')))
-      .toBe(true);
+    await expect.poll(() => fs.existsSync(path.join(modsDir, 'sample-e2e-mod.jar.disabled'))).toBe(true);
 
     // 3. Backups tab: create manual backup, mutate file on disk, restore via UI, verify rollback
     await page.goto(`${sfServer.baseUrl}/#server/${mc.id}/backups`, { waitUntil: 'networkidle' });
@@ -56,7 +54,10 @@ test.describe('Backups, Files & Mods/Plugins E2E', () => {
     fs.writeFileSync(path.join(dataSubdir, 'ops.txt'), 'corrupted-after-backup\n', 'utf8');
 
     // Click Restore and confirm modal
-    await page.getByRole('button', { name: /Restore/i }).first().click();
+    await page
+      .getByRole('button', { name: /Restore/i })
+      .first()
+      .click();
     const confirmRestore = page.locator('.modal-backdrop button.btn-danger, .modal-backdrop button.btn-primary').last();
     if (await confirmRestore.isVisible({ timeout: 2000 }).catch(() => false)) {
       await confirmRestore.click();

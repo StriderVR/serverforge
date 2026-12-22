@@ -15,11 +15,7 @@ import {
   Save,
   Trash2,
 } from 'lucide-react';
-import type {
-  ZomboidModFormat,
-  ZomboidModsResponse,
-  ZomboidWorkshopModEntry,
-} from '@serverforge/shared';
+import type { ZomboidModFormat, ZomboidModsResponse, ZomboidWorkshopModEntry } from '@serverforge/shared';
 import { api } from '../../api';
 import type { PushToastFn } from '../ToastStack';
 
@@ -39,15 +35,14 @@ function formatFileSize(bytes: number | null): string | null {
 }
 
 function normalizeModIdClient(raw: string): string {
-  return raw.replace(/[\r\n]/g, '').trim().replace(/^\\+/, '').trim();
+  return raw
+    .replace(/[\r\n]/g, '')
+    .trim()
+    .replace(/^\\+/, '')
+    .trim();
 }
 
-export function ProjectZomboidModsTab({
-  instanceId,
-  isRunning,
-  onChanged,
-  onToast,
-}: ProjectZomboidModsTabProps) {
+export function ProjectZomboidModsTab({ instanceId, isRunning, onChanged, onToast }: ProjectZomboidModsTabProps) {
   const [data, setData] = useState<ZomboidModsResponse | null>(null);
   const [mods, setMods] = useState<ZomboidWorkshopModEntry[]>([]);
   const [modFormat, setModFormat] = useState<ZomboidModFormat>('b42');
@@ -114,9 +109,7 @@ export function ProjectZomboidModsTab({
 
   const iniPreview = useMemo(() => {
     const workshopLine = mods.map((m) => m.workshopId).join(';');
-    const modsLine = activeSubModIds
-      .map((id) => (modFormat === 'b42' ? `\\${id}` : id))
-      .join(';');
+    const modsLine = activeSubModIds.map((id) => (modFormat === 'b42' ? `\\${id}` : id)).join(';');
     const mapLine = [...parsedMapFolders, 'Muldraugh, KY'].join(';');
     return `WorkshopItems=${workshopLine}\nMods=${modsLine}\nMap=${mapLine}`;
   }, [mods, activeSubModIds, modFormat, parsedMapFolders]);
@@ -241,9 +234,7 @@ export function ProjectZomboidModsTab({
           ? m
           : {
               ...m,
-              subMods: m.subMods.map((s) =>
-                s.id === subModId ? { ...s, enabled: !s.enabled } : s
-              ),
+              subMods: m.subMods.map((s) => (s.id === subModId ? { ...s, enabled: !s.enabled } : s)),
             }
       )
     );
@@ -252,10 +243,7 @@ export function ProjectZomboidModsTab({
 
   const handleAddManualSubMod = (workshopId: string) => {
     const raw = manualSubInputs[workshopId] ?? '';
-    const tokens = raw
-      .split(/[;,]/)
-      .map(normalizeModIdClient)
-      .filter(Boolean);
+    const tokens = raw.split(/[;,]/).map(normalizeModIdClient).filter(Boolean);
     if (tokens.length === 0) return;
 
     setMods((prev) =>
@@ -297,10 +285,9 @@ export function ProjectZomboidModsTab({
       setMapsInput(res.mapFolders.join(';'));
       setDirty(false);
       onChanged?.();
-      const msg =
-        res.restarted
-          ? `Saved ${res.mods.length} Workshop item(s) to INI and restarted server.`
-          : `Saved ${res.mods.length} Workshop item(s) (${activeSubModIds.length} active Mod ID(s)) to server INI.`;
+      const msg = res.restarted
+        ? `Saved ${res.mods.length} Workshop item(s) to INI and restarted server.`
+        : `Saved ${res.mods.length} Workshop item(s) (${activeSubModIds.length} active Mod ID(s)) to server INI.`;
       setInfoNotice(msg);
       onToast?.('success', msg);
     } catch (err) {
@@ -337,9 +324,8 @@ export function ProjectZomboidModsTab({
               <Package size={16} /> Steam Workshop Mods &amp; Collections
             </h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Paste a public Steam Workshop <strong>Collection URL/ID</strong> or individual{' '}
-              <strong>Mod URL/ID</strong> — zero Steam API key required. Imports a one-time snapshot into your
-              server&apos;s load order.
+              Paste a public Steam Workshop <strong>Collection URL/ID</strong> or individual <strong>Mod URL/ID</strong>{' '}
+              — zero Steam API key required. Imports a one-time snapshot into your server&apos;s load order.
             </p>
           </div>
           <div className="btn-row">
@@ -443,9 +429,7 @@ export function ProjectZomboidModsTab({
                 onClick={() => void handleFetchMissing()}
               >
                 <Download size={14} />{' '}
-                {fetchingMissing
-                  ? 'Fetching via SteamCMD...'
-                  : `Fetch ${missingMods.length} Missing via SteamCMD`}
+                {fetchingMissing ? 'Fetching via SteamCMD...' : `Fetch ${missingMods.length} Missing via SteamCMD`}
               </button>
             )}
           </div>
@@ -560,9 +544,7 @@ export function ProjectZomboidModsTab({
                               checked={sub.enabled}
                               onChange={() => toggleSubMod(mod.workshopId, sub.id)}
                             />
-                            <code className="mono">
-                              {modFormat === 'b42' ? `\\${sub.id}` : sub.id}
-                            </code>
+                            <code className="mono">{modFormat === 'b42' ? `\\${sub.id}` : sub.id}</code>
                           </label>
                         ))}
                       </div>
@@ -660,8 +642,8 @@ export function ProjectZomboidModsTab({
             }}
           />
           <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>
-            Auto-populated when map mods are imported or scanned. <code className="mono">Muldraugh, KY</code> is
-            always appended last automatically.
+            Auto-populated when map mods are imported or scanned. <code className="mono">Muldraugh, KY</code> is always
+            appended last automatically.
           </p>
         </div>
 

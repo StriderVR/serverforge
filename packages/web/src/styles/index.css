@@ -33,8 +33,8 @@
   --shadow-sm: 0 1px 2px hsla(0, 0%, 0%, 0.35);
   --shadow-md: 0 8px 24px hsla(0, 0%, 0%, 0.42);
 
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 *,
@@ -139,7 +139,10 @@ pre,
   font-weight: 500;
   cursor: pointer;
   text-align: left;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
 }
 
 .nav-item:hover {
@@ -529,7 +532,11 @@ pre,
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, transform 100ms ease, opacity 140ms ease;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    transform 100ms ease,
+    opacity 140ms ease;
   white-space: nowrap;
 }
 
@@ -673,7 +680,9 @@ pre,
   gap: 14px;
   min-width: 0;
   overflow: hidden;
-  transition: border-color 150ms ease, background 150ms ease;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
 }
 
 .instance-card:hover {
@@ -786,7 +795,9 @@ pre,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
 }
 
 .catalog-card:hover {
@@ -875,7 +886,10 @@ pre,
   display: flex;
   flex-direction: column;
   gap: 5px;
-  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .edition-option:hover {
@@ -977,7 +991,7 @@ pre,
   cursor: pointer;
 }
 
-.checkbox-row input[type='checkbox'] {
+.checkbox-row input[type="checkbox"] {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
@@ -1005,7 +1019,7 @@ pre,
   flex-shrink: 0;
 }
 
-.toggle-switch-control input[type='checkbox'] {
+.toggle-switch-control input[type="checkbox"] {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1023,7 +1037,10 @@ pre,
   border-radius: 999px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
 }
 
 .toggle-switch-thumb {
@@ -1034,20 +1051,22 @@ pre,
   height: 16px;
   border-radius: 50%;
   background: var(--text-secondary);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 180ms ease;
 }
 
-.toggle-switch-control input[type='checkbox']:checked + .toggle-switch-track {
+.toggle-switch-control input[type="checkbox"]:checked + .toggle-switch-track {
   background: var(--accent);
   border-color: var(--accent);
 }
 
-.toggle-switch-control input[type='checkbox']:checked + .toggle-switch-track .toggle-switch-thumb {
+.toggle-switch-control input[type="checkbox"]:checked + .toggle-switch-track .toggle-switch-thumb {
   transform: translateX(18px);
   background: var(--accent-ink);
 }
 
-.toggle-switch-control input[type='checkbox']:focus-visible + .toggle-switch-track {
+.toggle-switch-control input[type="checkbox"]:focus-visible + .toggle-switch-track {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
@@ -1136,7 +1155,9 @@ pre,
   font: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease;
 }
 
 .tab-btn:hover {
@@ -1362,7 +1383,10 @@ pre,
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
 }
 
 .terminal-filter-btn:hover {
@@ -1552,7 +1576,10 @@ pre,
   font: inherit;
   font-size: 11px;
   cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease,
+    background 140ms ease;
 }
 
 .brand-version-btn:hover {
@@ -1661,14 +1688,14 @@ pre,
   width: 56px;
 }
 
-.discord-perm-matrix input[type='checkbox'] {
+.discord-perm-matrix input[type="checkbox"] {
   width: 15px;
   height: 15px;
   accent-color: var(--accent);
   cursor: pointer;
 }
 
-.discord-perm-matrix input[type='checkbox']:disabled {
+.discord-perm-matrix input[type="checkbox"]:disabled {
   cursor: not-allowed;
   opacity: 0.7;
 }
@@ -1734,7 +1761,10 @@ pre,
   font-weight: 600;
   cursor: pointer;
   flex: 0 0 auto;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
 }
 
 .discord-subtab-btn:hover {
@@ -1949,7 +1979,8 @@ pre,
     z-index: 40;
     background: var(--bg-surface);
     border-bottom: 1px solid var(--border-subtle);
-    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) 10px calc(14px + env(safe-area-inset-left, 0px));
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) 10px
+      calc(14px + env(safe-area-inset-left, 0px));
   }
 
   .mobile-menu-btn {
@@ -1980,7 +2011,8 @@ pre,
     z-index: 50;
     border-right: 1px solid var(--border-subtle);
     border-bottom: none;
-    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px))
+      calc(16px + env(safe-area-inset-left, 0px));
     transform: translateX(-105%);
     transition: transform 200ms ease;
     overflow-y: auto;
@@ -2010,7 +2042,8 @@ pre,
   }
 
   .main-content {
-    padding: 16px calc(12px + env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+    padding: 16px calc(12px + env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
     min-width: 0;
   }
 
@@ -2204,7 +2237,10 @@ pre,
   background: var(--bg-elevated);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    color 140ms ease;
 }
 
 .filter-pill:hover {
@@ -2241,7 +2277,10 @@ pre,
   border-radius: var(--radius-sm);
   padding: 8px 10px 8px 12px;
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    transform 120ms ease;
 }
 
 .deploy-rail-item:hover {
@@ -2454,7 +2493,10 @@ pre,
 
 .instance-card-clickable {
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    transform 120ms ease;
 }
 
 .instance-card-clickable:hover {
@@ -2629,7 +2671,9 @@ pre,
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
 }
 
 .cpu-priority-card:hover {
@@ -2677,6 +2721,3 @@ pre,
     grid-template-columns: 1fr;
   }
 }
-
-
-

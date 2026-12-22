@@ -195,12 +195,7 @@ export function FilesTab({ instanceId, onConfirm, onToast }: FilesTabProps) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>Quick Configs:</span>
           {listing.quickFiles.map((qf) => (
-            <button
-              key={qf.path}
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void handleOpenFile(qf.path)}
-            >
+            <button key={qf.path} type="button" className="btn btn-sm" onClick={() => void handleOpenFile(qf.path)}>
               <FileCode2 size={13} /> {qf.label}
             </button>
           ))}
@@ -229,11 +224,7 @@ export function FilesTab({ instanceId, onConfirm, onToast }: FilesTabProps) {
               >
                 <Save size={13} /> {savingFile ? 'Saving...' : 'Save File'}
               </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setOpenFile(null)}
-              >
+              <button type="button" className="btn btn-sm" onClick={() => setOpenFile(null)}>
                 <X size={13} /> Close
               </button>
             </div>
@@ -275,11 +266,7 @@ export function FilesTab({ instanceId, onConfirm, onToast }: FilesTabProps) {
       >
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', fontSize: 13 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void loadDirectory('')}
-            >
+            <button type="button" className="btn btn-sm" onClick={() => void loadDirectory('')}>
               Server Root
             </button>
             {breadcrumbs.map((seg, idx) => {
@@ -287,11 +274,7 @@ export function FilesTab({ instanceId, onConfirm, onToast }: FilesTabProps) {
               return (
                 <React.Fragment key={crumbPath}>
                   <ChevronRight size={13} color="var(--text-muted)" />
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => void loadDirectory(crumbPath)}
-                  >
+                  <button type="button" className="btn btn-sm" onClick={() => void loadDirectory(crumbPath)}>
                     {seg}
                   </button>
                 </React.Fragment>
@@ -318,7 +301,12 @@ export function FilesTab({ instanceId, onConfirm, onToast }: FilesTabProps) {
             <button type="button" className="btn btn-sm" onClick={() => setCreatingFolder((v) => !v)}>
               <FolderPlus size={13} /> New Folder
             </button>
-            <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void loadDirectory(currentPath)}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={loading}
+              onClick={() => void loadDirectory(currentPath)}
+            >
               <RefreshCw size={13} /> Refresh
             </button>
           </div>
@@ -377,7 +365,8 @@ export function FilesTab({ instanceId, onConfirm, onToast }: FilesTabProps) {
             }}
           >
             Drag &amp; drop mods (<code>.jar</code>), configs, or world files anywhere in this panel to upload to{' '}
-            <code className="mono">/{currentPath || ''}</code> (up to 100 MB per file). Text files up to 1 MB can be edited inline.
+            <code className="mono">/{currentPath || ''}</code> (up to 100 MB per file). Text files up to 1 MB can be
+            edited inline.
           </div>
 
           {listing && listing.entries.length === 0 ? (
@@ -477,7 +466,9 @@ export function FilesTab({ instanceId, onConfirm, onToast }: FilesTabProps) {
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: 'var(--text-muted)' }}>
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: 'var(--text-muted)' }}
+                  >
                     <span className="tabular" style={{ minWidth: 68, textAlign: 'right' }}>
                       {entry.isDirectory ? 'Folder' : formatBytes(entry.sizeBytes)}
                     </span>

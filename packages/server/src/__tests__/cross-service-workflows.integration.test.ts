@@ -56,7 +56,9 @@ describe('Cross-Service Orchestration Workflows', () => {
 
     const warnings: Array<{ reason: string; minutesRemaining: number }> = [];
     const expirations: Array<{ reason: string }> = [];
-    sf.orchestrator.on('lease:warning', (w) => warnings.push({ reason: w.reason, minutesRemaining: w.minutesRemaining }));
+    sf.orchestrator.on('lease:warning', (w) =>
+      warnings.push({ reason: w.reason, minutesRemaining: w.minutesRemaining })
+    );
     sf.orchestrator.on('lease:expired', (e) => expirations.push({ reason: e.reason }));
 
     const t0 = new Date(started.activeLease!.startedAt).getTime();

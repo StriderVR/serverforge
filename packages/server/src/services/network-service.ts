@@ -8,10 +8,7 @@ import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
 import { encodePowerShellCommand } from './import-service.js';
 
-const PUBLIC_IP_ENDPOINTS = [
-  'https://api.ipify.org?format=text',
-  'https://icanhazip.com',
-];
+const PUBLIC_IP_ENDPOINTS = ['https://api.ipify.org?format=text', 'https://icanhazip.com'];
 
 const CACHE_TTL_MS = 10 * 60_000;
 const DUCKDNS_UPDATE_INTERVAL_MS = 15 * 60_000;
@@ -42,9 +39,7 @@ export function normalizeDuckDnsDomain(raw: string): string {
 
   if (!cleaned) return '';
 
-  const sub = cleaned.endsWith('.duckdns.org')
-    ? cleaned.slice(0, -'.duckdns.org'.length)
-    : cleaned;
+  const sub = cleaned.endsWith('.duckdns.org') ? cleaned.slice(0, -'.duckdns.org'.length) : cleaned;
 
   if (!sub || RESERVED_DUCKDNS_SUBDOMAINS.has(sub) || !DUCKDNS_LABEL_RE.test(sub)) {
     return '';
@@ -77,7 +72,10 @@ export function extractDuckDnsSubdomains(raw: string): string {
  * Tailscale CGNAT (`100.64.0.0/10`) and public domains return false.
  */
 export function isLocalOrPrivateHost(host: string): boolean {
-  const h = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const h = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
   if (!h) return true;
   if (h === 'localhost' || h === '::1' || h === '0.0.0.0' || h.endsWith('.local')) {
     return true;
@@ -330,10 +328,7 @@ export class NetworkAddressService {
    */
   async start(initialWaitMs = 3000): Promise<void> {
     const initialPromise = this.refresh(true).catch(() => this.getStatusSync());
-    await Promise.race([
-      initialPromise,
-      new Promise<void>((resolve) => setTimeout(resolve, initialWaitMs)),
-    ]);
+    await Promise.race([initialPromise, new Promise<void>((resolve) => setTimeout(resolve, initialWaitMs))]);
 
     const settings = this.db.getSettings(this.config.publicHost);
     if (settings.duckdnsAutoUpdate && settings.duckdnsDomain && settings.duckdnsToken) {
@@ -402,9 +397,7 @@ export class NetworkAddressService {
         if (ip) {
           this.publicIp = ip;
         }
-        this.detectedDuckDnsDomains = Array.from(
-          new Set(duckDomains.map(normalizeDuckDnsDomain).filter(Boolean))
-        );
+        this.detectedDuckDnsDomains = Array.from(new Set(duckDomains.map(normalizeDuckDnsDomain).filter(Boolean)));
         this.lastCheckedMs = Date.now();
         this.lastCheckedAt = new Date(this.lastCheckedMs).toISOString();
         return this.getStatusSync();

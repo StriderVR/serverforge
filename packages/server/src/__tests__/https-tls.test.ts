@@ -105,17 +105,13 @@ describe('Opt-In Built-In HTTPS / TLS (#65)', () => {
     expect(address.startsWith('https://')).toBe(true);
 
     const httpsBody = await new Promise<string>((resolve, reject) => {
-      const req = https.get(
-        `${address}/api/health`,
-        { ca: certRes.body, rejectUnauthorized: true },
-        (res) => {
-          let data = '';
-          res.on('data', (chunk) => {
-            data += chunk.toString();
-          });
-          res.on('end', () => resolve(data));
-        }
-      );
+      const req = https.get(`${address}/api/health`, { ca: certRes.body, rejectUnauthorized: true }, (res) => {
+        let data = '';
+        res.on('data', (chunk) => {
+          data += chunk.toString();
+        });
+        res.on('end', () => resolve(data));
+      });
       req.on('error', reject);
     });
     expect(JSON.parse(httpsBody)).toMatchObject({ status: 'ok' });

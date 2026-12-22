@@ -7,24 +7,17 @@ import { pipeline } from 'node:stream/promises';
 import Docker from 'dockerode';
 import type { DockerReadinessStatus, DockerSetupActionResult } from '@serverforge/shared';
 import type { RuntimeMode } from '../config.js';
-import {
-  cleanWslOutput,
-  probeWslStatus,
-  type WslExecFn,
-  type WslExecResult,
-} from './factorio-helper.js';
+import { cleanWslOutput, probeWslStatus, type WslExecFn, type WslExecResult } from './factorio-helper.js';
 
 export const DOCKER_DESKTOP_WINDOWS_INSTALLER_URL =
   'https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe';
-export const DOCKER_DESKTOP_DOCS_URL =
-  'https://docs.docker.com/desktop/setup/install/windows-install/';
+export const DOCKER_DESKTOP_DOCS_URL = 'https://docs.docker.com/desktop/setup/install/windows-install/';
 
 const WINDOWS_WINGET_DOCKER_CMD =
   'winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements';
 const LINUX_INSTALL_DOCKER_CMD =
   'curl -fsSL https://get.docker.com | sudo sh && sudo systemctl enable --now docker && sudo usermod -aG docker $USER';
-const LINUX_START_DOCKER_CMD =
-  'sudo systemctl enable --now docker && sudo usermod -aG docker $USER';
+const LINUX_START_DOCKER_CMD = 'sudo systemctl enable --now docker && sudo usermod -aG docker $USER';
 
 export interface DockerPingResult {
   ok: boolean;
@@ -50,11 +43,7 @@ export interface DockerSetupOptions {
   onLog?: (line: string) => void;
 }
 
-function defaultExecCmd(
-  command: string,
-  args: string[],
-  timeoutMs = 10_000
-): Promise<WslExecResult> {
+function defaultExecCmd(command: string, args: string[], timeoutMs = 10_000): Promise<WslExecResult> {
   return new Promise((resolve) => {
     execFile(
       command,
@@ -93,9 +82,7 @@ function defaultSpawnDetached(command: string, args: string[]): void {
 export async function defaultPingDocker(platform: NodeJS.Platform): Promise<DockerPingResult> {
   try {
     const docker = new Docker(
-      platform === 'win32'
-        ? { socketPath: '//./pipe/docker_engine' }
-        : { socketPath: '/var/run/docker.sock' }
+      platform === 'win32' ? { socketPath: '//./pipe/docker_engine' } : { socketPath: '/var/run/docker.sock' }
     );
     const info = (await Promise.race([
       docker.version(),
@@ -110,11 +97,7 @@ export async function defaultPingDocker(platform: NodeJS.Platform): Promise<Dock
   }
 }
 
-async function defaultDownloadFile(
-  url: string,
-  destPath: string,
-  onLog?: (line: string) => void
-): Promise<void> {
+async function defaultDownloadFile(url: string, destPath: string, onLog?: (line: string) => void): Promise<void> {
   const dir = path.dirname(destPath);
   fs.mkdirSync(dir, { recursive: true });
   const partPath = `${destPath}.part`;
@@ -157,18 +140,15 @@ async function defaultDownloadFile(
   }
 }
 
-export function findWindowsDockerDesktopExe(options: {
-  existsSync?: (targetPath: string) => boolean;
-  env?: NodeJS.ProcessEnv;
-} = {}): string | null {
+export function findWindowsDockerDesktopExe(
+  options: { existsSync?: (targetPath: string) => boolean; env?: NodeJS.ProcessEnv } = {}
+): string | null {
   const exists = options.existsSync ?? fs.existsSync;
   const env = options.env ?? process.env;
   const rawCandidates = [
     'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
     env.ProgramFiles ? path.win32.join(env.ProgramFiles, 'Docker', 'Docker', 'Docker Desktop.exe') : '',
-    env['ProgramFiles(x86)']
-      ? path.win32.join(env['ProgramFiles(x86)'], 'Docker', 'Docker', 'Docker Desktop.exe')
-      : '',
+    env['ProgramFiles(x86)'] ? path.win32.join(env['ProgramFiles(x86)'], 'Docker', 'Docker', 'Docker Desktop.exe') : '',
     env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Docker', 'Docker Desktop.exe') : '',
   ].filter(Boolean);
 
@@ -256,9 +236,7 @@ function detectMirroredConflict(options: DockerSetupOptions): boolean {
   return false;
 }
 
-export async function probeDockerReadiness(
-  options: DockerSetupOptions = {}
-): Promise<DockerReadinessStatus> {
+export async function probeDockerReadiness(options: DockerSetupOptions = {}): Promise<DockerReadinessStatus> {
   const platform = options.platform ?? process.platform;
   const runtimeMode: RuntimeMode = options.runtimeMode ?? 'auto';
   const isAdmin = Boolean(options.isAdmin);
@@ -321,9 +299,7 @@ export async function probeDockerReadiness(
       execWsl: options.execWsl,
     });
     const effectiveWslState =
-      options.rebootPending && wslStatus.state === 'needs_enable'
-        ? ('needs_reboot' as const)
-        : wslStatus.state;
+      options.rebootPending && wslStatus.state === 'needs_enable' ? ('needs_reboot' as const) : wslStatus.state;
 
     if (options.rebootPending) {
       return {
@@ -489,18 +465,13 @@ export async function probeDockerReadiness(
   };
 }
 
-export async function startDockerDaemon(
-  options: DockerSetupOptions = {}
-): Promise<DockerSetupActionResult> {
+export async function startDockerDaemon(options: DockerSetupOptions = {}): Promise<DockerSetupActionResult> {
   const platform = options.platform ?? process.platform;
   const execCmd = options.execCmd ?? defaultExecCmd;
   const spawnDetached = options.spawnDetached ?? defaultSpawnDetached;
   const pingDocker = options.pingDocker ?? (() => defaultPingDocker(platform));
   const pollIntervalMs = Math.max(5, options.pollIntervalMs ?? 2000);
-  const waitTimeoutMs = Math.max(
-    pollIntervalMs,
-    options.waitTimeoutMs ?? (platform === 'win32' ? 90_000 : 20_000)
-  );
+  const waitTimeoutMs = Math.max(pollIntervalMs, options.waitTimeoutMs ?? (platform === 'win32' ? 90_000 : 20_000));
 
   const initial = await probeDockerReadiness(options);
   if (initial.ready) {
@@ -653,9 +624,7 @@ export async function startDockerDaemon(
   };
 }
 
-export async function installDockerRuntime(
-  options: DockerSetupOptions = {}
-): Promise<DockerSetupActionResult> {
+export async function installDockerRuntime(options: DockerSetupOptions = {}): Promise<DockerSetupActionResult> {
   const platform = options.platform ?? process.platform;
   const execCmd = options.execCmd ?? defaultExecCmd;
   const downloadFile =
@@ -677,11 +646,7 @@ export async function installDockerRuntime(
     return startDockerDaemon(options);
   }
 
-  if (
-    initial.state === 'disabled_by_config' ||
-    initial.state === 'unsupported' ||
-    initial.state === 'needs_reboot'
-  ) {
+  if (initial.state === 'disabled_by_config' || initial.state === 'unsupported' || initial.state === 'needs_reboot') {
     return {
       ok: false,
       state: initial.state,
@@ -805,7 +770,16 @@ exit 0
       if (options.isAdmin) {
         res = await execCmd(
           'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-WindowStyle',
+            'Hidden',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            scriptPath,
+          ],
           600_000
         );
       } else {
@@ -816,7 +790,14 @@ exit $proc.ExitCode
 `;
         res = await execCmd(
           'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePowerShellCommand(launcherScript)],
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-WindowStyle',
+            'Hidden',
+            '-EncodedCommand',
+            encodePowerShellCommand(launcherScript),
+          ],
           600_000
         );
       }
@@ -848,9 +829,7 @@ exit $proc.ExitCode
       }
 
       const needsReboot =
-        res.exitCode === 3010 ||
-        wslAfter.state === 'needs_enable' ||
-        (rebootHintInLogs && !initial.installed);
+        res.exitCode === 3010 || wslAfter.state === 'needs_enable' || (rebootHintInLogs && !initial.installed);
 
       if (needsReboot) {
         const rebootStatus = await probeDockerReadiness({ ...options, rebootPending: true });
@@ -911,7 +890,8 @@ exit $proc.ExitCode
         state: after.state,
         needsReboot: false,
         method: 'manual',
-        message: 'Installer completed, but Docker Desktop was not detected yet. Try restarting your PC or installing manually.',
+        message:
+          'Installer completed, but Docker Desktop was not detected yet. Try restarting your PC or installing manually.',
         details: logOutput || WINDOWS_WINGET_DOCKER_CMD,
         status: after,
       };
@@ -997,9 +977,7 @@ exit $proc.ExitCode
   };
 }
 
-export async function repairDockerWslNetworking(
-  options: DockerSetupOptions = {}
-): Promise<DockerSetupActionResult> {
+export async function repairDockerWslNetworking(options: DockerSetupOptions = {}): Promise<DockerSetupActionResult> {
   const platform = options.platform ?? process.platform;
   const execCmd = options.execCmd ?? defaultExecCmd;
   const execWsl = options.execWsl ?? execCmd;
@@ -1052,4 +1030,3 @@ export async function repairDockerWslNetworking(
 
   return startRes;
 }
-

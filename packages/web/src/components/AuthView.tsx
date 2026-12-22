@@ -59,11 +59,7 @@ export function AuthView({ needsSetup, onAuthenticated }: AuthViewProps) {
         </div>
 
         <h1 style={{ margin: '0 0 6px', fontSize: 19, fontWeight: 700 }}>
-          {needsSetup
-            ? 'Create Admin Account'
-            : requiresTotp
-              ? 'Two-Factor Verification'
-              : 'Sign in to ServerForge'}
+          {needsSetup ? 'Create Admin Account' : requiresTotp ? 'Two-Factor Verification' : 'Sign in to ServerForge'}
         </h1>
         <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--text-secondary)' }}>
           {needsSetup

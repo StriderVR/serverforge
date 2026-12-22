@@ -109,9 +109,7 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
 
     for (const gameId of ALL_13_GAME_IDS) {
       const extraConfig: Record<string, string | number | boolean> =
-        gameId === 'valheim'
-          ? { SERVER_NAME: 'Midgard One', SERVER_PASS: 'Vikings99!' }
-          : {};
+        gameId === 'valheim' ? { SERVER_NAME: 'Midgard One', SERVER_PASS: 'Vikings99!' } : {};
       const inst = sf.orchestrator.createInstance({
         name: `Test ${gameId}`,
         gameId,
@@ -220,9 +218,7 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
       });
 
       const ps = buildWindowsFirewallScript(inst, tpl);
-      const execLines = ps
-        .split(/\r?\n/)
-        .filter((line) => line.trim() && !line.trim().startsWith('#'));
+      const execLines = ps.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith('#'));
 
       // Never any command injection tokens
       for (const line of execLines) {
@@ -444,9 +440,9 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
         startImmediately: false,
       });
 
-      await expect(
-        sf.orchestrator.startInstance(pal.id, { temporary: false })
-      ).rejects.toThrow(/already in use by another process on this host \(UDP\)/i);
+      await expect(sf.orchestrator.startInstance(pal.id, { temporary: false })).rejects.toThrow(
+        /already in use by another process on this host \(UDP\)/i
+      );
     } finally {
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
     }
@@ -518,7 +514,10 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
         const decoded = Buffer.from(args[args.indexOf('-EncodedCommand') + 1] ?? '', 'base64').toString('utf16le');
         if (decoded.includes('Get-NetTCPConnection')) {
           return {
-            stdout: JSON.stringify([{ proto: 'tcp', addr: '0.0.0.0', port: 7777 }, { proto: 'tcp', addr: '0.0.0.0', port: 8888 }]),
+            stdout: JSON.stringify([
+              { proto: 'tcp', addr: '0.0.0.0', port: 7777 },
+              { proto: 'tcp', addr: '0.0.0.0', port: 8888 },
+            ]),
             stderr: '',
             exitCode: 0,
           };
@@ -582,8 +581,9 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
     routerWanIp = '86.169.37.10';
 
     // Clean exit (exitCode 0) triggers UPnP unmap
-    (sf.orchestrator as unknown as { handleUnexpectedExit: (id: string, code: number | null) => void })
-      .handleUnexpectedExit(sat.id, 0);
+    (
+      sf.orchestrator as unknown as { handleUnexpectedExit: (id: string, code: number | null) => void }
+    ).handleUnexpectedExit(sat.id, 0);
     await new Promise((r) => setTimeout(r, 40));
     expect(deletedUpnp.some((d) => d.port === '7777')).toBe(true);
     expect(sf.db.listUpnpMappings(sat.id)).toHaveLength(0);
@@ -592,8 +592,9 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
     await sf.orchestrator.startInstance(sat.id, { temporary: false });
     expect(sf.db.listUpnpMappings(sat.id).length).toBeGreaterThan(0);
     sf.orchestrator.configureWatchdog({ windowMs: 60_000, maxRestarts: 1, baseBackoffMs: 1000 });
-    const handleExit = (sf.orchestrator as unknown as { handleUnexpectedExit: (id: string, code: number | null) => void })
-      .handleUnexpectedExit.bind(sf.orchestrator);
+    const handleExit = (
+      sf.orchestrator as unknown as { handleUnexpectedExit: (id: string, code: number | null) => void }
+    ).handleUnexpectedExit.bind(sf.orchestrator);
     handleExit(sat.id, 1); // attempt 1 (schedules retry)
     handleExit(sat.id, 1); // attempt 2 -> halted
     await new Promise((r) => setTimeout(r, 40));
@@ -625,8 +626,9 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
     expect(sf.db.listUpnpMappings(val.id)).toHaveLength(0);
 
     // Simulate live console lines emitting join codes
-    const appendLog = (sf.orchestrator as unknown as { appendLog: (id: string, line: string) => void })
-      .appendLog.bind(sf.orchestrator);
+    const appendLog = (sf.orchestrator as unknown as { appendLog: (id: string, line: string) => void }).appendLog.bind(
+      sf.orchestrator
+    );
     appendLog(wr.id, '[Windrose] Detected Invite Code: WR-PIRATE-77');
     appendLog(val.id, '08/12/2026 12:00:00: Session "Odin Hall" with join code 482913 registered');
 

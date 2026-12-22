@@ -14,6 +14,10 @@
     "start": "node packages/server/dist/index.js",
     "start:mock": "RUNTIME_MODE=mock node packages/server/dist/index.js",
     "typecheck": "pnpm -r typecheck",
+    "lint": "biome lint",
+    "lint:fix": "biome lint --write",
+    "format": "biome format --write",
+    "format:check": "biome format",
     "test": "pnpm -r test",
     "test:quiet": "pnpm --filter @serverforge/server exec vitest run --root ../.. --exclude '**/*.docker.test.ts' --exclude 'packages/e2e/**' --exclude '**/dist/**' --exclude '**/node_modules/**' --testTimeout=20000 --hookTimeout=20000 --reporter=dot --bail=1",
     "test:coverage": "pnpm --filter @serverforge/server test:coverage",
@@ -25,6 +29,7 @@
     "bump:major": "node scripts/bump-version.mjs major"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "esbuild": "^0.25.12"
   },
   "engines": {

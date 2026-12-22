@@ -41,12 +41,7 @@ export function ConfirmModal({ open, options, onConfirm, onCancel }: ConfirmModa
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <div
-        className="modal-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-modal-title"
-      >
+      <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className={`modal-icon ${isDanger ? 'modal-icon-danger' : 'modal-icon-primary'}`}>

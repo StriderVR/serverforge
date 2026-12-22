@@ -14,13 +14,15 @@ import {
 describe('NetworkAddressService & DuckDNS Public Join Address (Issue #2)', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
-  async function makeApp(opts: {
-    publicHost?: string;
-    detectedDuckDns?: string[];
-    publicIp?: string | null;
-    lanIp?: string | null;
-    duckdnsResponse?: string;
-  } = {}): Promise<ServerForgeApp> {
+  async function makeApp(
+    opts: {
+      publicHost?: string;
+      detectedDuckDns?: string[];
+      publicIp?: string | null;
+      lanIp?: string | null;
+      duckdnsResponse?: string;
+    } = {}
+  ): Promise<ServerForgeApp> {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-net-'));
     const publicIp = opts.publicIp === undefined ? '73.142.88.19' : opts.publicIp;
     const duckdnsResponse = opts.duckdnsResponse ?? 'OK';
@@ -172,9 +174,7 @@ describe('NetworkAddressService & DuckDNS Public Join Address (Issue #2)', () =>
       payload: { publicHostMode: 'manual', publicHost: 'play.example.com' },
     });
 
-    const statusAfterManual = (
-      await sf.app.inject({ method: 'GET', url: '/api/network/status', headers })
-    ).json();
+    const statusAfterManual = (await sf.app.inject({ method: 'GET', url: '/api/network/status', headers })).json();
     expect(statusAfterManual.effectiveHost).toBe('play.example.com');
     expect(statusAfterManual.effectiveHostSource).toBe('manual');
   });

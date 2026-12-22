@@ -39,11 +39,7 @@ export interface MinecraftSlpResult {
   version?: string;
 }
 
-export async function queryMinecraftSlp(
-  host: string,
-  port: number,
-  timeoutMs = 4000
-): Promise<MinecraftSlpResult> {
+export async function queryMinecraftSlp(host: string, port: number, timeoutMs = 4000): Promise<MinecraftSlpResult> {
   return new Promise((resolve, reject) => {
     const socket = new net.Socket();
     let buffer: Buffer = Buffer.alloc(0);

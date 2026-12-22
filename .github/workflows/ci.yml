@@ -30,6 +30,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Lint & Format Check
+        run: |
+          pnpm lint
+          pnpm format:check
+
       - name: Build & Typecheck
         run: |
           pnpm build

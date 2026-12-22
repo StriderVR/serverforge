@@ -230,7 +230,9 @@ export class TelemetryService {
     const primaryDisk = fsSizes[0];
     const diskTotalGb = primaryDisk ? Number((primaryDisk.size / 1024 ** 3).toFixed(1)) : 0;
     const diskUsedGb = primaryDisk ? Number((primaryDisk.used / 1024 ** 3).toFixed(1)) : 0;
-    const diskFreeGb = primaryDisk ? Number(Math.max(0, (primaryDisk.size - primaryDisk.used) / 1024 ** 3).toFixed(1)) : 0;
+    const diskFreeGb = primaryDisk
+      ? Number(Math.max(0, (primaryDisk.size - primaryDisk.used) / 1024 ** 3).toFixed(1))
+      : 0;
 
     const discord = this.getDiscordStatus();
     const instances = this.db.listInstances();

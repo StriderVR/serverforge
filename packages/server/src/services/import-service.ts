@@ -20,7 +20,10 @@ export function parsePropertiesFile(content: string): Record<string, string> {
     const eqIdx = line.indexOf('=');
     if (eqIdx <= 0) continue;
     const key = line.slice(0, eqIdx).trim();
-    const val = line.slice(eqIdx + 1).trim().replace(/\\:/g, ':');
+    const val = line
+      .slice(eqIdx + 1)
+      .trim()
+      .replace(/\\:/g, ':');
     result[key] = val;
   }
   return result;
@@ -30,11 +33,7 @@ export function parsePropertiesFile(content: string): Record<string, string> {
  * Safely updates ONLY RCON keys inside an existing server.properties file,
  * preserving every custom modded setting and comment line untouched.
  */
-export function enableRconInServerProperties(
-  serverDir: string,
-  rconPort: number,
-  rconPassword: string
-): void {
+export function enableRconInServerProperties(serverDir: string, rconPort: number, rconPassword: string): void {
   const propsPath = path.join(serverDir, 'server.properties');
   const existing = fs.existsSync(propsPath) ? fs.readFileSync(propsPath, 'utf8') : '';
   const lines = existing ? existing.split(/\r?\n/) : [];
@@ -487,8 +486,7 @@ export function extractWorkingDirFromCommandLine(cmd: string): string | null {
   if (!cmd) return null;
 
   // 1. Explicit -Duser.dir="C:\..." or -Duser.dir=C:\...
-  const userDirMatch =
-    cmd.match(/-Duser\.dir="([A-Za-z]:\\[^"]+)"/i) ?? cmd.match(/-Duser\.dir=([A-Za-z]:\\[^\s"]+)/i);
+  const userDirMatch = cmd.match(/-Duser\.dir="([A-Za-z]:\\[^"]+)"/i) ?? cmd.match(/-Duser\.dir=([A-Za-z]:\\[^\s"]+)/i);
   if (userDirMatch) {
     return normalizeServerRootDir(userDirMatch[1]);
   }
@@ -504,7 +502,9 @@ export function extractWorkingDirFromCommandLine(cmd: string): string | null {
     if (!match) continue;
     const matched = match[1];
     // Ignore JDK/JRE installation binaries
-    if (/\\(Program Files|Program Files \(x86\))\\(Java|Eclipse Adoptium|AdoptOpenJDK|Zulu|Microsoft\\jdk)/i.test(matched)) {
+    if (
+      /\\(Program Files|Program Files \(x86\))\\(Java|Eclipse Adoptium|AdoptOpenJDK|Zulu|Microsoft\\jdk)/i.test(matched)
+    ) {
       continue;
     }
     const libIdx = matched.toLowerCase().indexOf('\\libraries');
@@ -524,13 +524,9 @@ export function extractWorkingDirFromCommandLine(cmd: string): string | null {
 export function extractWorkingDirFromAncestorCommands(ancestorCommands: string[]): string | null {
   for (const rawCmd of ancestorCommands) {
     if (!rawCmd) continue;
-    const patterns = [
-      /"([A-Za-z]:\\[^"]+?\.(?:bat|cmd|ps1))"/gi,
-      /([A-Za-z]:\\[^\s"]+?\.(?:bat|cmd|ps1))/gi,
-    ];
+    const patterns = [/"([A-Za-z]:\\[^"]+?\.(?:bat|cmd|ps1))"/gi, /([A-Za-z]:\\[^\s"]+?\.(?:bat|cmd|ps1))/gi];
     for (const re of patterns) {
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(rawCmd)) !== null) {
+      for (const m of rawCmd.matchAll(re)) {
         const scriptFile = m[1];
         if (/^[A-Za-z]:\\Windows\\/i.test(scriptFile)) continue;
         const dir = normalizeServerRootDir(path.win32.dirname(scriptFile));
@@ -688,8 +684,7 @@ function probeServerFolder(dirPath: string): ServerFolderProbe {
       fs.existsSync(path.join(dirPath, 'libraries', 'net', 'minecraftforge')) ||
       entries.some((e) => e.isFile() && /forge.*\.jar$/i.test(e.name));
     const hasFabric =
-      fs.existsSync(path.join(dirPath, '.fabric')) ||
-      entries.some((e) => e.isFile() && /fabric.*\.jar$/i.test(e.name));
+      fs.existsSync(path.join(dirPath, '.fabric')) || entries.some((e) => e.isFile() && /fabric.*\.jar$/i.test(e.name));
     const hasPaper = entries.some((e) => e.isFile() && /(paper|purpur|spigot).*\.jar$/i.test(e.name));
 
     let modCount = 0;
@@ -723,7 +718,10 @@ function probeServerFolder(dirPath: string): ServerFolderProbe {
         hasPaper ||
         modCount > 0 ||
         hasWorld ||
-        (firstScript && (namesLower.has('eula.txt') || namesLower.has('config') || entries.some((e) => e.isFile() && e.name.toLowerCase().endsWith('.jar'))))
+        (firstScript &&
+          (namesLower.has('eula.txt') ||
+            namesLower.has('config') ||
+            entries.some((e) => e.isFile() && e.name.toLowerCase().endsWith('.jar'))))
     );
 
     if (!strongMarker) {
@@ -927,10 +925,7 @@ export class SmartImportService {
       entries.some((e) => /forge.*\.jar$/i.test(e.name))
     ) {
       modloader = 'Forge';
-    } else if (
-      entries.some((e) => /fabric.*\.jar$/i.test(e.name)) ||
-      fs.existsSync(path.join(folderPath, '.fabric'))
-    ) {
+    } else if (entries.some((e) => /fabric.*\.jar$/i.test(e.name)) || fs.existsSync(path.join(folderPath, '.fabric'))) {
       modloader = 'Fabric';
     } else if (entries.some((e) => /(paper|purpur|spigot).*\.jar$/i.test(e.name))) {
       modloader = 'Paper / Spigot';
@@ -1038,7 +1033,9 @@ export class SmartImportService {
     // Mark first platform-matching candidate as recommended
     const isWin = process.platform === 'win32';
     let preferredIdx = launchCandidates.findIndex((c) =>
-      isWin ? c.script.toLowerCase().endsWith('.bat') || c.script.toLowerCase().endsWith('.cmd') : c.script.toLowerCase().endsWith('.sh')
+      isWin
+        ? c.script.toLowerCase().endsWith('.bat') || c.script.toLowerCase().endsWith('.cmd')
+        : c.script.toLowerCase().endsWith('.sh')
     );
     if (preferredIdx < 0 && isWin) {
       preferredIdx = launchCandidates.findIndex((c) => c.script.toLowerCase().endsWith('.ps1'));
@@ -1057,7 +1054,11 @@ export class SmartImportService {
 
     // Detect RAM allocation from user_jvm_args.txt, variables.txt, or launch scripts
     let detectedMemoryMb = isModdedMc ? 8192 : 4096;
-    const ramFiles = ['user_jvm_args.txt', 'variables.txt', ...launchCandidates.map((c) => c.script).filter((s) => !s.endsWith('.jar'))];
+    const ramFiles = [
+      'user_jvm_args.txt',
+      'variables.txt',
+      ...launchCandidates.map((c) => c.script).filter((s) => !s.endsWith('.jar')),
+    ];
     for (const f of ramFiles) {
       const full = path.join(folderPath, f);
       if (fs.existsSync(full) && fs.statSync(full).isFile()) {
@@ -1077,7 +1078,12 @@ export class SmartImportService {
     const rconPort = Number.parseInt(props['rcon.port'] || '25575', 10) || 25575;
     const rconCurrentlyEnabled = String(props['enable-rcon'] || '').toLowerCase() === 'true';
 
-    if (!hasServerProperties && modCount === 0 && worldFolders.length === 0 && !(detectedSubfolders && detectedSubfolders.length > 0)) {
+    if (
+      !hasServerProperties &&
+      modCount === 0 &&
+      worldFolders.length === 0 &&
+      !(detectedSubfolders && detectedSubfolders.length > 0)
+    ) {
       warnings.push(
         'This folder does not contain server.properties, a mods/ directory, or a world folder yet. Double-check that you selected the server root folder.'
       );
@@ -1209,8 +1215,7 @@ export class SmartImportService {
     });
 
     const parsedParent = path.dirname(targetDir);
-    const parentPath =
-      parsedParent === targetDir ? (process.platform === 'win32' ? '' : null) : parsedParent;
+    const parentPath = parsedParent === targetDir ? (process.platform === 'win32' ? '' : null) : parsedParent;
 
     return {
       currentPath: targetDir,
@@ -1255,9 +1260,7 @@ export class SmartImportService {
               supported: false,
               cancelled: false,
               folderPath: null,
-              reason: err.killed
-                ? 'Folder picker timed out. Try again or use the Web Browser.'
-                : err.message,
+              reason: err.killed ? 'Folder picker timed out. Try again or use the Web Browser.' : err.message,
             });
             return;
           }

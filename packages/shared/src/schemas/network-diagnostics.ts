@@ -117,13 +117,7 @@ export interface ConnectivityHop {
 }
 
 export type WanProbePortState =
-  | 'open'
-  | 'closed'
-  | 'timeout'
-  | 'udp_unverifiable'
-  | 'udp_local_verified'
-  | 'relay_active'
-  | 'probe_unavailable';
+  'open' | 'closed' | 'timeout' | 'udp_unverifiable' | 'udp_local_verified' | 'relay_active' | 'probe_unavailable';
 
 export interface WanPortProbeResult {
   key: string;
@@ -222,4 +216,3 @@ export interface UpnpInstanceStatus {
   activeMappings: UpnpMappingRecord[];
   lastAttempts: UpnpPortMapAttempt[];
 }
-

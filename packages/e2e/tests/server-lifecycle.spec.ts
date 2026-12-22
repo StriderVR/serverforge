@@ -9,13 +9,21 @@ test.describe('Core Server Lifecycle & Live WebSocket Console E2E', () => {
     await page.locator('#deploy-new-btn').click();
     await expect(page.locator('section[aria-label="Game server templates"]')).toBeVisible();
 
-    await page.locator('section[aria-label="Game server templates"]').getByText(/Minecraft/i).first().click();
+    await page
+      .locator('section[aria-label="Game server templates"]')
+      .getByText(/Minecraft/i)
+      .first()
+      .click();
 
     const nameInput = page.getByLabel('Instance Display Name');
     await expect(nameInput).toBeVisible();
     await nameInput.fill('E2E Survival Realm');
 
-    await page.locator('main').getByRole('button', { name: /Deploy/i }).last().click();
+    await page
+      .locator('main')
+      .getByRole('button', { name: /Deploy/i })
+      .last()
+      .click();
 
     // Should land on instance detail view or overview with the new instance
     await expect(page.locator('body')).toContainText('E2E Survival Realm');
@@ -36,7 +44,9 @@ test.describe('Core Server Lifecycle & Live WebSocket Console E2E', () => {
     await expect(page.locator('body')).toContainText(/running/i, { timeout: 10_000 });
 
     // 3. Send a console command and verify live WebSocket output renders in the console
-    const cmdInput = page.locator('input[placeholder*="command" i], input[placeholder*="rcon" i], input[placeholder*="say" i]').first();
+    const cmdInput = page
+      .locator('input[placeholder*="command" i], input[placeholder*="rcon" i], input[placeholder*="say" i]')
+      .first();
     await expect(cmdInput).toBeVisible();
     await cmdInput.fill('say e2e-live-websocket-ping');
     await cmdInput.press('Enter');
@@ -53,7 +63,9 @@ test.describe('Core Server Lifecycle & Live WebSocket Console E2E', () => {
     await deleteBtn.click();
 
     // Confirm inside ConfirmModal
-    const confirmBtn = page.locator('.modal-backdrop button.btn-danger, .modal-backdrop button:has-text("Delete")').last();
+    const confirmBtn = page
+      .locator('.modal-backdrop button.btn-danger, .modal-backdrop button:has-text("Delete")')
+      .last();
     await expect(confirmBtn).toBeVisible();
     await confirmBtn.click();
 

@@ -48,10 +48,7 @@ import {
 } from '../runtimes/java-helper.js';
 import { ConsoleLogBuffer } from '../runtimes/runtime-adapter.js';
 import type { RuntimeManager } from '../runtimes/runtime-manager.js';
-import {
-  readWindroseServerDescription,
-  validateValheimPassword,
-} from '../runtimes/steamcmd-helper.js';
+import { readWindroseServerDescription, validateValheimPassword } from '../runtimes/steamcmd-helper.js';
 import { extractZipSafely } from './backup-scheduler.js';
 import {
   cleanInstanceGarbage,
@@ -70,11 +67,7 @@ import {
   STAGED_SOURCE_PREFIX,
 } from './custom-modpack-service.js';
 import type { DiagnosticsService } from './diagnostics-service.js';
-import {
-  getActiveExternalPortSpecs,
-  getInstanceConnectionMode,
-  type FirewallService,
-} from './firewall-service.js';
+import { getActiveExternalPortSpecs, getInstanceConnectionMode, type FirewallService } from './firewall-service.js';
 import { enableRconInServerProperties } from './import-service.js';
 import { analyzeMinecraftCrashDir, redactCrashAnalysis } from './minecraft-crash-analyzer.js';
 import {
@@ -90,11 +83,7 @@ import {
 } from './minecraft-properties-service.js';
 import type { ModrinthService } from './modrinth-service.js';
 import type { NetworkAddressService } from './network-service.js';
-import {
-  cancelPendingRamChange,
-  consumePendingRamForBoot,
-  queuePendingRamChange,
-} from './pending-ram-service.js';
+import { cancelPendingRamChange, consumePendingRamForBoot, queuePendingRamChange } from './pending-ram-service.js';
 import { estimateServerRam, isMinecraftGameId, scanMinecraftDiskSignals } from './ram-advisor.js';
 import type { TelemetryService } from './telemetry-service.js';
 import type { UpnpService } from './upnp-service.js';
@@ -271,11 +260,12 @@ export class ServerOrchestrator extends EventEmitter {
   }
 
   private slugify(name: string): string {
-    const base = name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 32) || 'server';
+    const base =
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 32) || 'server';
 
     let candidate = base;
     let suffix = 2;
@@ -510,8 +500,7 @@ export class ServerOrchestrator extends EventEmitter {
       : { host: this.db.getSettings(this.config.publicHost).publicHost, source: 'fallback' as PublicHostSource };
 
     const lanIp = this.network?.getLanIp() ?? null;
-    const localJoinAddress =
-      lanIp && lanIp.toLowerCase() !== resolved.host.toLowerCase() ? `${lanIp}:${port}` : null;
+    const localJoinAddress = lanIp && lanIp.toLowerCase() !== resolved.host.toLowerCase() ? `${lanIp}:${port}` : null;
 
     const connectionMode = getInstanceConnectionMode(instance, template);
     let liveJoinCode: string | null = null;
@@ -579,10 +568,7 @@ export class ServerOrchestrator extends EventEmitter {
     const { ports, notices: portOffsetNotices } = this.allocatePortsWithNotices(template, input.ports);
     const config = this.buildInitialConfig(template, input.config ?? {});
     if (template.id === 'valheim') {
-      validateValheimPassword(
-        String(config.SERVER_NAME ?? input.name),
-        String(config.SERVER_PASS ?? '')
-      );
+      validateValheimPassword(String(config.SERVER_NAME ?? input.name), String(config.SERVER_PASS ?? ''));
     }
     const memoryLimitMb = input.memoryLimitMb ?? Math.round(template.resources.recommendedRamGb * 1024);
     const cpuLimitCores =
@@ -741,11 +727,7 @@ export class ServerOrchestrator extends EventEmitter {
     return enriched;
   }
 
-  updateInstanceConfig(
-    id: string,
-    patch: UpdateInstanceConfigInput,
-    actor = 'admin'
-  ): ServerInstance {
+  updateInstanceConfig(id: string, patch: UpdateInstanceConfigInput, actor = 'admin'): ServerInstance {
     const existing = this.db.getInstanceById(id);
     if (!existing) throw new Error('Server instance not found.');
     if (existing.status === 'running' || existing.status === 'starting') {
@@ -829,10 +811,7 @@ export class ServerOrchestrator extends EventEmitter {
     }
 
     const prevMode = getInstanceConnectionMode(existing, template);
-    const nextMode = getInstanceConnectionMode(
-      { ...existing, config: nextConfig, ports: nextPorts },
-      template
-    );
+    const nextMode = getInstanceConnectionMode({ ...existing, config: nextConfig, ports: nextPorts }, template);
     const connectionModeChanged = prevMode !== nextMode;
 
     const nextCpuLimitCores =
@@ -1058,7 +1037,10 @@ export class ServerOrchestrator extends EventEmitter {
     const inst = this.db.getInstanceById(instanceId);
     if (!inst || !isMinecraftInstance(inst)) return null;
     const serverDir = this.getServerContentDir(inst);
-    const consoleTail = this.logs.getLines(instanceId).slice(-80).map((entry) => entry.line);
+    const consoleTail = this.logs
+      .getLines(instanceId)
+      .slice(-80)
+      .map((entry) => entry.line);
     const extraSecrets = this.collectCrashSecrets(inst);
     const diskAnalysis = analyzeMinecraftCrashDir(serverDir, { consoleTail, extraSecrets });
     if (diskAnalysis) return diskAnalysis;
@@ -1157,8 +1139,7 @@ export class ServerOrchestrator extends EventEmitter {
 
     const currentSet = new Set(this.knownPlayers.get(instanceId) ?? this.statsCache.get(instanceId)?.players ?? []);
     const cachedStats = this.statsCache.get(instanceId);
-    const maxPlayers =
-      cachedStats?.maxPlayers ?? (Number(inst.config.MAX_PLAYERS) || null);
+    const maxPlayers = cachedStats?.maxPlayers ?? (Number(inst.config.MAX_PLAYERS) || null);
 
     if (joinedPlayer) {
       if (currentSet.has(joinedPlayer)) return;
@@ -1298,7 +1279,10 @@ export class ServerOrchestrator extends EventEmitter {
 
     const nowMs = Date.now();
     const crashedAt = new Date(nowMs).toISOString();
-    const logTail = this.logs.getLines(instanceId).slice(-50).map((entry) => entry.line);
+    const logTail = this.logs
+      .getLines(instanceId)
+      .slice(-50)
+      .map((entry) => entry.line);
     const detailLine = extractCrashDetailLine(logTail);
 
     const exitLabel = exitCode !== null ? `code ${exitCode}` : 'unexpected signal';
@@ -1325,9 +1309,7 @@ export class ServerOrchestrator extends EventEmitter {
     const neededJava = parseRequiredJavaFromCrashLogs(logTail) ?? crashAnalysis?.requiredJavaMajor ?? null;
     if (
       neededJava !== null &&
-      (cur.gameId === 'minecraft-curseforge' ||
-        cur.gameId === 'minecraft-custom' ||
-        'JAVA_IMAGE_TAG' in cur.config)
+      (cur.gameId === 'minecraft-curseforge' || cur.gameId === 'minecraft-custom' || 'JAVA_IMAGE_TAG' in cur.config)
     ) {
       const currentMajor = javaTagToMajor(String(cur.config.JAVA_IMAGE_TAG ?? 'java21'));
       if (neededJava > currentMajor) {
@@ -1652,7 +1634,7 @@ export class ServerOrchestrator extends EventEmitter {
       { db: this.db, appendLog: (id, line) => this.appendLog(id, line) },
       instance,
       internalOpts.isWatchdogRestart ? 'Watchdog' : input.requestedBy || 'admin',
-      internalOpts.isWatchdogRestart ? 'system' : input.source ?? 'web'
+      internalOpts.isWatchdogRestart ? 'system' : (input.source ?? 'web')
     );
     const startingInst = this.db.updateInstance(instance.id, {
       status: 'starting',
@@ -1727,18 +1709,12 @@ export class ServerOrchestrator extends EventEmitter {
             this.appendLog(instance.id, `[UPnP] ${a.ok ? 'OK' : 'Warning'}: ${a.message}`);
           }
         } catch (err) {
-          this.appendLog(
-            instance.id,
-            `[UPnP] Warning: ${err instanceof Error ? err.message : String(err)}`
-          );
+          this.appendLog(instance.id, `[UPnP] Warning: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
 
       if (input.temporary) {
-        const durationMin = Math.min(
-          input.durationMinutes ?? settings.defaultLeaseMinutes,
-          settings.maxLeaseMinutes
-        );
+        const durationMin = Math.min(input.durationMinutes ?? settings.defaultLeaseMinutes, settings.maxLeaseMinutes);
         const idleMin = input.idleTimeoutMinutes ?? settings.defaultIdleTimeoutMinutes;
         const nowMs = Date.now();
         const lease: ServerLease = {
@@ -1767,7 +1743,7 @@ export class ServerOrchestrator extends EventEmitter {
 
       this.db.addAuditLog({
         actor: internalOpts.isWatchdogRestart ? 'Watchdog' : input.requestedBy || 'admin',
-        source: internalOpts.isWatchdogRestart ? 'system' : input.source ?? 'web',
+        source: internalOpts.isWatchdogRestart ? 'system' : (input.source ?? 'web'),
         action: internalOpts.isWatchdogRestart
           ? 'instance.auto_restart'
           : input.temporary
@@ -1792,9 +1768,7 @@ export class ServerOrchestrator extends EventEmitter {
           instance: enriched,
           actor: input.requestedBy || 'admin',
           source: input.source ?? 'web',
-          summary: input.temporary
-            ? `Temp-booted **${enriched.name}** (${idleDesc})`
-            : `Started **${enriched.name}**`,
+          summary: input.temporary ? `Temp-booted **${enriched.name}** (${idleDesc})` : `Started **${enriched.name}**`,
         });
       }
       return enriched;
@@ -1982,11 +1956,7 @@ export class ServerOrchestrator extends EventEmitter {
     return updated;
   }
 
-  promoteToPermanent(
-    instanceId: string,
-    actor = 'admin',
-    source: 'web' | 'discord' = 'web'
-  ): ServerInstance {
+  promoteToPermanent(instanceId: string, actor = 'admin', source: 'web' | 'discord' = 'web'): ServerInstance {
     const instance = this.db.getInstanceById(instanceId);
     if (!instance) throw new Error('Server instance not found.');
     this.db.deactivateLeasesForInstance(instance.id);
@@ -2026,9 +1996,7 @@ export class ServerOrchestrator extends EventEmitter {
         const prevCached = this.statsCache.get(instanceId);
         const previousSet = this.knownPlayers.get(instanceId);
         const previousCount = this.knownPlayerCounts.get(instanceId);
-        const hasLogPlayerEvents = Boolean(
-          template.playerEvents?.joinRegex || template.playerEvents?.leaveRegex
-        );
+        const hasLogPlayerEvents = Boolean(template.playerEvents?.joinRegex || template.playerEvents?.leaveRegex);
 
         // Preserve log-tracked player counts/names for servers without a live query protocol
         // (e.g. Windrose UE5 -log) or count-only protocols (e.g. Steam A2S_INFO on Valheim/V Rising).
@@ -2114,8 +2082,7 @@ export class ServerOrchestrator extends EventEmitter {
           (prevCached.memoryMb === 0 && stats.memoryMb > 0) ||
           Math.abs((prevCached.memoryMb ?? 0) - (stats.memoryMb ?? 0)) >= 16 ||
           Math.abs((prevCached.memoryCacheMb ?? 0) - (stats.memoryCacheMb ?? 0)) >= 64;
-        const cpuChanged =
-          !prevCached || Math.abs((prevCached.cpuPercent ?? 0) - (stats.cpuPercent ?? 0)) >= 0.5;
+        const cpuChanged = !prevCached || Math.abs((prevCached.cpuPercent ?? 0) - (stats.cpuPercent ?? 0)) >= 0.5;
         if (
           !prevCached ||
           prevCached.playerCount !== stats.playerCount ||
@@ -2153,9 +2120,7 @@ export class ServerOrchestrator extends EventEmitter {
 
     const now = Date.now();
     const windowStart = now - 10 * 60_000;
-    const recentOverloads = (this.overloadTimestampsByInstance.get(instanceId) ?? []).filter(
-      (t) => t >= windowStart
-    );
+    const recentOverloads = (this.overloadTimestampsByInstance.get(instanceId) ?? []).filter((t) => t >= windowStart);
     this.overloadTimestampsByInstance.set(instanceId, recentOverloads);
 
     const oomFromCrash = Boolean(
@@ -2350,9 +2315,7 @@ export class ServerOrchestrator extends EventEmitter {
       );
     }
     if (existing.status === 'installing' || existing.status === 'stopping') {
-      throw new GuardrailError(
-        `Wait for "${existing.name}" to finish ${existing.status} before changing CPU limits.`
-      );
+      throw new GuardrailError(`Wait for "${existing.name}" to finish ${existing.status} before changing CPU limits.`);
     }
 
     const nextCpuLimitCores =
@@ -2361,8 +2324,7 @@ export class ServerOrchestrator extends EventEmitter {
 
     const isActive = existing.status === 'running' || existing.status === 'starting';
     const isIncreasingCap =
-      nextCpuLimitCores != null &&
-      (existing.cpuLimitCores == null || nextCpuLimitCores > existing.cpuLimitCores);
+      nextCpuLimitCores != null && (existing.cpuLimitCores == null || nextCpuLimitCores > existing.cpuLimitCores);
     const { warning } = await this.evaluateDockerCpuGuardrail({
       cpuLimitCores: nextCpuLimitCores,
       excludeInstanceId: existing.id,
@@ -2504,12 +2466,7 @@ export class ServerOrchestrator extends EventEmitter {
     return { record, filePath };
   }
 
-  deleteBackup(
-    instanceId: string,
-    backupId: string,
-    actor = 'admin',
-    source: 'web' | 'system' = 'web'
-  ): BackupRecord {
+  deleteBackup(instanceId: string, backupId: string, actor = 'admin', source: 'web' | 'system' = 'web'): BackupRecord {
     const instance = this.db.getInstanceById(instanceId);
     if (!instance) throw new Error('Server instance not found.');
     const record = this.db.getBackupById(backupId);
@@ -2746,9 +2703,7 @@ export class ServerOrchestrator extends EventEmitter {
 
   async startAutoStartInstances(skipIds = new Set<string>()): Promise<string[]> {
     const startedIds: string[] = [];
-    const candidates = this.listInstances().filter(
-      (i) => i.autoStart && i.status === 'stopped' && !skipIds.has(i.id)
-    );
+    const candidates = this.listInstances().filter((i) => i.autoStart && i.status === 'stopped' && !skipIds.has(i.id));
     for (const inst of candidates) {
       try {
         await this.startInstance(inst.id, {
@@ -2809,7 +2764,9 @@ export class ServerOrchestrator extends EventEmitter {
     if (instance.gameId === 'minecraft-curseforge') {
       const settings = this.db.getSettings(this.config.publicHost);
       const apiKey = settings.curseforgeApiKey || this.config.curseforgeApiKey || '';
-      let slug = String(instance.config.CF_SLUG ?? '').trim().toLowerCase();
+      let slug = String(instance.config.CF_SLUG ?? '')
+        .trim()
+        .toLowerCase();
       const pageUrl = String(instance.config.CF_PAGE_URL ?? '').trim();
       let currentFileId = String(instance.config.CF_FILE_ID ?? '').trim() || null;
       let currentServerPackFileId: string | null = null;
@@ -2865,9 +2822,7 @@ export class ServerOrchestrator extends EventEmitter {
 
       const files = await this.curseforge.getModpackFiles(match.id, apiKey, 20);
       const installableFiles =
-        instance.runtime === 'native'
-          ? files.filter((f) => Boolean(f.serverPackFileId) || f.isServerPack)
-          : files;
+        instance.runtime === 'native' ? files.filter((f) => Boolean(f.serverPackFileId) || f.isServerPack) : files;
       const orderedFiles = installableFiles.length > 0 ? installableFiles : files;
       const latest = orderedFiles[0] ?? null;
       const latestId = latest ? String(latest.id) : null;
@@ -2952,9 +2907,7 @@ export class ServerOrchestrator extends EventEmitter {
         const latestMc = info.mcVersions[0] ?? null;
         const latestBuild = info.loaderVersions[0] ?? null;
         const currentBuild = String(instance.config.LOADER_VERSION ?? '').trim() || null;
-        const mcUpdateAvailable = Boolean(
-          latestMc && currentMc.toUpperCase() !== 'LATEST' && latestMc !== currentMc
-        );
+        const mcUpdateAvailable = Boolean(latestMc && currentMc.toUpperCase() !== 'LATEST' && latestMc !== currentMc);
         const buildUpdateAvailable = Boolean(latestBuild && currentBuild && latestBuild !== currentBuild);
         const updateAvailable = mcUpdateAvailable || buildUpdateAvailable;
 
@@ -3032,12 +2985,17 @@ export class ServerOrchestrator extends EventEmitter {
       throw new Error('mcVersion is required.');
     }
 
-    const prevLoader = String(instance.config.SERVER_TYPE ?? 'PAPER').trim().toUpperCase();
+    const prevLoader = String(instance.config.SERVER_TYPE ?? 'PAPER')
+      .trim()
+      .toUpperCase();
     const prevMc = String(instance.config.MC_VERSION ?? 'LATEST').trim();
 
     // 1. Stop gracefully if currently running or starting
     if (instance.status === 'running' || instance.status === 'starting') {
-      this.appendLog(instance.id, `[Loader] Stopping ${instance.name} gracefully before switching to ${loader} ${rawMcVersion}...`);
+      this.appendLog(
+        instance.id,
+        `[Loader] Stopping ${instance.name} gracefully before switching to ${loader} ${rawMcVersion}...`
+      );
       await this.stopInstance(instance.id, actor, 'web', 'Pre-loader-switch stop');
     }
 
@@ -3168,11 +3126,7 @@ export class ServerOrchestrator extends EventEmitter {
       throw new Error('World regeneration is only available for Minecraft instances.');
     }
 
-    if (
-      instance.status === 'starting' ||
-      instance.status === 'stopping' ||
-      instance.status === 'installing'
-    ) {
+    if (instance.status === 'starting' || instance.status === 'stopping' || instance.status === 'installing') {
       throw new Error(
         `Cannot regenerate world while server is currently ${instance.status}. Wait until the current operation completes.`
       );
@@ -3180,24 +3134,15 @@ export class ServerOrchestrator extends EventEmitter {
 
     const scope: MinecraftWorldRegenScope = input.scope ?? 'full';
     const autoStart = input.autoStart !== false;
-    const scopeLabel =
-      scope === 'nether' ? 'The Nether' : scope === 'end' ? 'The End' : 'full world';
+    const scopeLabel = scope === 'nether' ? 'The Nether' : scope === 'end' ? 'The End' : 'full world';
 
     const wasRunning = instance.status === 'running';
     const activeLease = this.db.getActiveLeaseForInstance(instance.id);
     let stoppedServer = false;
 
     if (wasRunning) {
-      this.appendLog(
-        instance.id,
-        `[World] Stopping ${instance.name} gracefully before regenerating ${scopeLabel}...`
-      );
-      await this.stopInstance(
-        instance.id,
-        actor,
-        'web',
-        `Pre-world-regeneration stop (${scope})`
-      );
+      this.appendLog(instance.id, `[World] Stopping ${instance.name} gracefully before regenerating ${scopeLabel}...`);
+      await this.stopInstance(instance.id, actor, 'web', `Pre-world-regeneration stop (${scope})`);
       stoppedServer = true;
     }
 
@@ -3242,10 +3187,7 @@ export class ServerOrchestrator extends EventEmitter {
     let startedServer = false;
     let startErrorMessage = '';
     if (autoStart) {
-      this.appendLog(
-        instance.id,
-        `[World] Starting ${instance.name} to generate the new ${scopeLabel}...`
-      );
+      this.appendLog(instance.id, `[World] Starting ${instance.name} to generate the new ${scopeLabel}...`);
       try {
         await this.startInstance(instance.id, {
           temporary: Boolean(activeLease),
@@ -3315,7 +3257,9 @@ export class ServerOrchestrator extends EventEmitter {
     const template = this.catalog.getTemplate(instance.gameId);
     if (!template) throw new Error('Unknown game template.');
 
-    const isSteamCmd = Boolean(template.runtimes.native?.installer === 'steamcmd' && template.runtimes.native.steamAppId);
+    const isSteamCmd = Boolean(
+      template.runtimes.native?.installer === 'steamcmd' && template.runtimes.native.steamAppId
+    );
     const isCurseForge = instance.gameId === 'minecraft-curseforge';
     const isModrinth = instance.gameId === 'minecraft-modrinth';
     const isStandardMinecraft = instance.gameId === 'minecraft';
@@ -3329,7 +3273,8 @@ export class ServerOrchestrator extends EventEmitter {
       const wasRunning = instance.status === 'running' || instance.status === 'starting';
       const shouldRestart = options.restartIfRunning !== false && wasRunning;
       const currentLoader = parseMinecraftLoaderKind(String(instance.config.SERVER_TYPE ?? 'PAPER')) ?? 'PAPER';
-      const targetMc = options.targetVersionId?.trim() || String(instance.config.MC_VERSION ?? 'LATEST').trim() || 'LATEST';
+      const targetMc =
+        options.targetVersionId?.trim() || String(instance.config.MC_VERSION ?? 'LATEST').trim() || 'LATEST';
       const result = await this.switchMinecraftLoader(
         instance.id,
         {
@@ -3500,10 +3445,7 @@ export class ServerOrchestrator extends EventEmitter {
    * server content directory right after deployment so it never expires in staging and works
    * for both Native ("Deploy Ready / Boot Later") and Docker runtimes.
    */
-  async materializeStagedCustomModpack(
-    instanceId: string,
-    actor = 'admin'
-  ): Promise<CustomModpackApplyResult | null> {
+  async materializeStagedCustomModpack(instanceId: string, actor = 'admin'): Promise<CustomModpackApplyResult | null> {
     const instance = this.db.getInstanceById(instanceId);
     if (!instance) return null;
     const rawSource = String(instance.config.CUSTOM_PACK_SOURCE ?? '').trim();
@@ -3514,9 +3456,7 @@ export class ServerOrchestrator extends EventEmitter {
     const stagingRoot = getStagedModpacksDir(this.config.dataDir);
     const stagedPath = resolveStagedModpackPath(rawSource, stagingRoot);
     if (!stagedPath || !fs.existsSync(stagedPath)) {
-      throw new Error(
-        'Staged custom modpack upload was not found or expired. Please re-upload the .zip file.'
-      );
+      throw new Error('Staged custom modpack upload was not found or expired. Please re-upload the .zip file.');
     }
 
     const uploadId = rawSource.slice(STAGED_SOURCE_PREFIX.length).trim();
@@ -3567,11 +3507,7 @@ export class ServerOrchestrator extends EventEmitter {
     if (!isMinecraftInstance(instance)) {
       throw new Error('Custom modpack ZIP installation is only available for Minecraft instances.');
     }
-    if (
-      instance.status === 'running' ||
-      instance.status === 'starting' ||
-      instance.status === 'installing'
-    ) {
+    if (instance.status === 'running' || instance.status === 'starting' || instance.status === 'installing') {
       throw new GuardrailError('Stop the server before installing or updating a custom modpack ZIP.');
     }
 

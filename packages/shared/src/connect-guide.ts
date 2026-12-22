@@ -103,11 +103,7 @@ export function buildConnectStepsForDisplay(options: ConnectGuideDisplayOptions)
   }
 
   const steps = options.hasPublicHost
-    ? [
-        `Launch ${options.gameName}.`,
-        'Open the Multiplayer or Direct Connect menu.',
-        `Connect to ${ctx.address}.`,
-      ]
+    ? [`Launch ${options.gameName}.`, 'Open the Multiplayer or Direct Connect menu.', `Connect to ${ctx.address}.`]
     : [
         'Ask the server host for the public join address (DuckDNS / Public IP is not configured yet).',
         `Launch ${options.gameName} and open the Multiplayer or Direct Connect menu.`,
@@ -126,11 +122,10 @@ export function buildConnectStepsForDisplay(options: ConnectGuideDisplayOptions)
  */
 export function formatFriendConnectInstructions(options: FriendConnectInstructionsOptions): string {
   const cleanCode = options.liveJoinCode?.trim() || null;
-  const codeLabel = options.joinCodeLabel?.trim() || (options.connectionMode === 'crossplay' ? 'Crossplay Join Code' : 'Invite Code');
+  const codeLabel =
+    options.joinCodeLabel?.trim() || (options.connectionMode === 'crossplay' ? 'Crossplay Join Code' : 'Invite Code');
 
-  const lines: string[] = [
-    `**How to Join: ${options.serverName}** (${options.gameName})`,
-  ];
+  const lines: string[] = [`**How to Join: ${options.serverName}** (${options.gameName})`];
 
   if (options.connectionMode === 'invite_code') {
     lines.push(`${codeLabel}: ${cleanCode ? `\`${cleanCode}\`` : '_Boot server to reveal Invite Code_'}`);
@@ -152,11 +147,7 @@ export function formatFriendConnectInstructions(options: FriendConnectInstructio
     lines.push('Password required — ask the host for the server password.');
   }
 
-  if (
-    options.connectionMode !== 'invite_code' &&
-    options.requiredPorts &&
-    options.requiredPorts.length > 0
-  ) {
+  if (options.connectionMode !== 'invite_code' && options.requiredPorts && options.requiredPorts.length > 0) {
     const portSummary = options.requiredPorts
       .map((p) => `${p.label}: ${p.port}/${p.protocol.toUpperCase()}`)
       .join(' | ');

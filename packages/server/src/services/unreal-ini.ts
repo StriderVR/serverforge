@@ -82,11 +82,7 @@ export function readIniSection(content: string, sectionName: string): Map<string
  * Updates or inserts keys inside `[sectionName]` while preserving EVERY comment,
  * blank line, key order, and unrelated/third-party mod section byte-for-byte.
  */
-export function upsertIniSectionKeys(
-  content: string,
-  sectionName: string,
-  updates: Record<string, string>
-): string {
+export function upsertIniSectionKeys(content: string, sectionName: string, updates: Record<string, string>): string {
   const entries = Object.entries(updates);
   if (entries.length === 0) return content;
 

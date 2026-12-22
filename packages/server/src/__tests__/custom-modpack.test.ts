@@ -100,7 +100,9 @@ describe('Custom / Private Minecraft Modpack Support', () => {
     }
   });
 
-  async function bootApp(fetchImpl?: typeof fetch): Promise<{ sf: ServerForgeApp; authHeaders: Record<string, string> }> {
+  async function bootApp(
+    fetchImpl?: typeof fetch
+  ): Promise<{ sf: ServerForgeApp; authHeaders: Record<string, string> }> {
     const dataDir = makeTempDir('sf-custom-pack-api-');
     const sf = await createServerForgeApp({
       dataDir,
@@ -202,15 +204,13 @@ describe('Custom / Private Minecraft Modpack Support', () => {
     // Byte cap enforcement during streaming deletes partial file
     const oversizedPath = path.join(workDir, 'too-big.zip');
     const fakeZipPayload = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(4096, 0x41)]);
-    await expect(
-      streamZipUploadToDisk(Readable.from([fakeZipPayload]), oversizedPath, 1024, 100)
-    ).rejects.toThrow(CustomModpackTooLargeError);
+    await expect(streamZipUploadToDisk(Readable.from([fakeZipPayload]), oversizedPath, 1024, 100)).rejects.toThrow(
+      CustomModpackTooLargeError
+    );
     expect(fs.existsSync(oversizedPath)).toBe(false);
 
     // Staged path traversal rejected
-    expect(() => resolveStagedModpackPath('staged://../../etc/passwd', workDir)).toThrow(
-      CustomModpackSecurityError
-    );
+    expect(() => resolveStagedModpackPath('staged://../../etc/passwd', workDir)).toThrow(CustomModpackSecurityError);
   });
 
   it('prepares a Full Server Pack custom modpack natively without downloading an upstream loader', async () => {

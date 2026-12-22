@@ -117,9 +117,9 @@ describe('Secret Vault (AES-256-GCM + DPAPI) & Write-Only Masked API (#63)', () 
     expect(rawSettingsRow.value_json).not.toContain('legacycurseforgekey');
     expect(rawSettingsRow.value_json).toContain(ENC_PREFIX);
 
-    const rawInstRow = sf1.db.db
-      .prepare('SELECT config_json FROM instances WHERE id = ?')
-      .get('inst-legacy-1') as { config_json: string };
+    const rawInstRow = sf1.db.db.prepare('SELECT config_json FROM instances WHERE id = ?').get('inst-legacy-1') as {
+      config_json: string;
+    };
     expect(rawInstRow.config_json).not.toContain('legacy-rcon-password');
     expect(rawInstRow.config_json).toContain(ENC_PREFIX);
 

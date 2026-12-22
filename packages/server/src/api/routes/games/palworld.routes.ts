@@ -61,11 +61,16 @@ export function registerPalworldRoutes(app: FastifyInstance, ctx: ApiContext): v
       }
       return { ...response, restarted: false };
     } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save PalWorldSettings.ini.' });
+      return reply
+        .status(400)
+        .send({ error: err instanceof Error ? err.message : 'Failed to save PalWorldSettings.ini.' });
     }
   });
 
-  const getPalworldRestOpts = (inst: { ports: Record<string, number>; config: Record<string, string | number | boolean> }) => ({
+  const getPalworldRestOpts = (inst: {
+    ports: Record<string, number>;
+    config: Record<string, string | number | boolean>;
+  }) => ({
     host: '127.0.0.1',
     port: inst.ports.rest ?? 8212,
     username: 'admin',

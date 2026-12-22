@@ -35,11 +35,7 @@ export interface WslExecResult {
   stderr: string;
 }
 
-export type WslExecFn = (
-  command: string,
-  args: string[],
-  timeoutMs?: number
-) => Promise<WslExecResult>;
+export type WslExecFn = (command: string, args: string[], timeoutMs?: number) => Promise<WslExecResult>;
 
 export interface WslProbeStatus {
   state: FactorioWslState;
@@ -112,8 +108,7 @@ export function parseSteamLibraryFoldersVdf(vdfContent: string): string[] {
   const dirs: string[] = [];
   const seen = new Set<string>();
   const pathRegex = /"path"\s+"([^"]+)"/gi;
-  let match: RegExpExecArray | null;
-  while ((match = pathRegex.exec(vdfContent)) !== null) {
+  for (const match of vdfContent.matchAll(pathRegex)) {
     const normalized = match[1].replace(/\\\\/g, '\\').trim();
     if (!normalized) continue;
     const key = normalized.toLowerCase();
@@ -183,7 +178,11 @@ export async function discoverWindowsFactorioAndSteamPaths(
     ['HKLM\\SOFTWARE\\GOG.com\\Games\\1456265645', 'path', 'gog'],
     ['HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Factorio_is1', 'InstallLocation', 'registry'],
     ['HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Factorio_is1', 'InstallLocation', 'registry'],
-    ['HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Factorio_is1', 'InstallLocation', 'registry'],
+    [
+      'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Factorio_is1',
+      'InstallLocation',
+      'registry',
+    ],
   ];
 
   const [steamValues, factorioValues] = await Promise.all([
@@ -390,9 +389,7 @@ export async function findLocalFactorioInstallAsync(
   let extraCandidateRoots = [...(options.extraCandidateRoots ?? [])];
 
   const shouldQueryRegistry =
-    platform === 'win32' &&
-    !options.skipRegistry &&
-    (Boolean(options.regQuery) || process.platform === 'win32');
+    platform === 'win32' && !options.skipRegistry && (Boolean(options.regQuery) || process.platform === 'win32');
 
   if (shouldQueryRegistry) {
     const regResult = await discoverWindowsFactorioAndSteamPaths({ regQuery: options.regQuery });
@@ -524,14 +521,13 @@ export function toWslPath(windowsPath: string): string {
  * Strips UTF-16LE NUL bytes and BOM from `wsl.exe` output so parsing works cleanly on all Windows builds.
  */
 export function cleanWslOutput(raw: string): string {
-  return raw.replace(/\u0000/g, '').replace(/^\uFEFF/, '').trim();
+  return raw
+    .replace(/\u0000/g, '')
+    .replace(/^\uFEFF/, '')
+    .trim();
 }
 
-export function defaultWslExec(
-  command: string,
-  args: string[],
-  timeoutMs = 10_000
-): Promise<WslExecResult> {
+export function defaultWslExec(command: string, args: string[], timeoutMs = 10_000): Promise<WslExecResult> {
   return new Promise((resolve) => {
     execFile(
       command,
@@ -568,10 +564,9 @@ const WSL_DISABLED_RE =
  * - `engine_ready_no_distro`: WSL2 engine + kernel are enabled on Windows, just no Linux distro is installed yet
  * - `needs_enable`: Windows Virtual Machine Platform / WSL2 features are not enabled yet
  */
-export async function probeWslStatus(options: {
-  platform?: NodeJS.Platform;
-  execWsl?: WslExecFn;
-} = {}): Promise<WslProbeStatus> {
+export async function probeWslStatus(
+  options: { platform?: NodeJS.Platform; execWsl?: WslExecFn } = {}
+): Promise<WslProbeStatus> {
   const platform = options.platform ?? process.platform;
   if (platform !== 'win32') {
     return { state: 'unsupported', distro: null, detail: 'WSL2 is only used on Windows.' };
@@ -634,8 +629,7 @@ export async function probeWslStatus(options: {
   const explicitlyV1 = /default version\s*:\s*1\b/i.test(combinedStatus);
   const statusIndicatesWsl2 =
     !explicitlyV1 &&
-    (/default version\s*:\s*2/i.test(combinedStatus) ||
-      /no installed distributions/i.test(combinedStatus));
+    (/default version\s*:\s*2/i.test(combinedStatus) || /no installed distributions/i.test(combinedStatus));
 
   if (!hasDisabledError && (hasKernel || (statusRes.exitCode === 0 && statusIndicatesWsl2))) {
     return {
@@ -649,20 +643,16 @@ export async function probeWslStatus(options: {
   return {
     state: 'needs_enable',
     distro: null,
-    detail:
-      combinedStatus ||
-      combinedVersion ||
-      'Windows Subsystem for Linux (WSL2) is not enabled yet on this PC.',
+    detail: combinedStatus || combinedVersion || 'Windows Subsystem for Linux (WSL2) is not enabled yet on this PC.',
   };
 }
 
 /**
  * Checks whether Windows Subsystem for Linux (WSL2) is ready or can auto-bootstrap a distro.
  */
-export async function probeWslAvailable(options: {
-  platform?: NodeJS.Platform;
-  execWsl?: WslExecFn;
-} = {}): Promise<boolean> {
+export async function probeWslAvailable(
+  options: { platform?: NodeJS.Platform; execWsl?: WslExecFn } = {}
+): Promise<boolean> {
   const status = await probeWslStatus(options);
   return status.state === 'ready' || status.state === 'engine_ready_no_distro';
 }
@@ -855,7 +845,7 @@ export async function enableWindowsWslRuntime(options: {
   tmpDir: string;
   execWsl?: WslExecFn;
   wslConfigPath?: string;
-} ): Promise<FactorioRuntimeInstallResult> {
+}): Promise<FactorioRuntimeInstallResult> {
   const platform = options.platform ?? process.platform;
   if (platform !== 'win32') {
     return {
@@ -934,7 +924,14 @@ exit $proc.ExitCode
 `;
       res = await execWsl(
         'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePowerShellCommand(launcherScript)],
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-WindowStyle',
+          'Hidden',
+          '-EncodedCommand',
+          encodePowerShellCommand(launcherScript),
+        ],
         180_000
       );
     }
@@ -950,8 +947,7 @@ exit $proc.ExitCode
         needsReboot: false,
         method,
         wslState: after.state,
-        message:
-          'Free Factorio Linux runtime (WSL2) enabled! Starting automatic download and boot now...',
+        message: 'Free Factorio Linux runtime (WSL2) enabled! Starting automatic download and boot now...',
         details: logOutput || undefined,
       };
     }
@@ -993,10 +989,7 @@ exit $proc.ExitCode
  * Space Age expansion mods inside `data/`) so `FACTORIO_EDITION` (`alpha` vs `expansion`) works
  * consistently without clobbering any custom mods installed by the user.
  */
-export function syncFactorioHeadlessModList(
-  serverDir: string,
-  edition: FactorioEdition
-): void {
+export function syncFactorioHeadlessModList(serverDir: string, edition: FactorioEdition): void {
   const spaceAgeDataDir = path.join(serverDir, 'data', 'space-age');
   if (!fs.existsSync(spaceAgeDataDir)) return;
 
@@ -1093,9 +1086,7 @@ export async function probeFactorioReadiness(
 
   const wslAvailable = wslStatus.state === 'ready' || wslStatus.state === 'engine_ready_no_distro';
 
-  const sourceValidation = sourceOverride
-    ? validateFactorioSource(sourceOverride, platform)
-    : undefined;
+  const sourceValidation = sourceOverride ? validateFactorioSource(sourceOverride, platform) : undefined;
 
   // 1. Existing binary inside the instance serverDir
   if (serverDir) {
@@ -1182,7 +1173,8 @@ export async function probeFactorioReadiness(
       wslDistro: null,
       dockerAvailable,
       sourceValidation,
-      summary: 'Ready — ServerForge will automatically download the free official Factorio Linux Headless server on first boot.',
+      summary:
+        'Ready — ServerForge will automatically download the free official Factorio Linux Headless server on first boot.',
     };
   }
 
@@ -1268,12 +1260,7 @@ export function writeFactorioConfigFiles(
   const writeDataPath = options.useWslPaths ? toWslPath(serverDir) : serverDir;
   const readDataPath = options.readDataPath ?? '__PATH__executable__/../../data';
 
-  const configIni = [
-    '[path]',
-    `read-data=${readDataPath}`,
-    `write-data=${writeDataPath}`,
-    '',
-  ].join('\n');
+  const configIni = ['[path]', `read-data=${readDataPath}`, `write-data=${writeDataPath}`, ''].join('\n');
   fs.writeFileSync(configIniPath, configIni, 'utf8');
 
   const serverSettingsPath = path.join(serverDir, 'server-settings.json');

@@ -67,19 +67,14 @@ function protocolsOverlap(a: PortProtocol, b: PortProtocol): boolean {
 
 function defaultExec(file: string, args: string[], timeoutMs = 10_000): Promise<FirewallExecResult> {
   return new Promise((resolve) => {
-    execFile(
-      file,
-      args,
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
-      (err, stdout, stderr) => {
-        const code = err ? 1 : 0;
-        resolve({
-          stdout: String(stdout ?? ''),
-          stderr: String(stderr ?? ''),
-          exitCode: code,
-        });
-      }
-    );
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err ? 1 : 0;
+      resolve({
+        stdout: String(stdout ?? ''),
+        stderr: String(stderr ?? ''),
+        exitCode: code,
+      });
+    });
   });
 }
 
@@ -116,9 +111,7 @@ function getGameRouterNotes(
     );
   } else if (gameId === 'factorio') {
     const gamePort = ports.find((p) => p.key === 'game')?.port ?? 34197;
-    notes.push(
-      `Factorio only needs UDP ${gamePort} forwarded externally. Keep the RCON port strictly local.`
-    );
+    notes.push(`Factorio only needs UDP ${gamePort} forwarded externally. Keep the RCON port strictly local.`);
   } else if (gameId === 'ark-survival-ascended') {
     const gamePort = ports.find((p) => p.key === 'game')?.port ?? 7777;
     const peerPort = ports.find((p) => p.key === 'peer')?.port ?? gamePort + 1;
@@ -225,9 +218,7 @@ export class ConnectivityService {
       });
     }
 
-    const passwordField = template?.configFields.find(
-      (f) => f.key === 'SERVER_PASSWORD' || f.key === 'SERVER_PASS'
-    );
+    const passwordField = template?.configFields.find((f) => f.key === 'SERVER_PASSWORD' || f.key === 'SERVER_PASS');
     if (passwordField) {
       const configuredPassword = String(instance.config[passwordField.key] ?? '').trim();
       if (!configuredPassword) {
@@ -247,7 +238,10 @@ export class ConnectivityService {
         onlineRaw === undefined || onlineRaw === true || String(onlineRaw).trim().toLowerCase() !== 'false';
       const whitelistRaw = instance.config.WHITELIST_ENABLED ?? instance.config.ENABLE_WHITELIST;
       const whitelistEnabled =
-        whitelistRaw === true || String(whitelistRaw ?? '').trim().toLowerCase() === 'true';
+        whitelistRaw === true ||
+        String(whitelistRaw ?? '')
+          .trim()
+          .toLowerCase() === 'true';
       if (!onlineEnabled) {
         notices.push({
           id: 'minecraft_offline_mode',
@@ -269,7 +263,9 @@ export class ConnectivityService {
 
     const publicListing =
       instance.config.PUBLIC_SERVER === true ||
-      String(instance.config.PUBLIC_SERVER ?? '').trim().toLowerCase() === 'true';
+      String(instance.config.PUBLIC_SERVER ?? '')
+        .trim()
+        .toLowerCase() === 'true';
     if (publicListing) {
       notices.push({
         id: 'public_listing',
@@ -366,9 +362,7 @@ export class ConnectivityService {
         const owner = allInstances.find(
           (other) => other.id !== instance.id && Object.values(other.ports).includes(p.defaultPort)
         );
-        const hintSuffix = p.alternatePortHint
-          ? ` (template alternate-port hint: ${p.alternatePortHint})`
-          : '';
+        const hintSuffix = p.alternatePortHint ? ` (template alternate-port hint: ${p.alternatePortHint})` : '';
         if (owner) {
           portOffsetNotices.push(
             `${p.label} was offset from default ${p.defaultPort} to ${p.port}/${p.protocol.toUpperCase()} because "${owner.name}" already uses port ${p.defaultPort}${hintSuffix}. Forward port ${p.port} on your router and share ${netStatus.effectiveHost}:${p.port} with friends.`
@@ -576,7 +570,8 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
       return list
         .filter((e) => e && typeof e.localPort === 'number' && (e.protocol === 'tcp' || e.protocol === 'udp'))
         .map((e) => {
-          const proc = typeof e.owningProcess === 'string' && e.owningProcess.trim() ? e.owningProcess.trim() : undefined;
+          const proc =
+            typeof e.owningProcess === 'string' && e.owningProcess.trim() ? e.owningProcess.trim() : undefined;
           return {
             protocol: e.protocol,
             localAddress: String(e.localAddress ?? ''),
@@ -616,7 +611,10 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
    * SSRF-safe external TCP reachability probe using the public check-host.net JSON API.
    * Strictly probes ONLY the host's own detected public IP and the instance's own external TCP ports.
    */
-  async probeExternalTcpPort(publicIp: string, port: number): Promise<Omit<WanPortProbeResult, 'key' | 'label' | 'protocol'>> {
+  async probeExternalTcpPort(
+    publicIp: string,
+    port: number
+  ): Promise<Omit<WanPortProbeResult, 'key' | 'label' | 'protocol'>> {
     if (!publicIp || isLocalOrPrivateHost(publicIp)) {
       return {
         port,
@@ -629,13 +627,10 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
 
     try {
       const target = encodeURIComponent(`${publicIp}:${port}`);
-      const initRes = await this.fetchImpl(
-        `https://check-host.net/check-tcp?host=${target}&max_nodes=2`,
-        {
-          headers: { Accept: 'application/json', 'User-Agent': `ServerForge/${this.config.appVersion}` },
-          signal: AbortSignal.timeout(6000),
-        }
-      );
+      const initRes = await this.fetchImpl(`https://check-host.net/check-tcp?host=${target}&max_nodes=2`, {
+        headers: { Accept: 'application/json', 'User-Agent': `ServerForge/${this.config.appVersion}` },
+        signal: AbortSignal.timeout(6000),
+      });
 
       if (!initRes.ok) {
         return {
@@ -794,7 +789,11 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         'com.docker.proxy',
         'svchost',
       ]);
-      const normalizeProcName = (raw: string): string => raw.trim().replace(/\.exe$/i, '').toLowerCase();
+      const normalizeProcName = (raw: string): string =>
+        raw
+          .trim()
+          .replace(/\.exe$/i, '')
+          .toLowerCase();
 
       for (const p of externalPorts) {
         const needTcp = p.protocol === 'tcp' || p.protocol === 'both';
@@ -810,11 +809,7 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
             (m) => m.localAddress === '0.0.0.0' || m.localAddress === '::' || m.localAddress === netStatus.lanIp
           );
           const ownerNames = Array.from(
-            new Set(
-              matches
-                .map((m) => m.owningProcess?.trim())
-                .filter((name): name is string => Boolean(name))
-            )
+            new Set(matches.map((m) => m.owningProcess?.trim()).filter((name): name is string => Boolean(name)))
           );
           if (ownerNames.length > 0) {
             portOwners.push(`${p.port}/${proto.toUpperCase()}: ${ownerNames.join(', ')}`);
@@ -979,7 +974,8 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
           status: 'warn',
           summary: fwStatus.internalExposureWarnings[0],
           ...(otherPolicyWarnings.length > 0 ? { detail: otherPolicyWarnings.join(' ') } : {}),
-          fixHint: 'Remove inbound Windows Firewall rules for RCON / REST management ports so they remain strictly local.',
+          fixHint:
+            'Remove inbound Windows Firewall rules for RCON / REST management ports so they remain strictly local.',
         });
       } else if (otherPolicyWarnings.length > 0) {
         hops.push({
@@ -1059,8 +1055,7 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         actionId: 'configure_public_host',
       });
     } else if (isCgnatIp(publicIp) || Boolean(routerInfo?.cgnatWarning)) {
-      const cgnatIpValue =
-        routerInfo?.cgnatWarning && routerInfo.externalIp ? routerInfo.externalIp : publicIp;
+      const cgnatIpValue = routerInfo?.cgnatWarning && routerInfo.externalIp ? routerInfo.externalIp : publicIp;
       hops.push({
         id: 'nat_cgnat',
         label: '4. Public IP & NAT / CGNAT Check',
@@ -1092,7 +1087,8 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         label: '4. Public IP & NAT / CGNAT Check',
         status: 'warn',
         summary: `Router WAN IP (${routerInfo.externalIp}) does not match detected public IP (${publicIp}) — multi-router NAT or VPN may be active.`,
-        fixHint: 'Verify no VPN is running on the server PC and check for an upstream router in front of your primary router.',
+        fixHint:
+          'Verify no VPN is running on the server PC and check for an upstream router in front of your primary router.',
       });
     } else if (requiresRouterForwarding && isLocalOrPrivateHost(netStatus.effectiveHost)) {
       hops.push({
@@ -1123,19 +1119,14 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         summary: 'Skipped external WAN probe until the server is running and a public IP is detected.',
       });
     } else if (!requiresRouterForwarding) {
-      const primaryPort =
-        allPorts.find((p) => p.primary && !p.internalOnly) ??
-        allPorts.find((p) => !p.internalOnly);
+      const primaryPort = allPorts.find((p) => p.primary && !p.internalOnly) ?? allPorts.find((p) => !p.internalOnly);
       const relayDetail =
         connectionMode === 'invite_code'
           ? 'Windrose Invite Code NAT punch-through relay is active — no router port forwarding required.'
           : 'Valheim PlayFab Crossplay relay is active — share the Live Crossplay Join Code with friends.';
       wanProbes.push({
         key: primaryPort?.key ?? 'relay',
-        label:
-          connectionMode === 'invite_code'
-            ? 'Windrose Invite Relay'
-            : 'Valheim PlayFab Crossplay Relay',
+        label: connectionMode === 'invite_code' ? 'Windrose Invite Relay' : 'Valheim PlayFab Crossplay Relay',
         port: primaryPort?.port ?? 0,
         protocol: primaryPort?.protocol ?? 'udp',
         reachable: true,
@@ -1174,9 +1165,7 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
 
       for (const p of externalPorts) {
         if (p.protocol === 'udp') {
-          const hasUpnpUdp = upnpMappings.some(
-            (m) => m.externalPort === p.port && m.protocol === 'UDP'
-          );
+          const hasUpnpUdp = upnpMappings.some((m) => m.externalPort === p.port && m.protocol === 'UDP');
           if (localQueryOk || hasUpnpUdp) {
             const parts: string[] = [];
             if (localQueryOk) parts.push(`Local query responded on 127.0.0.1`);
@@ -1214,14 +1203,11 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
         }
       }
 
-      const tcpProbes = wanProbes.filter(
-        (w) => w.status !== 'udp_unverifiable' && w.status !== 'udp_local_verified'
-      );
+      const tcpProbes = wanProbes.filter((w) => w.status !== 'udp_unverifiable' && w.status !== 'udp_local_verified');
       const udpVerifiedProbes = wanProbes.filter((w) => w.status === 'udp_local_verified');
       const anyFailed = tcpProbes.some((w) => w.reachable === false);
       const anyOpen = tcpProbes.some((w) => w.reachable === true);
-      const allUnavailable =
-        tcpProbes.length > 0 && tcpProbes.every((w) => w.status === 'probe_unavailable');
+      const allUnavailable = tcpProbes.length > 0 && tcpProbes.every((w) => w.status === 'probe_unavailable');
 
       if (tcpProbes.length === 0) {
         const hasUpnpMapping = upnpMappings.some((m) => m.protocol === 'UDP');
@@ -1259,8 +1245,7 @@ $udp = Get-NetUDPEndpoint | Where-Object { $ports -contains $_.LocalPort } | For
           label: '5. External Internet (WAN) Reachability',
           status: 'fail',
           summary: `External internet could NOT reach: ${failedList}.`,
-          fixHint:
-            `Double-check router port forwarding targets ${currentLanIp ?? 'this PC'} with separate TCP/UDP rules (not combined TCP/UDP), click Save, and reboot your router if rules were just added. If a default port is blocked by your router, change to an alternate port in Configuration.`,
+          fixHint: `Double-check router port forwarding targets ${currentLanIp ?? 'this PC'} with separate TCP/UDP rules (not combined TCP/UDP), click Save, and reboot your router if rules were just added. If a default port is blocked by your router, change to an alternate port in Configuration.`,
         });
       } else if (allUnavailable) {
         hops.push({

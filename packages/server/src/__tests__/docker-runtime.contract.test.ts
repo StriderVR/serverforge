@@ -372,11 +372,10 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
       players: ['Alice', 'Bob', 'Charlie'],
     });
 
-    const adapter = new DockerRuntimeAdapter(
-      queryService,
-      () => ({ GLOBAL_SECRET: 'vault-value' }),
-      { host: '127.0.0.1', port: daemon.port }
-    );
+    const adapter = new DockerRuntimeAdapter(queryService, () => ({ GLOBAL_SECRET: 'vault-value' }), {
+      host: '127.0.0.1',
+      port: daemon.port,
+    });
 
     expect(await adapter.isAvailable()).toBe(true);
 
@@ -406,11 +405,7 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
     expect(state.createdPayload).not.toBeNull();
     expect(state.createdPayload?.Image).toBe('alpine:3.20');
     expect(state.createdPayload?.Env).toEqual(
-      expect.arrayContaining([
-        'SERVER_NAME=Alpha World',
-        'MEMORY_MB=2048',
-        'GLOBAL_KEY=vault-value',
-      ])
+      expect.arrayContaining(['SERVER_NAME=Alpha World', 'MEMORY_MB=2048', 'GLOBAL_KEY=vault-value'])
     );
     expect(state.createdPayload?.Env).not.toEqual(expect.arrayContaining([expect.stringMatching(/^EMPTY_VAR=/)]));
     const hostConfig = state.createdPayload?.HostConfig as {
@@ -503,7 +498,13 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
 
     const inst = makeInstance({ cpuLimitCores: 1.5, cpuPriority: 'high', containerId: null });
     const logs: string[] = [];
-    const { externalId } = await adapter.start(inst, template, tmpDir, (line) => logs.push(line), () => {});
+    const { externalId } = await adapter.start(
+      inst,
+      template,
+      tmpDir,
+      (line) => logs.push(line),
+      () => {}
+    );
     const runningInst: ServerInstance = { ...inst, containerId: externalId, status: 'running' };
 
     const createdHostConfig = state.createdPayload?.HostConfig as Record<string, unknown>;

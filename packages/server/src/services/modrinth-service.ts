@@ -210,7 +210,9 @@ export function detectMinecraftAddonEnvironment(
   worldName: string;
   datapacksRelDir: string;
 } {
-  const serverType = String(instance.config.SERVER_TYPE ?? '').trim().toUpperCase();
+  const serverType = String(instance.config.SERVER_TYPE ?? '')
+    .trim()
+    .toUpperCase();
   const hasPlugins = fs.existsSync(path.join(serverDir, 'plugins'));
   const hasMods = fs.existsSync(path.join(serverDir, 'mods'));
   const diskPluginLoader = detectPluginLoaderFromDisk(serverDir);
@@ -220,7 +222,13 @@ export function detectMinecraftAddonEnvironment(
   let loader: string | null = null;
 
   if (instance.gameId === 'minecraft') {
-    if (serverType === 'PAPER' || serverType === 'PURPUR' || serverType === 'SPIGOT' || serverType === 'BUKKIT' || serverType === 'FOLIA') {
+    if (
+      serverType === 'PAPER' ||
+      serverType === 'PURPUR' ||
+      serverType === 'SPIGOT' ||
+      serverType === 'BUKKIT' ||
+      serverType === 'FOLIA'
+    ) {
       defaultFolder = 'plugins';
       loader = diskPluginLoader ?? serverType.toLowerCase();
     } else if (serverType === 'FABRIC') {
@@ -407,9 +415,7 @@ export class ModrinthService {
         datePublished: v.date_published,
         gameVersions,
         loaders: v.loaders ?? [],
-        primaryFile: primary
-          ? { url: primary.url, filename: primary.filename, size: primary.size ?? 0 }
-          : null,
+        primaryFile: primary ? { url: primary.url, filename: primary.filename, size: primary.size ?? 0 } : null,
         dependencies: (v.dependencies ?? []).map((d) => ({
           projectId: d.project_id ?? null,
           versionId: d.version_id ?? null,
@@ -435,9 +441,7 @@ export class ModrinthService {
       datePublished: v.date_published,
       gameVersions,
       loaders: v.loaders ?? [],
-      primaryFile: primary
-        ? { url: primary.url, filename: primary.filename, size: primary.size ?? 0 }
-        : null,
+      primaryFile: primary ? { url: primary.url, filename: primary.filename, size: primary.size ?? 0 } : null,
       dependencies: (v.dependencies ?? []).map((d) => ({
         projectId: d.project_id ?? null,
         versionId: d.version_id ?? null,
@@ -591,9 +595,7 @@ export class ModrinthService {
     fs.renameSync(absPath, nextPath);
 
     const manifest = this.readManifest(serverDir);
-    const entry = manifest.addons.find(
-      (a) => a.folder === folder && a.filename.toLowerCase() === clean.toLowerCase()
-    );
+    const entry = manifest.addons.find((a) => a.folder === folder && a.filename.toLowerCase() === clean.toLowerCase());
     if (entry) {
       entry.filename = nextName;
       this.writeManifest(serverDir, manifest);
@@ -651,7 +653,13 @@ export class ModrinthService {
     const loader =
       targetFolder === 'datapacks'
         ? 'datapack'
-        : (options.loader ?? (targetFolder === 'plugins' ? (env.loader && PLUGIN_LOADERS.has(env.loader) ? env.loader : 'paper') : env.loader) ?? undefined);
+        : (options.loader ??
+          (targetFolder === 'plugins'
+            ? env.loader && PLUGIN_LOADERS.has(env.loader)
+              ? env.loader
+              : 'paper'
+            : env.loader) ??
+          undefined);
     const gameVersion = options.gameVersion ?? env.mcVersion ?? undefined;
 
     const manifest = this.readManifest(serverDir);

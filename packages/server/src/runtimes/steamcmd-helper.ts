@@ -4,11 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ServerInstance } from '@serverforge/shared';
-import {
-  normalizeArkModIds,
-  resolveArkClusterDir,
-  sanitizeArkClusterId,
-} from '../services/ark-settings-service.js';
+import { normalizeArkModIds, resolveArkClusterDir, sanitizeArkClusterId } from '../services/ark-settings-service.js';
 import { mergePalworldOptionSettings } from '../services/palworld-settings-service.js';
 
 export interface EnsureSteamCmdOptions {
@@ -27,11 +23,7 @@ export interface SteamNativeLaunchPlan {
  * Builds SteamCMD `+app_update` arguments, adding `-beta <branch>` for non-public
  * branches (e.g., Satisfactory `experimental`) and omitting `-beta` for `public`.
  */
-export function buildSteamCmdAppUpdateArgs(
-  appId: number,
-  installDir: string,
-  beta?: string | null
-): string[] {
+export function buildSteamCmdAppUpdateArgs(appId: number, installDir: string, beta?: string | null): string[] {
   const resolvedDir = path.resolve(installDir);
   const args = ['+force_install_dir', resolvedDir, '+login', 'anonymous', '+app_update', String(appId)];
   const cleanBeta = (beta ?? '').trim();
@@ -46,7 +38,9 @@ export function buildSteamCmdAppUpdateArgs(
  * Resolves the effective Steam branch (`public` vs `experimental`) for a Satisfactory instance.
  */
 export function resolveSatisfactoryBranch(instance: ServerInstance): 'public' | 'experimental' {
-  const raw = String(instance.config.STEAM_BRANCH ?? '').trim().toLowerCase();
+  const raw = String(instance.config.STEAM_BRANCH ?? '')
+    .trim()
+    .toLowerCase();
   if (raw === 'experimental') return 'experimental';
   if (raw === 'public') return 'public';
   return Boolean(instance.config.EXPERIMENTAL) ? 'experimental' : 'public';
@@ -96,11 +90,7 @@ export function findExistingSteamCmd(
   return null;
 }
 
-async function extractSteamCmdArchive(
-  archivePath: string,
-  destDir: string,
-  platform: NodeJS.Platform
-): Promise<void> {
+async function extractSteamCmdArchive(archivePath: string, destDir: string, platform: NodeJS.Platform): Promise<void> {
   fs.mkdirSync(destDir, { recursive: true });
   const runExtractor = (cmd: string, args: string[]) =>
     new Promise<void>((resolve, reject) => {
@@ -325,7 +315,14 @@ export function buildSatisfactoryNativeLaunchPlan(
     if (fs.existsSync(directExe)) {
       return {
         exe: directExe,
-        args: ['FactoryGame', `-Port=${portGame}`, `-ReliablePort=${portReliable}`, '-multihome=0.0.0.0', '-log', '-unattended'],
+        args: [
+          'FactoryGame',
+          `-Port=${portGame}`,
+          `-ReliablePort=${portReliable}`,
+          '-multihome=0.0.0.0',
+          '-log',
+          '-unattended',
+        ],
       };
     }
     const wrapperExe = path.join(serverDir, 'FactoryServer.exe');
@@ -410,10 +407,7 @@ export interface ArkLaunchArgsOptions {
  * handling map URL, ordered deduplicated CurseForge `-mods=`, optional `-automanagedmods`,
  * and optional local multi-server cluster linking (`-clusterid=` & `-ClusterDirOverride=`).
  */
-export function buildArkAsaLaunchArgs(
-  instance: ServerInstance,
-  options: ArkLaunchArgsOptions = {}
-): string[] {
+export function buildArkAsaLaunchArgs(instance: ServerInstance, options: ArkLaunchArgsOptions = {}): string[] {
   const map = String(instance.config.MAP ?? 'TheIsland_WP').trim() || 'TheIsland_WP';
   const sessionName =
     String(instance.config.SESSION_NAME ?? instance.name)
@@ -443,13 +437,7 @@ export function buildArkAsaLaunchArgs(
     urlParts.push(`ServerPassword=${serverPass}`);
   }
 
-  const args = [
-    urlParts.join('?'),
-    `-WinLiveMaxPlayers=${maxPlayers}`,
-    '-NoBattlEye',
-    '-server',
-    '-log',
-  ];
+  const args = [urlParts.join('?'), `-WinLiveMaxPlayers=${maxPlayers}`, '-NoBattlEye', '-server', '-log'];
 
   if (normalizedMods.length > 0) {
     args.push(`-mods=${normalizedMods.join(',')}`);
@@ -528,9 +516,7 @@ export function writeRustServerCfg(serverDir: string, instance: ServerInstance):
     ['server.maxplayers', String(Math.max(2, Number(instance.config.MAX_PLAYERS ?? 20)))],
   ]);
 
-  const existingLines = fs.existsSync(cfgPath)
-    ? fs.readFileSync(cfgPath, 'utf8').split(/\r?\n/)
-    : [];
+  const existingLines = fs.existsSync(cfgPath) ? fs.readFileSync(cfgPath, 'utf8').split(/\r?\n/) : [];
   const seen = new Set<string>();
   const outLines: string[] = [];
 
@@ -693,7 +679,9 @@ export function writeWindroseServerDescription(
   }
 
   const persistent = persistentRaw as Record<string, unknown>;
-  const connectionMode = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase();
+  const connectionMode = String(instance.config.CONNECTION_MODE ?? 'invite')
+    .trim()
+    .toLowerCase();
   const useDirect = connectionMode === 'direct';
   const password = stripLineBreaks(String(instance.config.SERVER_PASSWORD ?? ''));
   const inviteCode = stripLineBreaks(String(instance.config.INVITE_CODE ?? ''));
@@ -740,7 +728,9 @@ export function buildWindroseNativeLaunchPlan(
   const found = candidates.find((p) => fs.existsSync(p));
   if (!found) return null;
 
-  const connectionMode = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase();
+  const connectionMode = String(instance.config.CONNECTION_MODE ?? 'invite')
+    .trim()
+    .toLowerCase();
   const args = ['-log'];
   if (connectionMode === 'direct') {
     args.push(`-Port=${instance.ports.game ?? 7777}`);
@@ -770,8 +760,7 @@ export function readWindroseServerDescription(serverDir: string): WindroseDescri
       return null;
     }
     const rawCode = typeof persistent.InviteCode === 'string' ? persistent.InviteCode.trim() : '';
-    const useDirect =
-      typeof persistent.UseDirectConnection === 'boolean' ? persistent.UseDirectConnection : null;
+    const useDirect = typeof persistent.UseDirectConnection === 'boolean' ? persistent.UseDirectConnection : null;
     return {
       inviteCode: rawCode || null,
       useDirectConnection: useDirect,
@@ -891,19 +880,14 @@ export function writeVRisingSettingsJson(
     if (!source) return {};
     try {
       const parsed = JSON.parse(fs.readFileSync(source, 'utf8'));
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : {};
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
     } catch {
       return {};
     }
   };
 
   const hostSettingsPath = path.join(settingsDir, 'ServerHostSettings.json');
-  const existingHost = loadJson(
-    hostSettingsPath,
-    path.join(defaultSettingsDir, 'ServerHostSettings.json')
-  );
+  const existingHost = loadJson(hostSettingsPath, path.join(defaultSettingsDir, 'ServerHostSettings.json'));
   const existingRcon =
     existingHost.Rcon && typeof existingHost.Rcon === 'object' && !Array.isArray(existingHost.Rcon)
       ? (existingHost.Rcon as Record<string, unknown>)
@@ -913,9 +897,7 @@ export function writeVRisingSettingsJson(
   const mergedHost: Record<string, unknown> = {
     ...existingHost,
     Name: stripLineBreaks(String(instance.config.SERVER_NAME ?? instance.name)),
-    Description: stripLineBreaks(
-      String(instance.config.SERVER_DESCRIPTION ?? 'Hosted on demand via ServerForge')
-    ),
+    Description: stripLineBreaks(String(instance.config.SERVER_DESCRIPTION ?? 'Hosted on demand via ServerForge')),
     Port: instance.ports.game ?? 9876,
     QueryPort: instance.ports.query ?? 9877,
     MaxConnectedUsers: Math.min(60, Math.max(2, Math.floor(Number(instance.config.MAX_PLAYERS ?? 10)))),
@@ -933,10 +915,7 @@ export function writeVRisingSettingsJson(
   fs.writeFileSync(hostSettingsPath, `${JSON.stringify(mergedHost, null, 2)}\n`, 'utf8');
 
   const gameSettingsPath = path.join(settingsDir, 'ServerGameSettings.json');
-  const existingGame = loadJson(
-    gameSettingsPath,
-    path.join(defaultSettingsDir, 'ServerGameSettings.json')
-  );
+  const existingGame = loadJson(gameSettingsPath, path.join(defaultSettingsDir, 'ServerGameSettings.json'));
   const rawMode = String(instance.config.GAME_MODE ?? 'PvE').trim();
   const gameMode = rawMode.toLowerCase() === 'pvp' ? 'PvP' : 'PvE';
   const mergedGame: Record<string, unknown> = {
@@ -970,16 +949,7 @@ export function buildVRisingNativeLaunchPlan(
 
   return {
     exe: exePath,
-    args: [
-      '-persistentDataPath',
-      savesDir,
-      '-serverName',
-      serverName,
-      '-saveName',
-      saveName,
-      '-logFile',
-      logFile,
-    ],
+    args: ['-persistentDataPath', savesDir, '-serverName', serverName, '-saveName', saveName, '-logFile', logFile],
   };
 }
 
@@ -1029,9 +999,7 @@ export function writeProjectZomboidServerIni(serverDir: string, instance: Server
     managed.set('Map', uniqueMaps.join(';'));
   }
 
-  const existingLines = fs.existsSync(iniPath)
-    ? fs.readFileSync(iniPath, 'utf8').split(/\r?\n/)
-    : [];
+  const existingLines = fs.existsSync(iniPath) ? fs.readFileSync(iniPath, 'utf8').split(/\r?\n/) : [];
   const seen = new Set<string>();
   const outLines: string[] = [];
 
@@ -1097,11 +1065,9 @@ export function buildProjectZomboidNativeLaunchPlan(
       // current Project Zomboid build (including `projectzomboid.jar` on Build 42+)
       // is loaded automatically without brittle hardcoded filenames (#209).
       const classpath = [path.join(javaDir, '*'), javaDir].join(';');
-      const libraryPath = [
-        path.join(serverDir, 'natives'),
-        path.join(serverDir, 'natives', 'win64'),
-        serverDir,
-      ].join(';');
+      const libraryPath = [path.join(serverDir, 'natives'), path.join(serverDir, 'natives', 'win64'), serverDir].join(
+        ';'
+      );
       return {
         exe: bundledJava,
         args: [
@@ -1223,10 +1189,7 @@ function measureDirBytesShallow(dir: string, maxDepth = 4): number {
  * Samples live SteamCMD download progress by checking `appmanifest_<appId>.acf`
  * first and falling back to measuring bytes written on disk inside `installDir`.
  */
-export function readSteamCmdProgressSnapshot(
-  installDir: string,
-  appId: number
-): SteamCmdProgressSnapshot {
+export function readSteamCmdProgressSnapshot(installDir: string, appId: number): SteamCmdProgressSnapshot {
   const acfPath = path.join(installDir, 'steamapps', `appmanifest_${appId}.acf`);
   if (fs.existsSync(acfPath)) {
     try {

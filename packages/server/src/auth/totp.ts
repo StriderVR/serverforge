@@ -49,12 +49,7 @@ export function generateTotpSecret(): string {
 /**
  * Generates a 6-digit RFC 6238 TOTP code (HMAC-SHA1, 30-second step).
  */
-export function generateTotpCode(
-  secretBase32: string,
-  timestampMs = Date.now(),
-  stepSeconds = 30,
-  digits = 6
-): string {
+export function generateTotpCode(secretBase32: string, timestampMs = Date.now(), stepSeconds = 30, digits = 6): string {
   const key = base32Decode(secretBase32);
   const counter = Math.floor(timestampMs / 1000 / stepSeconds);
   const counterBuf = Buffer.alloc(8);
@@ -116,10 +111,7 @@ export function hashRecoveryCode(code: string): string {
   return `${salt}:${hash}`;
 }
 
-export function consumeRecoveryCode(
-  rawCode: string,
-  hashedCodes: string[]
-): { matched: boolean; remaining: string[] } {
+export function consumeRecoveryCode(rawCode: string, hashedCodes: string[]): { matched: boolean; remaining: string[] } {
   const normalized = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (normalized.length < 6) {
     return { matched: false, remaining: hashedCodes };
@@ -199,7 +191,8 @@ export class LoginRateLimiter {
     else if (existing.failures >= 10) cooldownSec = 300;
     else if (existing.failures >= 5) cooldownSec = 60;
 
-    const newlyLocked = cooldownSec > 0 && (existing.failures === 5 || existing.failures === 10 || existing.failures === 15);
+    const newlyLocked =
+      cooldownSec > 0 && (existing.failures === 5 || existing.failures === 10 || existing.failures === 15);
     if (cooldownSec > 0) {
       existing.lockedUntilMs = nowMs + cooldownSec * 1000;
     }

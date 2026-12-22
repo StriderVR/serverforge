@@ -1,22 +1,9 @@
 import { z } from 'zod';
 
-export const ConfigFileFormatSchema = z.enum([
-  'json',
-  'ini',
-  'unreal-ini',
-  'properties',
-  'toml',
-  'yaml',
-]);
+export const ConfigFileFormatSchema = z.enum(['json', 'ini', 'unreal-ini', 'properties', 'toml', 'yaml']);
 export type ConfigFileFormat = z.infer<typeof ConfigFileFormatSchema>;
 
-export const ConfigFileFieldTypeSchema = z.enum([
-  'string',
-  'number',
-  'boolean',
-  'select',
-  'secret',
-]);
+export const ConfigFileFieldTypeSchema = z.enum(['string', 'number', 'boolean', 'select', 'secret']);
 export type ConfigFileFieldType = z.infer<typeof ConfigFileFieldTypeSchema>;
 
 export const ConfigFileFieldValueSchema = z.union([z.string(), z.number(), z.boolean()]);

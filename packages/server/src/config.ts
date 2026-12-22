@@ -65,10 +65,7 @@ const LEGACY_NATIVE_ENV_COMMENT =
  * to `RUNTIME_MODE=auto`, while preserving any user-customized `.env` that manually selected `native`.
  */
 export function migrateLegacyEnvRuntimeMode(envContent: string): { content: string; migrated: boolean } {
-  if (
-    !envContent.includes(LEGACY_NATIVE_ENV_COMMENT) ||
-    !/^\s*RUNTIME_MODE\s*=\s*native\s*$/im.test(envContent)
-  ) {
+  if (!envContent.includes(LEGACY_NATIVE_ENV_COMMENT) || !/^\s*RUNTIME_MODE\s*=\s*native\s*$/im.test(envContent)) {
     return { content: envContent, migrated: false };
   }
 
@@ -168,9 +165,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 
   const runtimeModeRaw = (overrides.runtimeMode || process.env.RUNTIME_MODE || 'auto').toLowerCase();
   const runtimeMode: RuntimeMode =
-    runtimeModeRaw === 'docker' || runtimeModeRaw === 'native' || runtimeModeRaw === 'mock'
-      ? runtimeModeRaw
-      : 'auto';
+    runtimeModeRaw === 'docker' || runtimeModeRaw === 'native' || runtimeModeRaw === 'mock' ? runtimeModeRaw : 'auto';
 
   const customCatalogDir = path.join(dataDir, 'custom-games');
   const instancesDir = path.join(dataDir, 'instances');

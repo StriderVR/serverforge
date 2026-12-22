@@ -77,7 +77,10 @@ test.describe('Settings Persistence, Custom Templates & Bug Reporter E2E', () =>
 
     // 3. Open Bug Reporter modal, fill title, preview redacted markdown bundle
     await page.goto(`${sfServer.baseUrl}/#settings/diagnostics`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: /Report a Bug/i }).first().click();
+    await page
+      .getByRole('button', { name: /Report a Bug/i })
+      .first()
+      .click();
 
     const titleInput = page.getByPlaceholder('e.g., Friend cannot join Satisfactory after port edit');
     await expect(titleInput).toBeVisible();

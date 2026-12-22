@@ -11,12 +11,7 @@ import {
   type StatusPanelButtonSpec,
 } from '../discord/discord-handlers.js';
 
-function makeActor(
-  userId: string,
-  username: string,
-  roleIds: string[],
-  isGuildAdmin = false
-): DiscordActorContext {
+function makeActor(userId: string, username: string, roleIds: string[], isGuildAdmin = false): DiscordActorContext {
   return { userId, username, roleIds, isGuildAdmin, channelId: 'ch-admin' };
 }
 
@@ -58,8 +53,7 @@ function makeMockDiscordHarness() {
   let msgSeq = 0;
   const channels = new Map<string, MockStoredMessage[]>();
 
-  const getActiveMessages = (channelId: string) =>
-    (channels.get(channelId) ?? []).filter((m) => !m.deleted);
+  const getActiveMessages = (channelId: string) => (channels.get(channelId) ?? []).filter((m) => !m.deleted);
 
   const makeChannelObj = (channelId: string) => ({
     id: channelId,
@@ -519,7 +513,9 @@ describe('Discord Admin Control Hub, 4-Tab Server Inspector & Post-Reset Re-Anch
       editReply: modalEdit,
     } as unknown as ModalSubmitInteraction);
     const modalJson = (
-      (modalEdit.mock.calls[0] as unknown[])[0] as { embeds: Array<{ toJSON: () => { title?: string; description?: string } }> }
+      (modalEdit.mock.calls[0] as unknown[])[0] as {
+        embeds: Array<{ toJSON: () => { title?: string; description?: string } }>;
+      }
     ).embeds[0].toJSON();
     expect(modalJson.title).toContain('Admin Controls');
     expect(modalJson.description).toContain('Broadcast sent');

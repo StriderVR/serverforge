@@ -14,10 +14,8 @@ import type {
 import { ensureSteamCmd } from '../runtimes/steamcmd-helper.js';
 
 export const ZOMBOID_WORKSHOP_APP_ID = 108600;
-const STEAM_GET_COLLECTION_URL =
-  'https://api.steampowered.com/ISteamRemoteStorage/GetCollectionDetails/v1/';
-const STEAM_GET_PUBLISHED_FILE_URL =
-  'https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/';
+const STEAM_GET_COLLECTION_URL = 'https://api.steampowered.com/ISteamRemoteStorage/GetCollectionDetails/v1/';
+const STEAM_GET_PUBLISHED_FILE_URL = 'https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/';
 const DEFAULT_VANILLA_MAP = 'Muldraugh, KY';
 
 export type ZomboidSteamCmdRunner = (
@@ -155,8 +153,7 @@ export function parseZomboidDescriptionMetadata(description: string): {
   const mapFolderSet = new Set<string>();
 
   const modRegex = /(?:^|\n)\s*Mod\s*ID\s*[:=]\s*([^\r\n]+)/gi;
-  let match: RegExpExecArray | null;
-  while ((match = modRegex.exec(cleaned)) !== null) {
+  for (const match of cleaned.matchAll(modRegex)) {
     const line = match[1].trim();
     for (const token of line.split(/[;,]/)) {
       const candidate = normalizeZomboidModId(token.replace(/\s+\(.*\)$/, ''));
@@ -167,7 +164,7 @@ export function parseZomboidDescriptionMetadata(description: string): {
   }
 
   const mapRegex = /(?:^|\n)\s*Map\s*Folder\s*[:=]\s*([^\r\n]+)/gi;
-  while ((match = mapRegex.exec(cleaned)) !== null) {
+  for (const match of cleaned.matchAll(mapRegex)) {
     const line = match[1].trim();
     for (const token of line.split(';')) {
       const candidate = token.trim();
@@ -413,9 +410,7 @@ export class ZomboidWorkshopService {
     }
 
     const sorted = [...details.children].sort((a, b) => (a.sortorder ?? 0) - (b.sortorder ?? 0));
-    const childIds = sorted
-      .map((c) => String(c.publishedfileid ?? '').trim())
-      .filter((id) => /^\d+$/.test(id));
+    const childIds = sorted.map((c) => String(c.publishedfileid ?? '').trim()).filter((id) => /^\d+$/.test(id));
     return { exists: childIds.length > 0, childIds };
   }
 
@@ -428,7 +423,9 @@ export class ZomboidWorkshopService {
       const chunk = unique.slice(i, i + chunkSize);
       const params = new URLSearchParams();
       params.set('itemcount', String(chunk.length));
-      chunk.forEach((id, idx) => params.set(`publishedfileids[${idx}]`, id));
+      chunk.forEach((id, idx) => {
+        params.set(`publishedfileids[${idx}]`, id);
+      });
 
       const res = await this.fetchImpl(STEAM_GET_PUBLISHED_FILE_URL, {
         method: 'POST',
@@ -508,10 +505,7 @@ export class ZomboidWorkshopService {
    * Resolves a pasted Steam Workshop Collection URL/ID or individual mod URL/ID into
    * structured Project Zomboid mod entries (zero Steam API key required).
    */
-  async resolveWorkshopInput(
-    rawInput: string,
-    serverDir?: string
-  ): Promise<ZomboidResolveWorkshopResponse> {
+  async resolveWorkshopInput(rawInput: string, serverDir?: string): Promise<ZomboidResolveWorkshopResponse> {
     const parsedId = parseSteamWorkshopInput(rawInput);
     if (!parsedId) {
       throw new Error(
@@ -525,8 +519,10 @@ export class ZomboidWorkshopService {
     const lookupIds = kind === 'collection' ? [parsedId, ...targetIds] : targetIds;
 
     const detailsMap = await this.fetchPublishedFileDetails(lookupIds);
-    const collectionTitle = kind === 'collection' ? (detailsMap.get(parsedId)?.title?.trim() || null) : null;
-    const diskMap = serverDir ? scanWorkshopModInfoOnDisk(serverDir, targetIds) : new Map<string, OnDiskWorkshopScanResult>();
+    const collectionTitle = kind === 'collection' ? detailsMap.get(parsedId)?.title?.trim() || null : null;
+    const diskMap = serverDir
+      ? scanWorkshopModInfoOnDisk(serverDir, targetIds)
+      : new Map<string, OnDiskWorkshopScanResult>();
 
     const items: ZomboidWorkshopModEntry[] = [];
     let skippedNonZomboidCount = 0;
@@ -578,16 +574,15 @@ export class ZomboidWorkshopService {
    * 2. Authoritative on-disk `mod.info` files (if already downloaded)
    * 3. Live Steam Workshop titles/descriptions (with graceful offline fallback)
    */
-  async getInstanceMods(
-    instance: ServerInstance,
-    serverDir: string
-  ): Promise<ZomboidModsResponse> {
+  async getInstanceMods(instance: ServerInstance, serverDir: string): Promise<ZomboidModsResponse> {
     const modFormat: ZomboidModFormat =
       String(instance.config.MOD_FORMAT ?? 'b42').toLowerCase() === 'b41' ? 'b41' : 'b42';
     const workshopIds = splitSemicolonList(String(instance.config.WORKSHOP_ITEMS ?? '')).filter((id) =>
       /^\d+$/.test(id)
     );
-    const configuredModIds = splitSemicolonList(String(instance.config.MOD_IDS ?? '')).map(normalizeZomboidModId).filter(Boolean);
+    const configuredModIds = splitSemicolonList(String(instance.config.MOD_IDS ?? ''))
+      .map(normalizeZomboidModId)
+      .filter(Boolean);
     const configuredModSet = new Set(configuredModIds);
     const mapFolders = splitSemicolonList(String(instance.config.MAP_FOLDERS ?? '')).filter(
       (m) => m.toLowerCase() !== DEFAULT_VANILLA_MAP.toLowerCase()
@@ -638,11 +633,7 @@ export class ZomboidWorkshopService {
         base.subMods = disk.subMods.map((sub) => {
           const manifestSub = manifest?.subMods?.find((ms) => normalizeZomboidModId(ms.id) === sub.id);
           const enabled =
-            configuredModIds.length > 0
-              ? configuredModSet.has(sub.id)
-              : manifestSub
-                ? manifestSub.enabled
-                : true;
+            configuredModIds.length > 0 ? configuredModSet.has(sub.id) : manifestSub ? manifestSub.enabled : true;
           if (enabled) assignedModIds.add(sub.id);
           return { ...sub, enabled };
         });
@@ -691,9 +682,10 @@ export class ZomboidWorkshopService {
 
     const activeModIds = mods.flatMap((m) => m.subMods.filter((s) => s.enabled).map((s) => s.id));
     const finalModIds = activeModIds.length > 0 ? activeModIds : orphanModIds;
-    const slug = String(instance.config.SERVER_NAME ?? 'serverforge')
-      .trim()
-      .replace(/[^a-zA-Z0-9_-]/g, '_') || 'serverforge';
+    const slug =
+      String(instance.config.SERVER_NAME ?? 'serverforge')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '_') || 'serverforge';
 
     return {
       mods,

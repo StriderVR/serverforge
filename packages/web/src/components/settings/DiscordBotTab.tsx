@@ -143,20 +143,10 @@ const SLASH_COMMANDS: Array<{
   },
 ];
 
-const COMMAND_FILTERS: CommandRoleFilter[] = [
-  'All',
-  'Any Role',
-  'Launch',
-  'Extend',
-  'Create',
-  'Stop',
-  'Admin',
-];
+const COMMAND_FILTERS: CommandRoleFilter[] = ['All', 'Any Role', 'Launch', 'Extend', 'Create', 'Stop', 'Admin'];
 
 function hasAnyPermFlag(perms: DiscordRolePermissionFlags): boolean {
-  return Boolean(
-    perms.admin || perms.launch || perms.extend || perms.create || perms.stop || perms.flag
-  );
+  return Boolean(perms.admin || perms.launch || perms.extend || perms.create || perms.stop || perms.flag);
 }
 
 export function DiscordBotTab({
@@ -231,9 +221,7 @@ export function DiscordBotTab({
     void api
       .getInstances()
       .then((list) =>
-        setDeployedInstances(
-          list.map((i) => ({ id: i.id, name: i.name, gameId: i.gameId, status: i.status }))
-        )
+        setDeployedInstances(list.map((i) => ({ id: i.id, name: i.name, gameId: i.gameId, status: i.status })))
       )
       .catch(() => {});
     void loadCreateRequests();
@@ -262,9 +250,7 @@ export function DiscordBotTab({
 
   // Keep tester actor selection valid if a role is removed from the matrix
   const effectiveTesterActorKey =
-    testerActorKey === 'none' ||
-    testerActorKey === 'admin' ||
-    rolePermissions.some((r) => r.roleId === testerActorKey)
+    testerActorKey === 'none' || testerActorKey === 'admin' || rolePermissions.some((r) => r.roleId === testerActorKey)
       ? testerActorKey
       : 'none';
 
@@ -496,10 +482,7 @@ export function DiscordBotTab({
         discordStatusPanelMessageId: res.messageId,
       });
       await refreshStatus(true);
-      onToast(
-        'success',
-        res.updatedExisting ? 'App Splash Screen refreshed in-place!' : 'App Splash Screen posted!'
-      );
+      onToast('success', res.updatedExisting ? 'App Splash Screen refreshed in-place!' : 'App Splash Screen posted!');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to post App Splash Screen');
     } finally {
@@ -582,12 +565,7 @@ export function DiscordBotTab({
     if (testerAction === 'launch') {
       target = 'server_card';
       actionLabel = 'launch or view existing servers';
-      allowed =
-        testerPerms.admin ||
-        testerPerms.launch ||
-        testerPerms.extend ||
-        testerPerms.stop ||
-        testerPerms.flag;
+      allowed = testerPerms.admin || testerPerms.launch || testerPerms.extend || testerPerms.stop || testerPerms.flag;
     } else if (testerAction === 'create') {
       target = 'create';
       actionLabel = 'create new servers';
@@ -613,10 +591,7 @@ export function DiscordBotTab({
           if (target === 'interact') return hasAnyPermFlag(entry.permissions);
           if (target === 'server_card') {
             return (
-              entry.permissions.launch ||
-              entry.permissions.extend ||
-              entry.permissions.stop ||
-              entry.permissions.flag
+              entry.permissions.launch || entry.permissions.extend || entry.permissions.stop || entry.permissions.flag
             );
           }
           return Boolean(entry.permissions.create);
@@ -635,9 +610,7 @@ export function DiscordBotTab({
       };
     }
 
-    const grantedLabels = PERMISSION_COLUMNS.filter((c) => testerPerms.admin || testerPerms[c.key]).map(
-      (c) => c.label
-    );
+    const grantedLabels = PERMISSION_COLUMNS.filter((c) => testerPerms.admin || testerPerms[c.key]).map((c) => c.label);
     let description = '';
     if (testerAction === 'launch') {
       const cardControls = ['How to Connect', 'Refresh'];
@@ -667,14 +640,11 @@ export function DiscordBotTab({
   };
 
   const testerOutcome = evaluateTesterOutcome();
-  const visibleCommands =
-    cmdFilter === 'All' ? SLASH_COMMANDS : SLASH_COMMANDS.filter((c) => c.role === cmdFilter);
+  const visibleCommands = cmdFilter === 'All' ? SLASH_COMMANDS : SLASH_COMMANDS.filter((c) => c.role === cmdFilter);
   const restrictedList = settings.discordRestrictedInstanceIds ?? [];
   const testerPreviewServers =
     deployedInstances.length > 0
-      ? deployedInstances
-          .filter((i) => !restrictedList.includes(i.id))
-          .slice(0, 2)
+      ? deployedInstances.filter((i) => !restrictedList.includes(i.id)).slice(0, 2)
       : [
           { id: 'sample-1', name: 'Community SMP', gameId: 'minecraft', status: 'running' },
           { id: 'sample-2', name: 'Weekend Valheim', gameId: 'valheim', status: 'stopped' },
@@ -822,9 +792,21 @@ export function DiscordBotTab({
                     </span>
                     Create Bot in Discord Portal
                   </div>
-                  <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                    <li>Click <strong>New Application</strong> (name it <code className="mono">ServerForge</code>).</li>
-                    <li>Open the <strong>Bot</strong> tab, click <strong>Reset Token</strong>, and copy it.</li>
+                  <ol
+                    style={{
+                      margin: 0,
+                      paddingLeft: 18,
+                      fontSize: 12.5,
+                      color: 'var(--text-secondary)',
+                      lineHeight: 1.55,
+                    }}
+                  >
+                    <li>
+                      Click <strong>New Application</strong> (name it <code className="mono">ServerForge</code>).
+                    </li>
+                    <li>
+                      Open the <strong>Bot</strong> tab, click <strong>Reset Token</strong>, and copy it.
+                    </li>
                     <li>No privileged intents needed — leave defaults as-is.</li>
                   </ol>
                   <a
@@ -859,11 +841,20 @@ export function DiscordBotTab({
                     Paste Token &amp; Connect Live
                   </div>
                   <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                    Paste your Bot Token below and click <strong>Connect Bot</strong>. ServerForge stores it encrypted in
-                    SQLite and connects immediately without editing <code className="mono">.env</code> or restarting.
+                    Paste your Bot Token below and click <strong>Connect Bot</strong>. ServerForge stores it encrypted
+                    in SQLite and connects immediately without editing <code className="mono">.env</code> or restarting.
                   </p>
                   {isConnected && (
-                    <div style={{ fontSize: 12.5, color: '#34d399', display: 'flex', alignItems: 'center', gap: 6, marginTop: 'auto' }}>
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        color: '#34d399',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        marginTop: 'auto',
+                      }}
+                    >
                       <CheckCircle2 size={14} /> Connected as <strong>{botTag}</strong>
                     </div>
                   )}
@@ -986,7 +977,8 @@ export function DiscordBotTab({
                   )}
                 </div>
                 <span className="field-hint">
-                  Stored locally in ServerForge&apos;s SQLite database and automatically redacted from all diagnostic &amp; debug reports.
+                  Stored locally in ServerForge&apos;s SQLite database and automatically redacted from all diagnostic
+                  &amp; debug reports.
                 </span>
               </div>
             </div>
@@ -1038,9 +1030,7 @@ export function DiscordBotTab({
         >
           <Inbox size={14} />
           <span>Approvals &amp; Commands</span>
-          {pendingRequests.length > 0 && (
-            <span className="tab-pill tab-pill-warn">{pendingRequests.length}</span>
-          )}
+          {pendingRequests.length > 0 && <span className="tab-pill tab-pill-warn">{pendingRequests.length}</span>}
         </button>
       </div>
 
@@ -1085,7 +1075,9 @@ export function DiscordBotTab({
                   <tbody>
                     <tr className="discord-perm-everyone-row">
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, flexWrap: 'wrap' }}>
+                        <div
+                          style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, flexWrap: 'wrap' }}
+                        >
                           <span
                             style={{
                               width: 8,
@@ -1203,11 +1195,7 @@ export function DiscordBotTab({
                     <strong>Public @everyone permissions are enabled.</strong> Any member without a configured role can
                     click the checked buttons above.
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={lockDownEveryone}
-                  >
+                  <button type="button" className="btn btn-primary btn-sm" onClick={lockDownEveryone}>
                     <Lock size={12} /> Lock Down @everyone
                   </button>
                 </div>
@@ -1264,7 +1252,8 @@ export function DiscordBotTab({
                   )
                 ) : (
                   <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    Connect &amp; invite your bot to pick Discord roles from a dropdown, or add a Role ID manually below.
+                    Connect &amp; invite your bot to pick Discord roles from a dropdown, or add a Role ID manually
+                    below.
                   </span>
                 )}
               </div>
@@ -1463,9 +1452,7 @@ export function DiscordBotTab({
                             borderRadius: 999,
                             fontSize: 12,
                             cursor: 'pointer',
-                            border: restricted
-                              ? '1px solid rgba(239, 68, 68, 0.7)'
-                              : '1px solid var(--border-subtle)',
+                            border: restricted ? '1px solid rgba(239, 68, 68, 0.7)' : '1px solid var(--border-subtle)',
                             background: restricted ? 'rgba(239, 68, 68, 0.16)' : 'var(--bg-elevated)',
                             color: restricted ? '#fca5a5' : 'var(--text-secondary)',
                           }}
@@ -1485,8 +1472,8 @@ export function DiscordBotTab({
                 <div className="alert alert-info" style={{ marginBottom: 0, fontSize: 12 }}>
                   <strong>Note on Discord buttons &amp; testing:</strong> Discord always shows buttons on public channel
                   messages to everyone who can read the channel — ServerForge enforces roles when buttons are clicked.
-                  Discord&apos;s <em>&ldquo;View Server as Role&rdquo;</em> also keeps your real Administrator permission,
-                  so test denials using a non-Admin account.
+                  Discord&apos;s <em>&ldquo;View Server as Role&rdquo;</em> also keeps your real Administrator
+                  permission, so test denials using a non-Admin account.
                 </div>
               </div>
             </section>
@@ -1533,9 +1520,7 @@ export function DiscordBotTab({
                           <option key={ch.id} value={ch.id} disabled={!ch.canSend}>
                             #{ch.name}
                             {ch.categoryName ? ` (${ch.categoryName})` : ''}
-                            {!ch.canSend
-                              ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]`
-                              : ''}
+                            {!ch.canSend ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]` : ''}
                           </option>
                         ))}
                       </select>
@@ -1590,8 +1575,8 @@ export function DiscordBotTab({
                   >
                     <Lock size={12} />
                     <span>
-                      <strong>#{selectedAppChannel.name}</strong> is read-only for <code className="mono">@everyone</code>{' '}
-                      — ideal zero-clutter App Channel setup.
+                      <strong>#{selectedAppChannel.name}</strong> is read-only for{' '}
+                      <code className="mono">@everyone</code> — ideal zero-clutter App Channel setup.
                     </span>
                   </div>
                 )}
@@ -1631,9 +1616,7 @@ export function DiscordBotTab({
                           <option key={`ro-${ch.id}`} value={ch.id} disabled={!ch.canSend}>
                             #{ch.name}
                             {ch.categoryName ? ` (${ch.categoryName})` : ''}
-                            {!ch.canSend
-                              ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]`
-                              : ''}
+                            {!ch.canSend ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]` : ''}
                           </option>
                         ))}
                       </select>
@@ -1722,9 +1705,7 @@ export function DiscordBotTab({
                         <option key={ch.id} value={ch.id} disabled={!ch.canSend}>
                           #{ch.name}
                           {ch.categoryName ? ` (${ch.categoryName})` : ''}
-                          {!ch.canSend
-                            ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]`
-                            : ''}
+                          {!ch.canSend ? ` [missing: ${ch.missingPermissions?.join(', ') || 'Send permission'}]` : ''}
                         </option>
                       ))}
                     </select>
@@ -1790,10 +1771,13 @@ export function DiscordBotTab({
               </div>
 
               {channels.some((c) => !c.canSend) && (discordStatus?.inviteUrl || discordStatus?.adminInviteUrl) && (
-                <div className="alert alert-info" style={{ marginBottom: 0, fontSize: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div
+                  className="alert alert-info"
+                  style={{ marginBottom: 0, fontSize: 12, display: 'flex', flexDirection: 'column', gap: 8 }}
+                >
                   <span>
-                    <strong>Missing channel permissions?</strong> Add your bot&apos;s role to private Admin channels (View
-                    Channel, Send Messages, Embed Links, Read Message History) or grant Private Channel Access:
+                    <strong>Missing channel permissions?</strong> Add your bot&apos;s role to private Admin channels
+                    (View Channel, Send Messages, Embed Links, Read Message History) or grant Private Channel Access:
                   </span>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     {discordStatus.adminInviteUrl && (
@@ -2065,7 +2049,8 @@ export function DiscordBotTab({
                   })}
                 </div>
                 <span className="field-hint">
-                  Leave unselected to permit all catalog games for first-of-type deploys, or choose an explicit allowlist.
+                  Leave unselected to permit all catalog games for first-of-type deploys, or choose an explicit
+                  allowlist.
                 </span>
               </div>
             </section>
@@ -2139,8 +2124,8 @@ export function DiscordBotTab({
                             )}
                           </div>
                           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                            Requested by <strong>{req.requestedBy}</strong> ·{' '}
-                            {new Date(req.createdAt).toLocaleString()} · {reasonLabel}
+                            Requested by <strong>{req.requestedBy}</strong> · {new Date(req.createdAt).toLocaleString()}{' '}
+                            · {reasonLabel}
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: 8 }}>
@@ -2193,14 +2178,10 @@ export function DiscordBotTab({
                           <strong>{req.serverName}</strong> ({req.gameName}) — requested by {req.requestedBy}
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span
-                            className={`badge ${req.status === 'approved' ? 'badge-running' : 'badge-stopped'}`}
-                          >
+                          <span className={`badge ${req.status === 'approved' ? 'badge-running' : 'badge-stopped'}`}>
                             {req.status.toUpperCase()}
                           </span>
-                          {req.resolvedBy && (
-                            <span style={{ color: 'var(--text-muted)' }}>by {req.resolvedBy}</span>
-                          )}
+                          {req.resolvedBy && <span style={{ color: 'var(--text-muted)' }}>by {req.resolvedBy}</span>}
                         </div>
                       </div>
                     ))}
