@@ -153,8 +153,7 @@ export function parseZomboidDescriptionMetadata(description: string): {
   const mapFolderSet = new Set<string>();
 
   const modRegex = /(?:^|\n)\s*Mod\s*ID\s*[:=]\s*([^\r\n]+)/gi;
-  let match: RegExpExecArray | null;
-  while ((match = modRegex.exec(cleaned)) !== null) {
+  for (const match of cleaned.matchAll(modRegex)) {
     const line = match[1].trim();
     for (const token of line.split(/[;,]/)) {
       const candidate = normalizeZomboidModId(token.replace(/\s+\(.*\)$/, ''));
@@ -165,7 +164,7 @@ export function parseZomboidDescriptionMetadata(description: string): {
   }
 
   const mapRegex = /(?:^|\n)\s*Map\s*Folder\s*[:=]\s*([^\r\n]+)/gi;
-  while ((match = mapRegex.exec(cleaned)) !== null) {
+  for (const match of cleaned.matchAll(mapRegex)) {
     const line = match[1].trim();
     for (const token of line.split(';')) {
       const candidate = token.trim();
@@ -424,7 +423,9 @@ export class ZomboidWorkshopService {
       const chunk = unique.slice(i, i + chunkSize);
       const params = new URLSearchParams();
       params.set('itemcount', String(chunk.length));
-      chunk.forEach((id, idx) => params.set(`publishedfileids[${idx}]`, id));
+      chunk.forEach((id, idx) => {
+        params.set(`publishedfileids[${idx}]`, id);
+      });
 
       const res = await this.fetchImpl(STEAM_GET_PUBLISHED_FILE_URL, {
         method: 'POST',

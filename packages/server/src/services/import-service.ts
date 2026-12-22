@@ -526,8 +526,7 @@ export function extractWorkingDirFromAncestorCommands(ancestorCommands: string[]
     if (!rawCmd) continue;
     const patterns = [/"([A-Za-z]:\\[^"]+?\.(?:bat|cmd|ps1))"/gi, /([A-Za-z]:\\[^\s"]+?\.(?:bat|cmd|ps1))/gi];
     for (const re of patterns) {
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(rawCmd)) !== null) {
+      for (const m of rawCmd.matchAll(re)) {
         const scriptFile = m[1];
         if (/^[A-Za-z]:\\Windows\\/i.test(scriptFile)) continue;
         const dir = normalizeServerRootDir(path.win32.dirname(scriptFile));

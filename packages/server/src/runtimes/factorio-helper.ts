@@ -108,8 +108,7 @@ export function parseSteamLibraryFoldersVdf(vdfContent: string): string[] {
   const dirs: string[] = [];
   const seen = new Set<string>();
   const pathRegex = /"path"\s+"([^"]+)"/gi;
-  let match: RegExpExecArray | null;
-  while ((match = pathRegex.exec(vdfContent)) !== null) {
+  for (const match of vdfContent.matchAll(pathRegex)) {
     const normalized = match[1].replace(/\\\\/g, '\\').trim();
     if (!normalized) continue;
     const key = normalized.toLowerCase();

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Map, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Download, Map as MapIcon, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import type { FactorioMapGenPresetId, FactorioSavesResponse } from '@serverforge/shared';
 import { api } from '../../api';
 import { ToggleSwitch } from '../ToggleSwitch';
@@ -202,7 +202,7 @@ export function FactorioSavesTab({ instanceId, isRunning, onChanged, onToast }: 
           style={{ padding: 14, borderRadius: 10, border: '1px solid var(--accent)', marginBottom: 16 }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <Map size={16} />
+            <MapIcon size={16} />
             <strong>Generate New Factorio Map</strong>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
