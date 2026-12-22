@@ -14,6 +14,18 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.13.5',
+    title: 'Biome Linting, Formatting CI Gate & Token-Efficiency Tooling',
+    summary:
+      'Introduces repository-wide Biome linting and formatting enforced in pull request CI, alongside optimized engineering guidelines and token-efficiency tooling.',
+    added: [
+      'Root Biome Linter, Formatter & CI Gate (#257, #270): Added root biome.json and lint/format scripts covering shared, server, web, and E2E packages, applied baseline formatting, resolved lint findings, and wired pnpm lint and pnpm format:check into GitHub Actions CI.',
+    ],
+    changed: [
+      'Repository Guidelines & Token-Efficiency Tooling (#269): Optimized AGENTS.md and added token-efficiency scripts and ignore rules for faster local verification.',
+    ],
+  },
+  {
     version: '1.13.4',
     title: 'CI Release Gates, Bundle Smoke Tests & Autonomous Workflows',
     summary:
