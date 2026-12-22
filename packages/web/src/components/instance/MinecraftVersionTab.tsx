@@ -1,10 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Layers, RefreshCw, ShieldCheck } from 'lucide-react';
-import type {
-  MinecraftLoaderKind,
-  MinecraftLoaderVersionsResponse,
-  ServerInstance,
-} from '@serverforge/shared';
+import type { MinecraftLoaderKind, MinecraftLoaderVersionsResponse, ServerInstance } from '@serverforge/shared';
 import { api } from '../../api';
 import type { ConfirmDialogOptions } from '../ConfirmModal';
 import type { PushToastFn } from '../ToastStack';
@@ -25,7 +21,9 @@ const LOADER_OPTIONS: Array<{ id: MinecraftLoaderKind; label: string; hint: stri
 ];
 
 function normalizeLoader(raw: unknown): MinecraftLoaderKind {
-  const upper = String(raw ?? 'PAPER').trim().toUpperCase();
+  const upper = String(raw ?? 'PAPER')
+    .trim()
+    .toUpperCase();
   if (upper === 'VANILLA' || upper === 'PAPER' || upper === 'FABRIC' || upper === 'FORGE' || upper === 'NEOFORGE') {
     return upper;
   }
@@ -61,9 +59,7 @@ export function MinecraftVersionTab({ instance, onSwitched, onConfirm, onToast }
       if (info.mcVersion && (!targetMc || targetMc === 'LATEST' || !info.mcVersions.includes(targetMc))) {
         setMcVersion(info.mcVersion);
       }
-      setLoaderVersion((prev) =>
-        prev && info.loaderVersions.includes(prev) ? prev : (info.loaderVersions[0] ?? '')
-      );
+      setLoaderVersion((prev) => (prev && info.loaderVersions.includes(prev) ? prev : (info.loaderVersions[0] ?? '')));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load available versions for this loader.');
     } finally {
@@ -267,11 +263,7 @@ export function MinecraftVersionTab({ instance, onSwitched, onConfirm, onToast }
             </div>
 
             <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={createBackup}
-                onChange={(e) => setCreateBackup(e.target.checked)}
-              />
+              <input type="checkbox" checked={createBackup} onChange={(e) => setCreateBackup(e.target.checked)} />
               <span>Create automatic pre-switch safety backup before changing loader files (Recommended)</span>
             </label>
 
@@ -289,8 +281,8 @@ export function MinecraftVersionTab({ instance, onSwitched, onConfirm, onToast }
               <div className="alert alert-warn" style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div style={{ fontSize: 12.5 }}>
-                  Switching loaders ({currentLoader} → {loader}) may require updating or toggling incompatible mods/plugins
-                  in the <strong>Mods / Plugins / Datapacks</strong> tab before booting.
+                  Switching loaders ({currentLoader} → {loader}) may require updating or toggling incompatible
+                  mods/plugins in the <strong>Mods / Plugins / Datapacks</strong> tab before booting.
                 </div>
               </div>
             )}

@@ -1,10 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Bug, Check, Copy, ExternalLink, Send, Sparkles, X } from 'lucide-react';
-import type {
-  BugReportCategory,
-  BugReportPreviewResult,
-  BugReportSubmitResult,
-} from '@serverforge/shared';
+import type { BugReportCategory, BugReportPreviewResult, BugReportSubmitResult } from '@serverforge/shared';
 import { api, type InstanceWithJoin } from '../api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { PushToastFn } from './ToastStack';
@@ -141,7 +137,10 @@ export function BugReportModal({
         style={{ maxWidth: 740, width: '94vw', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div
+          className="modal-header"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Bug size={18} />
             <h2 id="bug-reporter-title" style={{ margin: 0, fontSize: 16 }}>
@@ -155,11 +154,22 @@ export function BugReportModal({
 
         <div className="modal-body" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-            Describe the issue below. ServerForge automatically collects your version, OS, and recent logs while stripping all tokens, API keys, and passwords (<code>[REDACTED]</code>).
+            Describe the issue below. ServerForge automatically collects your version, OS, and recent logs while
+            stripping all tokens, API keys, and passwords (<code>[REDACTED]</code>).
           </p>
 
           {submitted && (
-            <div className="alert alert-success" style={{ marginBottom: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div
+              className="alert alert-success"
+              style={{
+                marginBottom: 0,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
               <span>
                 Submitted <strong>Issue #{submitted.issueNumber}</strong> directly to GitHub!
               </span>
@@ -282,11 +292,25 @@ export function BugReportModal({
           </form>
 
           {preview && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>
-                  Preview ({preview.labels.join(', ')})
-                </div>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                paddingTop: 10,
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Preview ({preview.labels.join(', ')})</div>
                 <div className="btn-row">
                   <button type="button" className="btn btn-sm" onClick={() => void handleCopyMarkdown()}>
                     {copied ? <Check size={13} /> : <Copy size={13} />}
@@ -316,7 +340,9 @@ export function BugReportModal({
 
               {preview.truncatedForUrl && (
                 <div className="alert alert-info" style={{ marginBottom: 0, fontSize: 12 }}>
-                  Diagnostic bundle is large for a browser URL — click <strong>Copy Full Report</strong> first so you can paste the complete logs into the GitHub issue box (or configure an optional GitHub PAT in Settings -&gt; Diagnostics for full direct submission).
+                  Diagnostic bundle is large for a browser URL — click <strong>Copy Full Report</strong> first so you
+                  can paste the complete logs into the GitHub issue box (or configure an optional GitHub PAT in Settings
+                  -&gt; Diagnostics for full direct submission).
                 </div>
               )}
 

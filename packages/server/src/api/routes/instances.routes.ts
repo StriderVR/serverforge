@@ -85,9 +85,10 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
         : rawBody;
     const parsed = PendingRamInputSchema.safeParse(normalizedBody);
     if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid pending RAM limit', parsed.error.issues), issues: parsed.error.issues });
+      return reply.status(400).send({
+        error: formatZodIssues('Invalid pending RAM limit', parsed.error.issues),
+        issues: parsed.error.issues,
+      });
     }
     try {
       const actor = req.authUser?.username || 'admin';
@@ -122,9 +123,10 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
     const { id } = req.params as { id: string };
     const parsed = UpdateInstanceCpuInputSchema.safeParse(req.body);
     if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid CPU configuration', parsed.error.issues), issues: parsed.error.issues });
+      return reply.status(400).send({
+        error: formatZodIssues('Invalid CPU configuration', parsed.error.issues),
+        issues: parsed.error.issues,
+      });
     }
     try {
       const actor = req.authUser?.username || 'admin';
@@ -145,22 +147,22 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
   app.post('/api/instances', { preHandler: ctx.requireAuth }, async (req, reply) => {
     const parsed = CreateInstanceInputSchema.safeParse(req.body);
     if (!parsed.success) {
-      return reply
-        .status(400)
-        .send({ error: formatZodIssues('Invalid instance configuration', parsed.error.issues), issues: parsed.error.issues });
+      return reply.status(400).send({
+        error: formatZodIssues('Invalid instance configuration', parsed.error.issues),
+        issues: parsed.error.issues,
+      });
     }
 
     try {
       const rawCustomSource =
-        parsed.data.gameId === 'minecraft-custom'
-          ? String(parsed.data.config?.CUSTOM_PACK_SOURCE ?? '').trim()
-          : '';
+        parsed.data.gameId === 'minecraft-custom' ? String(parsed.data.config?.CUSTOM_PACK_SOURCE ?? '').trim() : '';
       if (rawCustomSource.toLowerCase().startsWith(STAGED_SOURCE_PREFIX)) {
         const stagingRoot = getStagedModpacksDir(ctx.config.dataDir);
         const stagedPath = resolveStagedModpackPath(rawCustomSource, stagingRoot);
         if (!stagedPath || !fs.existsSync(stagedPath)) {
           return reply.status(400).send({
-            error: 'Uploaded custom modpack ZIP was not found or expired. Please upload the .zip file again before deploying.',
+            error:
+              'Uploaded custom modpack ZIP was not found or expired. Please upload the .zip file again before deploying.',
           });
         }
       }
@@ -188,12 +190,7 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
       }
       return reply.status(201).send(ctx.withJoinInfo(inst));
     } catch (err) {
-      const status =
-        err instanceof GuardrailError
-          ? 409
-          : err instanceof CustomModpackSecurityError
-            ? 403
-            : 400;
+      const status = err instanceof GuardrailError ? 409 : err instanceof CustomModpackSecurityError ? 403 : 400;
       return reply.status(status).send({ error: err instanceof Error ? err.message : 'Failed to create instance' });
     }
   });
@@ -349,11 +346,7 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
     const actor = req.authUser?.username || 'admin';
     try {
       const inst = ctx.orchestrator.getInstance(id);
-      if (
-        body.warnPlayers === true &&
-        inst &&
-        (inst.status === 'running' || inst.status === 'starting')
-      ) {
+      if (body.warnPlayers === true && inst && (inst.status === 'running' || inst.status === 'starting')) {
         const countdown = await ctx.updateCountdowns.scheduleCountdown({
           kind: 'instance_update',
           instanceId: inst.id,
@@ -398,11 +391,7 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
 
   // --- Smart Server Import Routes ---
 
-  const assertHostFsAllowed = (
-    targetPath: string | undefined,
-    actor: string,
-    endpoint: string
-  ): string | null => {
+  const assertHostFsAllowed = (targetPath: string | undefined, actor: string, endpoint: string): string | null => {
     const settings = ctx.db.getSettings(ctx.config.publicHost);
     if (!settings.lockHostFsBrowsing) return null;
     if (!targetPath?.trim() || !isPathInsideDir(ctx.config.dataDir, targetPath)) {
@@ -445,7 +434,8 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
         details: 'Blocked /api/import/pick-folder while Lock Host Filesystem Browsing is enabled',
       });
       return reply.status(403).send({
-        error: 'Host filesystem browsing is locked by Security Lockdown. Unlock it in Settings -> Security & Audit first.',
+        error:
+          'Host filesystem browsing is locked by Security Lockdown. Unlock it in Settings -> Security & Audit first.',
       });
     }
     return ctx.smartImport.pickNativeFolder(body?.initialDir);
@@ -456,11 +446,7 @@ export function registerInstancesRoutes(app: FastifyInstance, ctx: ApiContext): 
     if (!body?.folderPath?.trim()) {
       return reply.status(400).send({ error: 'folderPath is required.' });
     }
-    const blockedMsg = assertHostFsAllowed(
-      body.folderPath,
-      req.authUser?.username || 'admin',
-      '/api/import/inspect'
-    );
+    const blockedMsg = assertHostFsAllowed(body.folderPath, req.authUser?.username || 'admin', '/api/import/inspect');
     if (blockedMsg) {
       return reply.status(403).send({ error: blockedMsg });
     }

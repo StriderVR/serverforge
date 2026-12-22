@@ -26,8 +26,7 @@ export class QueryService {
     }
 
     const host = '127.0.0.1';
-    const effectivePortKey =
-      query.portKey || (query.protocol === 'rcon' ? query.rconPortKey : undefined);
+    const effectivePortKey = query.portKey || (query.protocol === 'rcon' ? query.rconPortKey : undefined);
     const port = effectivePortKey ? instance.ports[effectivePortKey] : undefined;
     if (!port) {
       return { playerCount: null, maxPlayers, players: [] };
@@ -39,9 +38,7 @@ export class QueryService {
           const res = await queryMinecraftSlp(host, port);
           let players = Array.from(
             new Set(
-              res.players
-                .map((p) => p.trim())
-                .filter((p) => p.length > 0 && p.toLowerCase() !== 'anonymous player')
+              res.players.map((p) => p.trim()).filter((p) => p.length > 0 && p.toLowerCase() !== 'anonymous player')
             )
           );
           if (res.online > 0 && players.length < res.online && query.listPlayersCommand) {
@@ -151,9 +148,7 @@ export class QueryService {
               players: [],
               satisfactory: {
                 sessionName: state.activeSessionName || null,
-                tickRate: Number.isFinite(state.averageTickRate)
-                  ? Number(state.averageTickRate.toFixed(1))
-                  : null,
+                tickRate: Number.isFinite(state.averageTickRate) ? Number(state.averageTickRate.toFixed(1)) : null,
                 gamePhase: state.gamePhase || null,
                 isGamePaused: state.isGamePaused,
                 techTier: state.techTier,
@@ -176,7 +171,8 @@ export class QueryService {
   }
 
   async sendRcon(instance: ServerInstance, template: GameTemplate, command: string): Promise<string | null> {
-    const rconPortKey = template.query.rconPortKey || (template.query.protocol === 'rcon' ? template.query.portKey : undefined);
+    const rconPortKey =
+      template.query.rconPortKey || (template.query.protocol === 'rcon' ? template.query.portKey : undefined);
     const port = rconPortKey ? instance.ports[rconPortKey] : undefined;
     const password = template.query.passwordField ? String(instance.config[template.query.passwordField] ?? '') : '';
     if (!port || !password) return null;
@@ -197,7 +193,9 @@ export class QueryService {
     try {
       if (saveMethod === 'palworld-rest') {
         const port = template.query.portKey ? instance.ports[template.query.portKey] : undefined;
-        const password = template.query.passwordField ? String(instance.config[template.query.passwordField] ?? '') : '';
+        const password = template.query.passwordField
+          ? String(instance.config[template.query.passwordField] ?? '')
+          : '';
         if (!port || !password) return false;
         await saveAndShutdownPalworldRest({
           host: '127.0.0.1',

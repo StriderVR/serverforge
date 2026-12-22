@@ -307,9 +307,7 @@ describe('Project Zomboid Steam Workshop Mod & Collection Support', () => {
       if (item.workshopId === '2196102849') {
         return {
           ...item,
-          subMods: item.subMods.map((s: any) =>
-            s.id === 'RavenCreek_Hardcore' ? { ...s, enabled: false } : s
-          ),
+          subMods: item.subMods.map((s: any) => (s.id === 'RavenCreek_Hardcore' ? { ...s, enabled: false } : s)),
         };
       }
       if (item.workshopId === '3391048821') {

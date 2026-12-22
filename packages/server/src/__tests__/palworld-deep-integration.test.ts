@@ -136,10 +136,9 @@ describe('Palworld Deep Integration (M19: #118, #119, #120)', () => {
       requests.push({ url, method: init?.method ?? 'GET', auth: headers.get('authorization'), body });
 
       if (url.endsWith('/v1/api/info')) {
-        return new Response(
-          JSON.stringify({ version: '0.4.14.0', servername: 'Pal Co-Op', description: 'Friends' }),
-          { status: 200 }
-        );
+        return new Response(JSON.stringify({ version: '0.4.14.0', servername: 'Pal Co-Op', description: 'Friends' }), {
+          status: 200,
+        });
       }
       if (url.endsWith('/v1/api/players')) {
         return new Response(
@@ -239,9 +238,9 @@ describe('Palworld Deep Integration (M19: #118, #119, #120)', () => {
     expect(imported.dedicatedServerName).toBe('MYCOOPWORLDHASH');
     expect(imported.backupDir).toBeTruthy();
     expect(fs.existsSync(path.join(imported.backupDir!, 'OLD_WORLD', 'Level.sav'))).toBe(true);
-    expect(fs.readFileSync(path.join(serverDir, 'Pal', 'Saved', 'SaveGames', '0', 'MYCOOPWORLDHASH', 'Level.sav'), 'utf8')).toBe(
-      'COOP_LEVEL_DATA'
-    );
+    expect(
+      fs.readFileSync(path.join(serverDir, 'Pal', 'Saved', 'SaveGames', '0', 'MYCOOPWORLDHASH', 'Level.sav'), 'utf8')
+    ).toBe('COOP_LEVEL_DATA');
     const updatedGus = fs.readFileSync(path.join(gusDir, 'GameUserSettings.ini'), 'utf8');
     expect(updatedGus).toContain('; Preserve me');
     expect(updatedGus).toContain('[CustomSection]\nFoo=Bar');
@@ -253,10 +252,15 @@ describe('Palworld Deep Integration (M19: #118, #119, #120)', () => {
     const mockFetch: typeof fetch = async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('/v1/api/players')) {
-        return new Response(JSON.stringify({ players: [{ name: 'Kai', userId: 'steam_1', playerId: 'uid_1', level: 22, ping: 19 }] }), { status: 200 });
+        return new Response(
+          JSON.stringify({ players: [{ name: 'Kai', userId: 'steam_1', playerId: 'uid_1', level: 22, ping: 19 }] }),
+          { status: 200 }
+        );
       }
       if (url.includes('/v1/api/info')) {
-        return new Response(JSON.stringify({ version: '0.4.14', servername: 'Pal API', description: '' }), { status: 200 });
+        return new Response(JSON.stringify({ version: '0.4.14', servername: 'Pal API', description: '' }), {
+          status: 200,
+        });
       }
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     };

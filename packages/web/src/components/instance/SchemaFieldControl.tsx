@@ -140,20 +140,13 @@ export function SchemaFieldControl({
         <input
           id={inputId}
           type="text"
-          value={
-            typeof value === 'string'
-              ? value
-              : value === null || value === undefined
-                ? ''
-                : String(value)
-          }
+          value={typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value)}
           disabled={isLocked || saving}
           onChange={(e) => onChange(e.target.value)}
         />
       )}
 
-      {(field.description ||
-        (field.type === 'number' && (field.min !== undefined || field.max !== undefined))) && (
+      {(field.description || (field.type === 'number' && (field.min !== undefined || field.max !== undefined))) && (
         <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
           {field.description}
           {field.type === 'number' && (field.min !== undefined || field.max !== undefined) && (

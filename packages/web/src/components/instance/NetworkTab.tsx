@@ -51,13 +51,7 @@ function hopStatusLabel(status: ConnectivityHopStatus): string {
   return 'SKIPPED';
 }
 
-export function NetworkTab({
-  instanceId,
-  isRunning,
-  onStartServer,
-  onGoToConfig,
-  onToast,
-}: NetworkTabProps) {
+export function NetworkTab({ instanceId, isRunning, onStartServer, onGoToConfig, onToast }: NetworkTabProps) {
   const [guide, setGuide] = useState<InstanceNetworkGuide | null>(null);
   const [firewall, setFirewall] = useState<FirewallStatus | null>(null);
   const [upnp, setUpnp] = useState<UpnpInstanceStatus | null>(null);
@@ -302,7 +296,12 @@ export function NetworkTab({
         </div>
         <div className="panel-body">
           <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-secondary)' }}>
-            Tests every layer end-to-end: <strong>Socket Bind → Windows Firewall &amp; Exposure Audit → LAN IP Drift → NAT/CGNAT → External Internet TCP Probe</strong> (probes only your own public IP&apos;s required external TCP ports via{' '}
+            Tests every layer end-to-end:{' '}
+            <strong>
+              Socket Bind → Windows Firewall &amp; Exposure Audit → LAN IP Drift → NAT/CGNAT → External Internet TCP
+              Probe
+            </strong>{' '}
+            (probes only your own public IP&apos;s required external TCP ports via{' '}
             <span className="mono">check-host.net</span> on click — never runs in the background).
           </p>
 
@@ -327,7 +326,15 @@ export function NetworkTab({
                     gap: 6,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <strong style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 8 }}>
                       {hop.status === 'pass' ? (
                         <CheckCircle2 size={15} color="var(--status-online)" />
@@ -344,9 +351,7 @@ export function NetworkTab({
                     </span>
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>{hop.summary}</div>
-                  {hop.detail && (
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{hop.detail}</div>
-                  )}
+                  {hop.detail && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{hop.detail}</div>}
                   {hop.fixHint && (
                     <div
                       style={{
@@ -430,7 +435,15 @@ export function NetworkTab({
 
               {report.wanProbes.length > 0 && (
                 <div style={{ marginTop: 6 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: 'var(--text-muted)',
+                      marginBottom: 6,
+                      textTransform: 'uppercase',
+                    }}
+                  >
                     External Port Probe Results ({report.publicIp ?? 'Relay / Local'})
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -451,7 +464,9 @@ export function NetworkTab({
                       >
                         <div>
                           <strong className="mono">
-                            {probe.port > 0 ? `${probe.port}/${probe.protocol.toUpperCase()}` : probe.protocol.toUpperCase()}
+                            {probe.port > 0
+                              ? `${probe.port}/${probe.protocol.toUpperCase()}`
+                              : probe.protocol.toUpperCase()}
                           </strong>{' '}
                           <span style={{ color: 'var(--text-secondary)' }}>— {probe.label}</span>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{probe.detail}</div>
@@ -534,7 +549,9 @@ export function NetworkTab({
             <div className="alert alert-info" style={{ marginBottom: 14 }}>
               <Lock size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
               <strong>Security Lockdown:</strong> ServerForge only opens exact required external ports on your{' '}
-              <strong>Private</strong> network profile — never <code>Public</code>, never port ranges, and explicitly blocks inbound connections to internal-only management ports (RCON / REST) via <code>BLOCK Internal</code> / <code>ufw deny</code>.
+              <strong>Private</strong> network profile — never <code>Public</code>, never port ranges, and explicitly
+              blocks inbound connections to internal-only management ports (RCON / REST) via <code>BLOCK Internal</code>{' '}
+              / <code>ufw deny</code>.
               {firewall.resolvedProgramPath && (
                 <div style={{ marginTop: 6, fontSize: 12.5 }}>
                   <strong>Scoped binary:</strong>{' '}
@@ -553,8 +570,8 @@ export function NetworkTab({
                 <ShieldAlert size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
                 <strong>Public Network Detected:</strong> Your active Windows adapter (
                 <span className="mono">{firewall.profileName ?? 'Active Network'}</span>) is set to{' '}
-                <strong>Public</strong>, which blocks Private-profile game rules. Switch it to{' '}
-                <strong>Private</strong> so only your home network allows these game ports.
+                <strong>Public</strong>, which blocks Private-profile game rules. Switch it to <strong>Private</strong>{' '}
+                so only your home network allows these game ports.
               </div>
             )}
 
@@ -592,84 +609,83 @@ export function NetworkTab({
             ))}
 
             {fwFeedback && (
-              <div className={`alert ${fwFeedback.kind === 'success' ? 'alert-success' : 'alert-error'}`} style={{ marginBottom: 12 }}>
+              <div
+                className={`alert ${fwFeedback.kind === 'success' ? 'alert-success' : 'alert-error'}`}
+                style={{ marginBottom: 12 }}
+              >
                 {fwFeedback.text}
               </div>
             )}
 
             <div className="table-scroll" style={{ marginBottom: 14 }}>
               <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Port</th>
-                  <th>Protocol</th>
-                  <th>Exposure</th>
-                  <th>Firewall Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {firewall.ports.map((p) => {
-                  const needsTcp = !p.internalOnly && (p.protocol === 'tcp' || p.protocol === 'both');
-                  const needsUdp = !p.internalOnly && (p.protocol === 'udp' || p.protocol === 'both');
-                  const okExternal =
-                    !p.internalOnly &&
-                    !p.blockedByAppRule &&
-                    (!needsTcp || p.tcpAllowed) &&
-                    (!needsUdp || p.udpAllowed);
-                  return (
-                    <tr key={`fw-${p.key}`}>
-                      <td>
-                        <strong className="mono">{p.port}</strong>{' '}
-                        <span style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>{p.label}</span>
-                      </td>
-                      <td className="mono">{p.protocol.toUpperCase()}</td>
-                      <td>
-                        {p.internalOnly ? (
-                          <span className="badge badge-stopped">
-                            <Lock size={11} /> Local Only
-                          </span>
-                        ) : (
-                          <span className="badge badge-starting">Required External</span>
-                        )}
-                      </td>
-                      <td>
-                        {!firewall.supported ? (
-                          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Use UFW commands below</span>
-                        ) : p.internalOnly ? (
-                          p.exposedInternalWarning ? (
-                            <span className="badge badge-error">EXPOSED — LOCK DOWN</span>
+                <thead>
+                  <tr>
+                    <th>Port</th>
+                    <th>Protocol</th>
+                    <th>Exposure</th>
+                    <th>Firewall Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {firewall.ports.map((p) => {
+                    const needsTcp = !p.internalOnly && (p.protocol === 'tcp' || p.protocol === 'both');
+                    const needsUdp = !p.internalOnly && (p.protocol === 'udp' || p.protocol === 'both');
+                    const okExternal =
+                      !p.internalOnly &&
+                      !p.blockedByAppRule &&
+                      (!needsTcp || p.tcpAllowed) &&
+                      (!needsUdp || p.udpAllowed);
+                    return (
+                      <tr key={`fw-${p.key}`}>
+                        <td>
+                          <strong className="mono">{p.port}</strong>{' '}
+                          <span style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>{p.label}</span>
+                        </td>
+                        <td className="mono">{p.protocol.toUpperCase()}</td>
+                        <td>
+                          {p.internalOnly ? (
+                            <span className="badge badge-stopped">
+                              <Lock size={11} /> Local Only
+                            </span>
                           ) : (
-                            <span className="badge badge-running">Locked Locally</span>
-                          )
-                        ) : p.blockedByAppRule ? (
-                          <span className="badge badge-error">BLOCKED BY APP RULE</span>
-                        ) : okExternal ? (
-                          <span className="badge badge-running">
-                            Allowed ({p.ruleNames.slice(0, 2).join(', ') || 'Active'})
-                          </span>
-                        ) : (
-                          <span className="badge badge-error">
-                            Missing{' '}
-                            {[needsTcp && !p.tcpAllowed ? 'TCP' : null, needsUdp && !p.udpAllowed ? 'UDP' : null]
-                              .filter(Boolean)
-                              .join(' + ')}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
+                            <span className="badge badge-starting">Required External</span>
+                          )}
+                        </td>
+                        <td>
+                          {!firewall.supported ? (
+                            <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Use UFW commands below</span>
+                          ) : p.internalOnly ? (
+                            p.exposedInternalWarning ? (
+                              <span className="badge badge-error">EXPOSED — LOCK DOWN</span>
+                            ) : (
+                              <span className="badge badge-running">Locked Locally</span>
+                            )
+                          ) : p.blockedByAppRule ? (
+                            <span className="badge badge-error">BLOCKED BY APP RULE</span>
+                          ) : okExternal ? (
+                            <span className="badge badge-running">
+                              Allowed ({p.ruleNames.slice(0, 2).join(', ') || 'Active'})
+                            </span>
+                          ) : (
+                            <span className="badge badge-error">
+                              Missing{' '}
+                              {[needsTcp && !p.tcpAllowed ? 'TCP' : null, needsUdp && !p.udpAllowed ? 'UDP' : null]
+                                .filter(Boolean)
+                                .join(' + ')}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
               </table>
             </div>
 
             {firewall.supported && firewall.publicProfileWarning && (
               <label className="checkbox-row" style={{ marginBottom: 10 }}>
-                <input
-                  type="checkbox"
-                  checked={switchPrivate}
-                  onChange={(e) => setSwitchPrivate(e.target.checked)}
-                />
+                <input type="checkbox" checked={switchPrivate} onChange={(e) => setSwitchPrivate(e.target.checked)} />
                 <span>
                   Also switch <strong className="mono">{firewall.profileName ?? 'active network'}</strong> from{' '}
                   <strong>Public</strong> to <strong>Private</strong> profile when applying rules
@@ -679,15 +695,11 @@ export function NetworkTab({
 
             {firewall.supported && firewall.notifyOnListenEnabled !== false && (
               <label className="checkbox-row" style={{ marginBottom: 12 }}>
-                <input
-                  type="checkbox"
-                  checked={suppressPopups}
-                  onChange={(e) => setSuppressPopups(e.target.checked)}
-                />
+                <input type="checkbox" checked={suppressPopups} onChange={(e) => setSuppressPopups(e.target.checked)} />
                 <span>
-                  Silence Windows Firewall desktop &ldquo;Allow access&rdquo; popups across all profiles
-                  (<strong>Domain, Private, Public</strong>) while keeping Windows Firewall 100% ON with
-                  default-block inbound and opening zero Public/Domain ports
+                  Silence Windows Firewall desktop &ldquo;Allow access&rdquo; popups across all profiles (
+                  <strong>Domain, Private, Public</strong>) while keeping Windows Firewall 100% ON with default-block
+                  inbound and opening zero Public/Domain ports
                 </span>
               </label>
             )}
@@ -783,20 +795,26 @@ export function NetworkTab({
           <div className="panel-body">
             <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-secondary)' }}>
               When enabled, ServerForge asks your router via <strong>UPnP IGD / NAT-PMP</strong> to open{' '}
-              <strong>only required external game ports</strong> while this server is running, renews leases automatically, and deletes them immediately when the server stops. Internal-only ports (RCON / REST) are never mapped.
+              <strong>only required external game ports</strong> while this server is running, renews leases
+              automatically, and deletes them immediately when the server stops. Internal-only ports (RCON / REST) are
+              never mapped.
             </p>
 
             {upnp.router?.cgnatWarning && (
               <div className="alert alert-error" style={{ marginBottom: 12 }}>
                 <ShieldAlert size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
-                <strong>ISP Carrier-Grade NAT (CGNAT) Detected:</strong> Router WAN IP (<code className="mono">{upnp.router.externalIp}</code>) is inside <code>100.64.0.0/10</code>. Direct inbound port forwarding / UPnP cannot reach this PC unless your ISP assigns a public IPv4 address.
+                <strong>ISP Carrier-Grade NAT (CGNAT) Detected:</strong> Router WAN IP (
+                <code className="mono">{upnp.router.externalIp}</code>) is inside <code>100.64.0.0/10</code>. Direct
+                inbound port forwarding / UPnP cannot reach this PC unless your ISP assigns a public IPv4 address.
               </div>
             )}
 
             {!upnp.router?.cgnatWarning && upnp.router?.doubleNatWarning && (
               <div className="alert alert-error" style={{ marginBottom: 12 }}>
                 <ShieldAlert size={14} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
-                <strong>Double-NAT Detected:</strong> Router WAN IP (<code className="mono">{upnp.router.externalIp}</code>) is a private address behind an upstream gateway. Enable Bridge Mode on the upstream modem or forward ports on both routers.
+                <strong>Double-NAT Detected:</strong> Router WAN IP (
+                <code className="mono">{upnp.router.externalIp}</code>) is a private address behind an upstream gateway.
+                Enable Bridge Mode on the upstream modem or forward ports on both routers.
               </div>
             )}
 
@@ -859,26 +877,30 @@ export function NetworkTab({
             {upnp.activeMappings.length > 0 && (
               <div className="table-scroll">
                 <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Port</th>
-                    <th>Protocol</th>
-                    <th>Target LAN IP</th>
-                    <th>Lease</th>
-                    <th>Router Protocol</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {upnp.activeMappings.map((m) => (
-                    <tr key={m.id}>
-                      <td className="mono">{m.externalPort}</td>
-                      <td className="mono">{m.protocol}</td>
-                      <td className="mono">{m.internalClient}</td>
-                      <td>{m.leaseDurationSeconds === 0 ? 'Permanent (removed on stop)' : `${m.leaseDurationSeconds}s (auto-renewed)`}</td>
-                      <td className="mono">{m.protocolUsed}</td>
+                  <thead>
+                    <tr>
+                      <th>Port</th>
+                      <th>Protocol</th>
+                      <th>Target LAN IP</th>
+                      <th>Lease</th>
+                      <th>Router Protocol</th>
                     </tr>
-                  ))}
-                </tbody>
+                  </thead>
+                  <tbody>
+                    {upnp.activeMappings.map((m) => (
+                      <tr key={m.id}>
+                        <td className="mono">{m.externalPort}</td>
+                        <td className="mono">{m.protocol}</td>
+                        <td className="mono">{m.internalClient}</td>
+                        <td>
+                          {m.leaseDurationSeconds === 0
+                            ? 'Permanent (removed on stop)'
+                            : `${m.leaseDurationSeconds}s (auto-renewed)`}
+                        </td>
+                        <td className="mono">{m.protocolUsed}</td>
+                      </tr>
+                    ))}
+                  </tbody>
                 </table>
               </div>
             )}
@@ -930,7 +952,8 @@ export function NetworkTab({
                   : 'Valheim Crossplay PlayFab relay is active.'}
                 {guide.liveJoinCode && (
                   <>
-                    {' '}Live {guide.joinCodeLabel ?? 'Join Code'}: <strong className="mono">{guide.liveJoinCode}</strong>
+                    {' '}
+                    Live {guide.joinCodeLabel ?? 'Join Code'}: <strong className="mono">{guide.liveJoinCode}</strong>
                   </>
                 )}
               </div>
@@ -970,57 +993,55 @@ export function NetworkTab({
 
             <div className="table-scroll" style={{ marginBottom: 14 }}>
               <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Purpose</th>
-                  <th>External Port</th>
-                  <th>Internal Port</th>
-                  <th>Protocol</th>
-                  <th>Target LAN IP</th>
-                  <th>Exposure</th>
-                </tr>
-              </thead>
-              <tbody>
-                {guide.ports.map((p) => (
-                  <tr key={`guide-${p.key}`}>
-                    <td>
-                      <strong>{p.label}</strong>
-                      {p.note && (
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{p.note}</div>
-                      )}
-                      {!p.internalOnly && p.alternatePortHint && (
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                          Alternate port hint: <code className="mono">{p.alternatePortHint}</code>
-                        </div>
-                      )}
-                    </td>
-                    <td className="mono">
-                      {p.internalOnly ? '—' : p.port}
-                      {!p.internalOnly && p.port !== p.defaultPort && (
-                        <div style={{ fontSize: 10.5, color: 'var(--amber, #f59e0b)' }}>
-                          default {p.defaultPort}
-                        </div>
-                      )}
-                    </td>
-                    <td className="mono">{p.port}</td>
-                    <td className="mono">
-                      {p.protocol === 'both' ? 'TCP + UDP (split recommended)' : p.protocol.toUpperCase()}
-                    </td>
-                    <td className="mono">{p.internalOnly ? '127.0.0.1 only' : guide.lanIp ?? 'This PC'}</td>
-                    <td>
-                      {p.internalOnly ? (
-                        <span className="badge badge-stopped">
-                          <Lock size={11} /> Local Only — Do NOT Forward
-                        </span>
-                      ) : p.exposure === 'optional_query' ? (
-                        <span className="badge badge-starting">Optional Query</span>
-                      ) : (
-                        <span className="badge badge-running">Required for Online</span>
-                      )}
-                    </td>
+                <thead>
+                  <tr>
+                    <th>Purpose</th>
+                    <th>External Port</th>
+                    <th>Internal Port</th>
+                    <th>Protocol</th>
+                    <th>Target LAN IP</th>
+                    <th>Exposure</th>
                   </tr>
-                ))}
-              </tbody>
+                </thead>
+                <tbody>
+                  {guide.ports.map((p) => (
+                    <tr key={`guide-${p.key}`}>
+                      <td>
+                        <strong>{p.label}</strong>
+                        {p.note && (
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{p.note}</div>
+                        )}
+                        {!p.internalOnly && p.alternatePortHint && (
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                            Alternate port hint: <code className="mono">{p.alternatePortHint}</code>
+                          </div>
+                        )}
+                      </td>
+                      <td className="mono">
+                        {p.internalOnly ? '—' : p.port}
+                        {!p.internalOnly && p.port !== p.defaultPort && (
+                          <div style={{ fontSize: 10.5, color: 'var(--amber, #f59e0b)' }}>default {p.defaultPort}</div>
+                        )}
+                      </td>
+                      <td className="mono">{p.port}</td>
+                      <td className="mono">
+                        {p.protocol === 'both' ? 'TCP + UDP (split recommended)' : p.protocol.toUpperCase()}
+                      </td>
+                      <td className="mono">{p.internalOnly ? '127.0.0.1 only' : (guide.lanIp ?? 'This PC')}</td>
+                      <td>
+                        {p.internalOnly ? (
+                          <span className="badge badge-stopped">
+                            <Lock size={11} /> Local Only — Do NOT Forward
+                          </span>
+                        ) : p.exposure === 'optional_query' ? (
+                          <span className="badge badge-starting">Optional Query</span>
+                        ) : (
+                          <span className="badge badge-running">Required for Online</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
 

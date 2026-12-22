@@ -21,11 +21,7 @@ import type {
   UpnpMode,
   UpnpProtocolKind,
 } from '@serverforge/shared';
-import {
-  BackupPolicySchema,
-  DEFAULT_DISCORD_EVERYONE_PERMISSIONS,
-  SystemSettingsSchema,
-} from '@serverforge/shared';
+import { BackupPolicySchema, DEFAULT_DISCORD_EVERYONE_PERMISSIONS, SystemSettingsSchema } from '@serverforge/shared';
 import type { SecretVault } from '../services/secret-vault.js';
 
 function dedupeDiscordRolePermissions(entries: DiscordRolePermissionEntry[]): DiscordRolePermissionEntry[] {
@@ -126,9 +122,7 @@ export class AppDatabase {
         if (needsMigration) {
           const parsed = SystemSettingsSchema.parse(decrypted);
           const encrypted = this.secretVault.encryptSettingsObject(parsed);
-          this.db
-            .prepare('UPDATE settings SET value_json = ? WHERE key = ?')
-            .run(JSON.stringify(encrypted), 'system');
+          this.db.prepare('UPDATE settings SET value_json = ? WHERE key = ?').run(JSON.stringify(encrypted), 'system');
           migratedSettings = true;
         }
       } catch {
@@ -148,9 +142,7 @@ export class AppDatabase {
         const { decrypted, needsMigration } = this.secretVault.decryptInstanceConfig(rawConfig, row.slug);
         if (needsMigration) {
           const encrypted = this.secretVault.encryptInstanceConfig(decrypted, row.slug);
-          this.db
-            .prepare('UPDATE instances SET config_json = ? WHERE id = ?')
-            .run(JSON.stringify(encrypted), row.id);
+          this.db.prepare('UPDATE instances SET config_json = ? WHERE id = ?').run(JSON.stringify(encrypted), row.id);
           migratedInstances += 1;
         }
       } catch {
@@ -458,23 +450,13 @@ export class AppDatabase {
     this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, userId);
   }
 
-  updateUserTotp(
-    userId: string,
-    totpSecret: string | null,
-    totpEnabled: boolean,
-    recoveryCodes: string[]
-  ): void {
+  updateUserTotp(userId: string, totpSecret: string | null, totpEnabled: boolean, recoveryCodes: string[]): void {
     this.db
       .prepare('UPDATE users SET totp_secret = ?, totp_enabled = ?, recovery_codes_json = ? WHERE id = ?')
       .run(totpSecret, totpEnabled ? 1 : 0, JSON.stringify(recoveryCodes), userId);
   }
 
-  createSession(input: {
-    userId: string;
-    ip: string;
-    userAgent: string;
-    expiresAt: string;
-  }): SessionRecord {
+  createSession(input: { userId: string; ip: string; userAgent: string; expiresAt: string }): SessionRecord {
     const now = new Date().toISOString();
     const session: SessionRecord = {
       id: crypto.randomUUID(),
@@ -561,9 +543,7 @@ export class AppDatabase {
     }
     try {
       const rawObj = JSON.parse(row.value_json) as Record<string, unknown>;
-      const decryptedObj = this.secretVault
-        ? this.secretVault.decryptSettingsObject(rawObj).decrypted
-        : rawObj;
+      const decryptedObj = this.secretVault ? this.secretVault.decryptSettingsObject(rawObj).decrypted : rawObj;
       // Seamless migration from legacy Discord notification fields (#192)
       const migratedObj: Record<string, unknown> = { ...decryptedObj };
       if (migratedObj.discordAdminChannelId === undefined && typeof migratedObj.discordNotifyChannelId === 'string') {
@@ -582,10 +562,7 @@ export class AppDatabase {
         migratedObj.discordAdminFeedSecurityMaintenance = migratedObj.discordSecurityAlertsEnabled;
       }
       // Seamless migration from legacy Discord role buckets (#245)
-      if (
-        migratedObj.discordEveryonePermissions === undefined &&
-        migratedObj.discordRolePermissions === undefined
-      ) {
+      if (migratedObj.discordEveryonePermissions === undefined && migratedObj.discordRolePermissions === undefined) {
         const legacyAllowed = Array.isArray(migratedObj.discordAllowedRoleIds)
           ? Array.from(
               new Set(
@@ -701,19 +678,13 @@ export class AppDatabase {
         ...current.discordEveryonePermissions,
         ...(patch.discordEveryonePermissions ?? {}),
       };
-      const nextEntries = dedupeDiscordRolePermissions(
-        patch.discordRolePermissions ?? current.discordRolePermissions
-      );
+      const nextEntries = dedupeDiscordRolePermissions(patch.discordRolePermissions ?? current.discordRolePermissions);
       normalizedPatch.discordEveryonePermissions = nextEveryone;
       normalizedPatch.discordRolePermissions = nextEntries;
-      normalizedPatch.discordAdminRoleIds = nextEntries
-        .filter((e) => e.permissions.admin)
-        .map((e) => e.roleId);
+      normalizedPatch.discordAdminRoleIds = nextEntries.filter((e) => e.permissions.admin).map((e) => e.roleId);
       normalizedPatch.discordAllowedRoleIds = nextEveryone.launch
         ? []
-        : nextEntries
-            .filter((e) => e.permissions.launch || e.permissions.admin)
-            .map((e) => e.roleId);
+        : nextEntries.filter((e) => e.permissions.launch || e.permissions.admin).map((e) => e.roleId);
     } else if (patch.discordAllowedRoleIds !== undefined || patch.discordAdminRoleIds !== undefined) {
       const nextEveryone: DiscordRolePermissionFlags = { ...current.discordEveryonePermissions };
       const roleMap = new Map<string, DiscordRolePermissionEntry>();
@@ -726,9 +697,7 @@ export class AppDatabase {
       }
 
       if (patch.discordAllowedRoleIds !== undefined) {
-        const nextAllowed = Array.from(
-          new Set(patch.discordAllowedRoleIds.map((s) => s.trim()).filter(Boolean))
-        );
+        const nextAllowed = Array.from(new Set(patch.discordAllowedRoleIds.map((s) => s.trim()).filter(Boolean)));
         const prevAllowed = new Set(current.discordAllowedRoleIds);
         for (const oldId of prevAllowed) {
           if (!nextAllowed.includes(oldId)) {
@@ -762,9 +731,7 @@ export class AppDatabase {
       }
 
       if (patch.discordAdminRoleIds !== undefined) {
-        const nextAdmin = Array.from(
-          new Set(patch.discordAdminRoleIds.map((s) => s.trim()).filter(Boolean))
-        );
+        const nextAdmin = Array.from(new Set(patch.discordAdminRoleIds.map((s) => s.trim()).filter(Boolean)));
         const prevAdmin = new Set(current.discordAdminRoleIds);
         for (const oldId of prevAdmin) {
           if (!nextAdmin.includes(oldId)) {
@@ -879,16 +846,12 @@ export class AppDatabase {
   }
 
   listInstances(): ServerInstance[] {
-    const rows = this.db
-      .prepare('SELECT * FROM instances ORDER BY created_at DESC')
-      .all() as Record<string, unknown>[];
+    const rows = this.db.prepare('SELECT * FROM instances ORDER BY created_at DESC').all() as Record<string, unknown>[];
     return rows.map((r) => this.mapInstanceRow(r));
   }
 
   getInstanceById(id: string): ServerInstance | null {
-    const row = this.db.prepare('SELECT * FROM instances WHERE id = ?').get(id) as
-      | Record<string, unknown>
-      | undefined;
+    const row = this.db.prepare('SELECT * FROM instances WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     return row ? this.mapInstanceRow(row) : null;
   }
 
@@ -1105,16 +1068,15 @@ export class AppDatabase {
   }
 
   listActiveLeases(): ServerLease[] {
-    const rows = this.db
-      .prepare('SELECT * FROM leases WHERE active = 1 ORDER BY expires_at ASC')
-      .all() as Record<string, unknown>[];
+    const rows = this.db.prepare('SELECT * FROM leases WHERE active = 1 ORDER BY expires_at ASC').all() as Record<
+      string,
+      unknown
+    >[];
     return rows.map((r) => this.mapLeaseRow(r));
   }
 
   getLeaseById(id: string): ServerLease | null {
-    const row = this.db.prepare('SELECT * FROM leases WHERE id = ?').get(id) as
-      | Record<string, unknown>
-      | undefined;
+    const row = this.db.prepare('SELECT * FROM leases WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     return row ? this.mapLeaseRow(row) : null;
   }
 
@@ -1214,22 +1176,15 @@ export class AppDatabase {
       .prepare(
         'INSERT INTO audit_logs (id, timestamp, actor, source, action, instance_id, details) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
-      .run(
-        record.id,
-        record.timestamp,
-        record.actor,
-        record.source,
-        record.action,
-        record.instanceId,
-        record.details
-      );
+      .run(record.id, record.timestamp, record.actor, record.source, record.action, record.instanceId, record.details);
     return record;
   }
 
   listAuditLogs(limit = 100): AuditLogEntry[] {
-    const rows = this.db
-      .prepare('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT ?')
-      .all(limit) as Record<string, unknown>[];
+    const rows = this.db.prepare('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT ?').all(limit) as Record<
+      string,
+      unknown
+    >[];
     return rows.map((r) => ({
       id: String(r.id),
       timestamp: String(r.timestamp),
@@ -1241,14 +1196,16 @@ export class AppDatabase {
     }));
   }
 
-  queryAuditLogs(filters: {
-    action?: string;
-    actor?: string;
-    source?: 'web' | 'discord' | 'system';
-    q?: string;
-    limit?: number;
-    offset?: number;
-  } = {}): { items: AuditLogEntry[]; total: number; limit: number; offset: number } {
+  queryAuditLogs(
+    filters: {
+      action?: string;
+      actor?: string;
+      source?: 'web' | 'discord' | 'system';
+      q?: string;
+      limit?: number;
+      offset?: number;
+    } = {}
+  ): { items: AuditLogEntry[]; total: number; limit: number; offset: number } {
     const where: string[] = [];
     const params: Array<string | number> = [];
 
@@ -1266,7 +1223,7 @@ export class AppDatabase {
     }
     if (filters.q?.trim()) {
       const needle = `%${filters.q.trim().toLowerCase()}%`;
-      where.push('(lower(action) LIKE ? OR lower(actor) LIKE ? OR lower(COALESCE(details, \'\')) LIKE ?)');
+      where.push("(lower(action) LIKE ? OR lower(actor) LIKE ? OR lower(COALESCE(details, '')) LIKE ?)");
       params.push(needle, needle, needle);
     }
 
@@ -1274,9 +1231,9 @@ export class AppDatabase {
     const limit = Math.max(1, Math.min(500, Math.floor(filters.limit ?? 50)));
     const offset = Math.max(0, Math.floor(filters.offset ?? 0));
 
-    const totalRow = this.db
-      .prepare(`SELECT COUNT(*) as total FROM audit_logs ${whereSql}`)
-      .get(...params) as { total: number };
+    const totalRow = this.db.prepare(`SELECT COUNT(*) as total FROM audit_logs ${whereSql}`).get(...params) as {
+      total: number;
+    };
 
     const rows = this.db
       .prepare(`SELECT * FROM audit_logs ${whereSql} ORDER BY timestamp DESC LIMIT ? OFFSET ?`)
@@ -1327,9 +1284,7 @@ export class AppDatabase {
     return rows.map((r) => this.mapUpnpRow(r));
   }
 
-  upsertUpnpMapping(
-    entry: Omit<UpnpMappingRecord, 'id' | 'createdAt' | 'updatedAt'>
-  ): UpnpMappingRecord {
+  upsertUpnpMapping(entry: Omit<UpnpMappingRecord, 'id' | 'createdAt' | 'updatedAt'>): UpnpMappingRecord {
     const now = new Date().toISOString();
     const id = `${entry.instanceId}:${entry.externalPort}:${entry.protocol}`;
     const existing = this.db.prepare('SELECT created_at FROM upnp_mappings WHERE id = ?').get(id) as
@@ -1464,9 +1419,10 @@ export class AppDatabase {
       ? (this.db
           .prepare('SELECT * FROM discord_create_requests WHERE status = ? ORDER BY created_at DESC LIMIT ?')
           .all(status, limit) as Record<string, unknown>[])
-      : (this.db
-          .prepare('SELECT * FROM discord_create_requests ORDER BY created_at DESC LIMIT ?')
-          .all(limit) as Record<string, unknown>[]);
+      : (this.db.prepare('SELECT * FROM discord_create_requests ORDER BY created_at DESC LIMIT ?').all(limit) as Record<
+          string,
+          unknown
+        >[]);
     return rows.map((r) => this.mapDiscordCreateRequestRow(r));
   }
 
@@ -1480,7 +1436,9 @@ export class AppDatabase {
   updateDiscordCreateRequestMessage(id: string, channelId: string, messageId: string): DiscordCreateRequest | null {
     const now = new Date().toISOString();
     this.db
-      .prepare('UPDATE discord_create_requests SET discord_channel_id = ?, discord_message_id = ?, updated_at = ? WHERE id = ?')
+      .prepare(
+        'UPDATE discord_create_requests SET discord_channel_id = ?, discord_message_id = ?, updated_at = ? WHERE id = ?'
+      )
       .run(channelId, messageId, now, id);
     return this.getDiscordCreateRequestById(id);
   }
@@ -1502,15 +1460,7 @@ export class AppDatabase {
          SET status = ?, resolved_by = ?, resolved_at = ?, created_instance_id = ?, denial_reason = ?, updated_at = ?
          WHERE id = ? AND status = 'pending'`
       )
-      .run(
-        status,
-        resolvedBy,
-        now,
-        options.createdInstanceId ?? null,
-        options.denialReason ?? null,
-        now,
-        id
-      );
+      .run(status, resolvedBy, now, options.createdInstanceId ?? null, options.denialReason ?? null, now, id);
     if (Number(res.changes) === 0) {
       return null;
     }
@@ -1615,18 +1565,15 @@ export class AppDatabase {
     }));
   }
 
-  countInstanceActivityLogs(
-    instanceId: string,
-    category?: 'all' | 'audit' | 'player' | 'crash'
-  ): number {
+  countInstanceActivityLogs(instanceId: string, category?: 'all' | 'audit' | 'player' | 'crash'): number {
     const cat = category && category !== 'all' ? category : null;
     const row = cat
       ? (this.db
           .prepare('SELECT COUNT(*) as cnt FROM instance_activity_logs WHERE instance_id = ? AND category = ?')
           .get(instanceId, cat) as { cnt?: number } | undefined)
-      : (this.db
-          .prepare('SELECT COUNT(*) as cnt FROM instance_activity_logs WHERE instance_id = ?')
-          .get(instanceId) as { cnt?: number } | undefined);
+      : (this.db.prepare('SELECT COUNT(*) as cnt FROM instance_activity_logs WHERE instance_id = ?').get(instanceId) as
+          | { cnt?: number }
+          | undefined);
     return Number(row?.cnt ?? 0);
   }
 

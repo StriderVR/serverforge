@@ -1,10 +1,5 @@
 import type { ConfigFileField } from '@serverforge/shared';
-import {
-  coerceFieldValue,
-  detectEol,
-  type ConfigFormatAdapter,
-  type ParsedConfigValues,
-} from './format-adapter.js';
+import { coerceFieldValue, detectEol, type ConfigFormatAdapter, type ParsedConfigValues } from './format-adapter.js';
 
 function parsePropertiesLines(raw: string): Map<string, string> {
   const map = new Map<string, string>();

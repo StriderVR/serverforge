@@ -117,10 +117,7 @@ export class MaintenanceService extends EventEmitter {
   }
 
   private getLinuxAutostartFilePath(): string {
-    const configHome =
-      this.xdgConfigHomeOverride ||
-      process.env.XDG_CONFIG_HOME ||
-      path.join(os.homedir(), '.config');
+    const configHome = this.xdgConfigHomeOverride || process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
     return path.join(configHome, 'autostart', 'serverforge.desktop');
   }
 
@@ -200,16 +197,13 @@ export class MaintenanceService extends EventEmitter {
     return this.orchestrator.listRunningInstances().map((inst) => {
       const tpl = this.orchestrator.getTemplate(inst.gameId);
       const pairedSatisfactory =
-        tpl?.query.protocol === 'satisfactory-api' &&
-        Boolean(String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim());
+        tpl?.query.protocol === 'satisfactory-api' && Boolean(String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim());
       return {
         id: inst.id,
         name: inst.name,
         gameName: tpl?.shortName ?? inst.gameId,
         inGameWarningsSupported: Boolean(tpl && tpl.maintenance.broadcastCommand !== 'unsupported'),
-        playerCountSupported: Boolean(
-          (tpl && tpl.maintenance.playerCount !== 'unsupported') || pairedSatisfactory
-        ),
+        playerCountSupported: Boolean((tpl && tpl.maintenance.playerCount !== 'unsupported') || pairedSatisfactory),
       };
     });
   }
@@ -236,8 +230,7 @@ export class MaintenanceService extends EventEmitter {
       plannedWarningTimes,
       warningMinutes: settings.dailyRebootWarningMinutes,
       maxGraceMinutes: settings.dailyRebootMaxGraceMinutes,
-      delayIfPlayersOnline:
-        settings.dailyRebootDelayIfPlayersOnline && settings.dailyRebootMaxGraceMinutes > 0,
+      delayIfPlayersOnline: settings.dailyRebootDelayIfPlayersOnline && settings.dailyRebootMaxGraceMinutes > 0,
       resumePolicy: settings.dailyRebootResumePolicy,
       deferredUntil: this.deferredUntilMs ? new Date(this.deferredUntilMs).toISOString() : null,
       graceDeadlineAt: this.graceDeadlineMs ? new Date(this.graceDeadlineMs).toISOString() : null,
@@ -303,9 +296,7 @@ export class MaintenanceService extends EventEmitter {
       const minutesUntil = msUntilTarget / 60_000;
       const sortedWarnings = [...settings.dailyRebootWarningMinutes].sort((a, b) => b - a);
       // Find all warning thresholds whose window has started (minutesUntil <= w) and haven't fired yet
-      const dueWarnings = sortedWarnings.filter(
-        (w) => minutesUntil <= w && !this.firedWarningMinutes.has(w)
-      );
+      const dueWarnings = sortedWarnings.filter((w) => minutesUntil <= w && !this.firedWarningMinutes.has(w));
       if (dueWarnings.length > 0) {
         // Mark all due thresholds as fired (handles startup mid-countdown without duplicate spam)
         for (const w of dueWarnings) {
@@ -354,10 +345,7 @@ export class MaintenanceService extends EventEmitter {
           if (now.getTime() < graceDeadline) {
             // Defer in 15-minute steps aligned to the schedule, capped at graceDeadline
             const candidateNext = effectiveTargetMs + 15 * 60_000;
-            const nextTargetMs = Math.min(
-              Math.max(candidateNext, now.getTime() + 60_000),
-              graceDeadline
-            );
+            const nextTargetMs = Math.min(Math.max(candidateNext, now.getTime() + 60_000), graceDeadline);
             this.deferredUntilMs = nextTargetMs;
             this.graceDeadlineMs = graceDeadline;
 
@@ -419,8 +407,7 @@ export class MaintenanceService extends EventEmitter {
     for (const inst of this.orchestrator.listRunningInstances()) {
       const tpl = this.orchestrator.getTemplate(inst.gameId);
       const pairedSatisfactory =
-        tpl?.query.protocol === 'satisfactory-api' &&
-        Boolean(String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim());
+        tpl?.query.protocol === 'satisfactory-api' && Boolean(String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim());
       if (tpl && tpl.maintenance.playerCount === 'unsupported' && !pairedSatisfactory) {
         continue;
       }
@@ -561,9 +548,7 @@ export class MaintenanceService extends EventEmitter {
         legacyAtStartupTaskDetected: false,
         autoLogonEnabled: null,
         autoLogonUser: null,
-        notes: [
-          'Automatic startup registration is supported on Windows (Startup folder) and Linux (XDG autostart).',
-        ],
+        notes: ['Automatic startup registration is supported on Windows (Startup folder) and Linux (XDG autostart).'],
       };
     }
 
@@ -643,9 +628,7 @@ try {
       const isInteractive = !parsed.taskLogonType || /^Interactive/i.test(parsed.taskLogonType);
 
       // The old broken install scripts created a BootTrigger task with Interactive LogonType
-      const legacyAtStartupTaskDetected = Boolean(
-        taskActive && hasBootTrigger && !hasLogonTrigger && isInteractive
-      );
+      const legacyAtStartupTaskDetected = Boolean(taskActive && hasBootTrigger && !hasLogonTrigger && isInteractive);
 
       let method: WindowsAutostartMethod = 'none';
       let enabled = false;
@@ -703,9 +686,7 @@ try {
         legacyAtStartupTaskDetected: false,
         autoLogonEnabled: null,
         autoLogonUser: null,
-        notes: [
-          `Could not inspect Windows startup state: ${err instanceof Error ? err.message : String(err)}`,
-        ],
+        notes: [`Could not inspect Windows startup state: ${err instanceof Error ? err.message : String(err)}`],
       };
     }
   }
@@ -846,9 +827,7 @@ Write-Output 'SHORTCUT_OK'
         supported: false,
         recentRestarts: [],
         scheduledRebootTasks: [],
-        notes: [
-          'Automatic Windows Event Log & Task Scheduler scanning runs directly on your Windows 11 server PC.',
-        ],
+        notes: ['Automatic Windows Event Log & Task Scheduler scanning runs directly on your Windows 11 server PC.'],
       };
     }
 

@@ -123,8 +123,7 @@ export class FactorioModsService {
     const modsDir = this.getModsDir(serverDir);
     const hasSpaceAgeData = fs.existsSync(path.join(serverDir, 'data', 'space-age'));
     const hasPortalCredentials = Boolean(
-      String(instance.config.FACTORIO_USERNAME ?? '').trim() &&
-        String(instance.config.FACTORIO_TOKEN ?? '').trim()
+      String(instance.config.FACTORIO_USERNAME ?? '').trim() && String(instance.config.FACTORIO_TOKEN ?? '').trim()
     );
 
     const modListMap = this.readModListMap(serverDir);
@@ -362,7 +361,9 @@ export class FactorioModsService {
     const dlRes = await this.fetchImpl(downloadUrl);
     if (!dlRes.ok) {
       if (dlRes.status === 401 || dlRes.status === 403) {
-        throw new Error('Factorio Mod Portal rejected your Username or Auth Token. Double-check your credentials at https://factorio.com/profile.');
+        throw new Error(
+          'Factorio Mod Portal rejected your Username or Auth Token. Double-check your credentials at https://factorio.com/profile.'
+        );
       }
       throw new Error(`Failed to download "${chosen.fileName}" from Factorio Mod Portal (HTTP ${dlRes.status}).`);
     }

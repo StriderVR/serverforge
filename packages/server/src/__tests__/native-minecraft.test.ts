@@ -129,7 +129,12 @@ describe('Native Modded Minecraft & Java Auto-Provisioning (Issue #1)', () => {
   it('preserves existing PATH entries while prepending managed Java bin dir', () => {
     const envWin = buildJavaEnv(
       { Path: 'C:\\Windows\\System32;C:\\Windows' },
-      { javaBin: 'C:\\SF\\tools\\java\\jre-21\\bin\\java.exe', javaHome: 'C:\\SF\\tools\\java\\jre-21', major: 21, source: 'managed' },
+      {
+        javaBin: 'C:\\SF\\tools\\java\\jre-21\\bin\\java.exe',
+        javaHome: 'C:\\SF\\tools\\java\\jre-21',
+        major: 21,
+        source: 'managed',
+      },
       'win32'
     );
     expect(envWin.JAVA_HOME).toBe('C:\\SF\\tools\\java\\jre-21');
@@ -272,9 +277,9 @@ describe('Native Modded Minecraft & Java Auto-Provisioning (Issue #1)', () => {
     expect(resolved.recommendedJavaTag).toBe('java21');
 
     // Clear error when modpack has no Server Pack ZIP
-    await expect(
-      cf.resolveServerPackForNative({ slug: 'no-server-pack', apiKey: validKey })
-    ).rejects.toThrow(/does not publish a separate CurseForge Server Pack ZIP/i);
+    await expect(cf.resolveServerPackForNative({ slug: 'no-server-pack', apiKey: validKey })).rejects.toThrow(
+      /does not publish a separate CurseForge Server Pack ZIP/i
+    );
   });
 
   it('flattens single nested root directories, creates pause-safe Windows batch wrappers, and detects launchers', () => {
@@ -513,7 +518,13 @@ describe('Native Modded Minecraft & Java Auto-Provisioning (Issue #1)', () => {
     } as unknown as GameTemplate;
 
     await expect(
-      adapter.start(inst, fakeTemplate, instDir, () => {}, () => {})
+      adapter.start(
+        inst,
+        fakeTemplate,
+        instDir,
+        () => {},
+        () => {}
+      )
     ).rejects.toThrow(/Failed to spawn native server binary/);
   });
 
@@ -678,16 +689,8 @@ describe('Native Modded Minecraft & Java Auto-Provisioning (Issue #1)', () => {
         'java.lang.UnsupportedClassVersionError: net/neoforged/fml/startup/Server has been compiled by a more recent version of the Java Runtime (class file version 69.0), this version of the Java Runtime only recognizes class file versions up to 65.0',
       ])
     ).toBe(25);
-    expect(
-      parseRequiredJavaFromCrashLogs([
-        'UnsupportedClassVersionError: class file version 68.0',
-      ])
-    ).toBe(25);
-    expect(
-      parseRequiredJavaFromCrashLogs([
-        'UnsupportedClassVersionError: class file version 65.0',
-      ])
-    ).toBe(21);
+    expect(parseRequiredJavaFromCrashLogs(['UnsupportedClassVersionError: class file version 68.0'])).toBe(25);
+    expect(parseRequiredJavaFromCrashLogs(['UnsupportedClassVersionError: class file version 65.0'])).toBe(21);
     expect(parseRequiredJavaFromCrashLogs(['Normal startup log line'])).toBeNull();
   });
 
@@ -790,11 +793,7 @@ describe('Native Modded Minecraft & Java Auto-Provisioning (Issue #1)', () => {
       memoryLimitMb: 8192,
     });
 
-    const launchPlan = await adapter.prepareCurseForgeServerPack(
-      inst,
-      serverDir,
-      (line) => logs.push(line)
-    );
+    const launchPlan = await adapter.prepareCurseForgeServerPack(inst, serverDir, (line) => logs.push(line));
 
     if (requestedAdoptiumUrl) {
       expect(requestedAdoptiumUrl).toContain('/v3/binary/latest/25/ga/');
@@ -802,7 +801,9 @@ describe('Native Modded Minecraft & Java Auto-Provisioning (Issue #1)', () => {
     } else {
       expect(logs.some((l) => l.includes('Java 25'))).toBe(true);
     }
-    expect(logs.some((l) => l.includes('requiring Java 25') && l.includes('upgrading runtime automatically'))).toBe(true);
+    expect(logs.some((l) => l.includes('requiring Java 25') && l.includes('upgrading runtime automatically'))).toBe(
+      true
+    );
     expect(logs.some((l) => l.includes('Re-enabled JVM flag(s) compatible with Java 25'))).toBe(true);
 
     const updatedJvm = fs.readFileSync(path.join(serverDir, 'user_jvm_args.txt'), 'utf8');

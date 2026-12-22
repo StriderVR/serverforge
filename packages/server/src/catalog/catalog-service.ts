@@ -172,9 +172,7 @@ const MINECRAFT_DEFAULT_PLAYER_EVENTS = {
   leaveRegex: ':\\s+([A-Za-z0-9_.]{2,32})\\s+left the game\\s*$',
 } as const;
 
-export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<
-  Record<string, { joinRegex?: string; leaveRegex?: string }>
-> = {
+export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<Record<string, { joinRegex?: string; leaveRegex?: string }>> = {
   'ark-survival-ascended': {
     joinRegex: '(.+?)\\s+joined this ARK!\\s*$',
     leaveRegex: '(.+?)\\s+left this ARK!\\s*$',
@@ -218,9 +216,7 @@ export const DEFAULT_BUILTIN_LIST_PLAYERS_NAME_REGEX: Readonly<Record<string, st
 const MINECRAFT_KEY_ART_URL =
   'https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg';
 
-export const DEFAULT_BUILTIN_ARTWORK: Readonly<
-  Record<string, { steamStoreAppId?: number; boxArtUrl?: string }>
-> = {
+export const DEFAULT_BUILTIN_ARTWORK: Readonly<Record<string, { steamStoreAppId?: number; boxArtUrl?: string }>> = {
   'ark-survival-ascended': { steamStoreAppId: 2399830 },
   factorio: { steamStoreAppId: 427520 },
   minecraft: { boxArtUrl: MINECRAFT_KEY_ART_URL },
@@ -469,11 +465,7 @@ export class CatalogService {
               template.maintenance.playerCount = 'query';
             }
           }
-          if (
-            template.id === 'v-rising' &&
-            template.query.protocol === 'rcon' &&
-            !template.query.listPlayersCommand
-          ) {
+          if (template.id === 'v-rising' && template.query.protocol === 'rcon' && !template.query.listPlayersCommand) {
             template.query.protocol = 'a2s';
             template.query.portKey = 'query';
             if (template.maintenance.playerCount === 'unsupported') {

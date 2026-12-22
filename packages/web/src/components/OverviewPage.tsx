@@ -75,10 +75,7 @@ export function OverviewPage({
     if (metrics?.runtimesAvailable?.mock) return;
     setDockerLoading(true);
     try {
-      const [status, settings] = await Promise.all([
-        api.getDockerStatus(),
-        api.getSettings().catch(() => null),
-      ]);
+      const [status, settings] = await Promise.all([api.getDockerStatus(), api.getSettings().catch(() => null)]);
       setDockerStatus(status);
       if (settings?.defaultRuntime === 'native' || settings?.defaultRuntime === 'docker') {
         setDefaultRuntimeSetting(settings.defaultRuntime);
@@ -102,27 +99,17 @@ export function OverviewPage({
     }, 4000);
     return () => clearTimeout(timer);
   }, [armedDeleteId]);
-  const [updateChecksByInstance, setUpdateChecksByInstance] = useState<
-    Record<string, InstanceUpdateCheckResult>
-  >({});
+  const [updateChecksByInstance, setUpdateChecksByInstance] = useState<Record<string, InstanceUpdateCheckResult>>({});
 
   const checkableKey = instances
-    .filter(
-      (i) =>
-        i.gameId === 'minecraft-curseforge' ||
-        i.gameId === 'minecraft-modrinth' ||
-        i.gameId === 'minecraft'
-    )
+    .filter((i) => i.gameId === 'minecraft-curseforge' || i.gameId === 'minecraft-modrinth' || i.gameId === 'minecraft')
     .map((i) => `${i.id}:${String(i.config.CF_FILE_ID ?? i.config.MR_VERSION_ID ?? i.config.MC_VERSION ?? '')}`)
     .join('|');
 
   useEffect(() => {
     let cancelled = false;
     const targets = instances.filter(
-      (i) =>
-        i.gameId === 'minecraft-curseforge' ||
-        i.gameId === 'minecraft-modrinth' ||
-        i.gameId === 'minecraft'
+      (i) => i.gameId === 'minecraft-curseforge' || i.gameId === 'minecraft-modrinth' || i.gameId === 'minecraft'
     );
     if (targets.length === 0) return;
     void Promise.all(
@@ -147,7 +134,12 @@ export function OverviewPage({
   const filteredInstances = useMemo(() => {
     const q = fleetSearch.trim().toLowerCase();
     return instances.filter((inst) => {
-      if (statusFilter === 'running' && inst.status !== 'running' && inst.status !== 'starting' && inst.status !== 'installing') {
+      if (
+        statusFilter === 'running' &&
+        inst.status !== 'running' &&
+        inst.status !== 'starting' &&
+        inst.status !== 'installing'
+      ) {
         return false;
       }
       if (statusFilter === 'stopped' && inst.status !== 'stopped' && inst.status !== 'stopping') {
@@ -168,7 +160,8 @@ export function OverviewPage({
   const statusCounts = useMemo(
     () => ({
       all: instances.length,
-      running: instances.filter((i) => i.status === 'running' || i.status === 'starting' || i.status === 'installing').length,
+      running: instances.filter((i) => i.status === 'running' || i.status === 'starting' || i.status === 'installing')
+        .length,
       stopped: instances.filter((i) => i.status === 'stopped' || i.status === 'stopping').length,
       error: instances.filter((i) => i.status === 'error').length,
     }),
@@ -258,32 +251,32 @@ export function OverviewPage({
 
       {!metrics?.runtimesAvailable?.mock &&
         (defaultRuntimeSetting === 'docker' || instances.some((i) => i.runtime === 'docker')) && (
-        <DockerSetupCard
-          mode="overview"
-          status={dockerStatus}
-          loading={dockerLoading}
-          busy={dockerRebootBusy}
-          onRefresh={loadDockerStatus}
-          onReady={() => {
-            onRefresh();
-          }}
-          onRebootAndResume={async () => {
-            setDockerRebootBusy(true);
-            try {
-              await api.triggerPcReboot(true, 'Activating Docker & WSL2 on server PC');
-              onStartReconnecting?.(
-                'Restarting server PC to activate Docker & WSL2 — ServerForge will reconnect automatically...'
-              );
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : 'Failed to restart server PC';
-              setError(msg);
-              onToast?.('error', msg);
-              setDockerRebootBusy(false);
-            }
-          }}
-          onToast={onToast}
-        />
-      )}
+          <DockerSetupCard
+            mode="overview"
+            status={dockerStatus}
+            loading={dockerLoading}
+            busy={dockerRebootBusy}
+            onRefresh={loadDockerStatus}
+            onReady={() => {
+              onRefresh();
+            }}
+            onRebootAndResume={async () => {
+              setDockerRebootBusy(true);
+              try {
+                await api.triggerPcReboot(true, 'Activating Docker & WSL2 on server PC');
+                onStartReconnecting?.(
+                  'Restarting server PC to activate Docker & WSL2 — ServerForge will reconnect automatically...'
+                );
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : 'Failed to restart server PC';
+                setError(msg);
+                onToast?.('error', msg);
+                setDockerRebootBusy(false);
+              }
+            }}
+            onToast={onToast}
+          />
+        )}
 
       {/* Host Telemetry Strip */}
       <section className="metrics-strip" aria-label="Host machine telemetry">
@@ -357,9 +350,7 @@ export function OverviewPage({
             <span>Storage</span>
             <HardDrive size={14} />
           </div>
-          <div className="metric-value tabular">
-            {metrics ? `${metrics.diskFreeGb} GB free` : '--'}
-          </div>
+          <div className="metric-value tabular">{metrics ? `${metrics.diskFreeGb} GB free` : '--'}</div>
           <div className="progress-track">
             <div className={`progress-fill ${diskPct > 85 ? 'warn' : 'good'}`} style={{ width: `${diskPct}%` }} />
           </div>
@@ -397,9 +388,7 @@ export function OverviewPage({
                     : `${committedGb.toFixed(1)} / ${budgetGb.toFixed(1)} GB RAM allocated`;
             return (
               <>
-                <div className="metric-value tabular">
-                  {metrics ? `${running} / ${smartMax}` : '--'}
-                </div>
+                <div className="metric-value tabular">{metrics ? `${running} / ${smartMax}` : '--'}</div>
                 <div className="progress-track">
                   <div className={`progress-fill ${barTone}`} style={{ width: `${capPct}%` }} />
                 </div>
@@ -462,8 +451,8 @@ export function OverviewPage({
           <Server size={32} style={{ color: 'var(--text-muted)' }} />
           <h3>No game servers deployed yet</h3>
           <p style={{ maxWidth: 420, margin: '0 auto 18px', fontSize: 13.5 }}>
-            Pick a game from your catalog (Minecraft, Satisfactory, Factorio, Palworld, or Ark: Survival Ascended)
-            and launch it with a single click.
+            Pick a game from your catalog (Minecraft, Satisfactory, Factorio, Palworld, or Ark: Survival Ascended) and
+            launch it with a single click.
           </p>
           <button className="btn btn-primary" onClick={onGoToDeploy}>
             <Plus size={16} />
@@ -580,8 +569,7 @@ export function OverviewPage({
                 </div>
 
                 {(() => {
-                  const isRelayCode =
-                    inst.connectionMode === 'invite_code' || inst.connectionMode === 'crossplay';
+                  const isRelayCode = inst.connectionMode === 'invite_code' || inst.connectionMode === 'crossplay';
                   const hasCode = Boolean(inst.liveJoinCode?.trim());
                   const copyValue = isRelayCode
                     ? hasCode
@@ -596,7 +584,7 @@ export function OverviewPage({
                         : 'Crossplay Code (pending)'
                     : inst.joinAddress;
                   const pillText = isRelayCode
-                    ? inst.joinCodeLabel ?? (inst.connectionMode === 'crossplay' ? 'Crossplay' : 'Invite Code')
+                    ? (inst.joinCodeLabel ?? (inst.connectionMode === 'crossplay' ? 'Crossplay' : 'Invite Code'))
                     : inst.publicHostSource
                       ? formatHostSourceLabel(inst.publicHostSource)
                       : null;
@@ -651,8 +639,7 @@ export function OverviewPage({
                     isRunning && cacheMb > 0
                       ? Math.min(Math.max(0, 100 - ramPct), Math.round((cacheMb / limitMb) * 100))
                       : 0;
-                  const ramColor =
-                    ramPct >= 90 ? '#f87171' : ramPct >= 75 ? '#fbbf24' : 'var(--status-online)';
+                  const ramColor = ramPct >= 90 ? '#f87171' : ramPct >= 75 ? '#fbbf24' : 'var(--status-online)';
                   const ramTitle =
                     isRunning && usedMb > 0
                       ? `Active RAM: ${(usedMb / 1024).toFixed(2)} GB (${ramPct}%)${
@@ -739,9 +726,7 @@ export function OverviewPage({
                             : null;
                         return (
                           <div title={cpuInfo ? cpuInfo.subtitle : 'Configured Docker CPU limit'}>
-                            <div className="meta-cell-label">
-                              {isRunning ? 'CPU Usage' : 'CPU Limit'}
-                            </div>
+                            <div className="meta-cell-label">{isRunning ? 'CPU Usage' : 'CPU Limit'}</div>
                             <div
                               className="meta-cell-val"
                               style={{
@@ -822,17 +807,22 @@ export function OverviewPage({
                   >
                     {inst.stats.satisfactory.sessionName && (
                       <span>
-                        Session: <strong style={{ color: 'var(--text-primary)' }}>{inst.stats.satisfactory.sessionName}</strong>
+                        Session:{' '}
+                        <strong style={{ color: 'var(--text-primary)' }}>{inst.stats.satisfactory.sessionName}</strong>
                       </span>
                     )}
                     {inst.stats.satisfactory.tickRate !== null && (
                       <span className="tabular">
-                        Tick: <strong style={{ color: 'var(--text-primary)' }}>{inst.stats.satisfactory.tickRate.toFixed(1)} TPS</strong>
+                        Tick:{' '}
+                        <strong style={{ color: 'var(--text-primary)' }}>
+                          {inst.stats.satisfactory.tickRate.toFixed(1)} TPS
+                        </strong>
                       </span>
                     )}
                     {inst.stats.satisfactory.gamePhase && (
                       <span>
-                        Phase: <strong style={{ color: 'var(--text-primary)' }}>{inst.stats.satisfactory.gamePhase}</strong>
+                        Phase:{' '}
+                        <strong style={{ color: 'var(--text-primary)' }}>{inst.stats.satisfactory.gamePhase}</strong>
                       </span>
                     )}
                     {inst.stats.satisfactory.isGamePaused && <span className="badge badge-stopping">Paused</span>}
@@ -860,9 +850,7 @@ export function OverviewPage({
                         className="btn btn-sm"
                         disabled={isBusy}
                         title="Stays online while players are connected; saves & stops automatically once empty"
-                        onClick={() =>
-                          runAction(inst.id, () => api.startInstance(inst.id, { temporary: true }))
-                        }
+                        onClick={() => runAction(inst.id, () => api.startInstance(inst.id, { temporary: true }))}
                       >
                         <Timer size={13} />
                         Temp Boot

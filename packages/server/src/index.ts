@@ -122,14 +122,14 @@ async function main() {
                 status.latestVersion
               );
             } else {
-              tray?.showBalloon(
-                'ServerForge Is Up to Date',
-                `Running latest version v${sf.config.appVersion}.`
-              );
+              tray?.showBalloon('ServerForge Is Up to Date', `Running latest version v${sf.config.appVersion}.`);
             }
           })
           .catch(() => {
-            tray?.showBalloon('Update Check Failed', 'Could not reach GitHub Releases. Check your internet connection.');
+            tray?.showBalloon(
+              'Update Check Failed',
+              'Could not reach GitHub Releases. Check your internet connection.'
+            );
           });
       });
       tray.on('quit', () => {

@@ -75,15 +75,7 @@ export function buildSecurityHealthReport(params: {
   httpsEnabled: boolean;
   recentFailedLogins24h: number;
 }): SecurityHealthReport {
-  const {
-    settings,
-    vaultStatus,
-    totpStatus,
-    isElevatedAdmin,
-    platform,
-    httpsEnabled,
-    recentFailedLogins24h,
-  } = params;
+  const { settings, vaultStatus, totpStatus, isElevatedAdmin, platform, httpsEnabled, recentFailedLogins24h } = params;
 
   const checks: SecurityHealthCheckItem[] = [
     {

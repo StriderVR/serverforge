@@ -45,11 +45,7 @@ describe('SmartImportService — Modded Minecraft & Existing Server Import', () 
     fs.mkdirSync(path.join(dir, 'world'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'world', 'level.dat'), 'world-data');
 
-    fs.writeFileSync(
-      path.join(dir, 'user_jvm_args.txt'),
-      '# Custom ATM10 JVM args\n-Xms4G\n-Xmx10G\n',
-      'utf8'
-    );
+    fs.writeFileSync(path.join(dir, 'user_jvm_args.txt'), '# Custom ATM10 JVM args\n-Xms4G\n-Xmx10G\n', 'utf8');
 
     fs.writeFileSync(
       path.join(dir, 'run.bat'),
@@ -140,7 +136,8 @@ describe('SmartImportService — Modded Minecraft & Existing Server Import', () 
         pid: 101,
         parentPid: 100,
         processName: 'java.exe',
-        commandLine: '"C:\\Program Files\\Java\\jdk-21\\bin\\java.exe" @user_jvm_args.txt @libraries\\net\\neoforged\\win_args.txt nogui',
+        commandLine:
+          '"C:\\Program Files\\Java\\jdk-21\\bin\\java.exe" @user_jvm_args.txt @libraries\\net\\neoforged\\win_args.txt nogui',
         processCwd: 'D:\\Servers\\ATM10\\',
       },
       {
@@ -236,11 +233,10 @@ describe('SmartImportService — Modded Minecraft & Existing Server Import', () 
         pid: 700,
         parentPid: 699,
         processName: 'java.exe',
-        commandLine: '"C:\\Program Files\\Java\\jdk-21\\bin\\java.exe" @user_jvm_args.txt @libraries\\net\\neoforged\\win_args.txt nogui',
+        commandLine:
+          '"C:\\Program Files\\Java\\jdk-21\\bin\\java.exe" @user_jvm_args.txt @libraries\\net\\neoforged\\win_args.txt nogui',
         processCwd: 'C:\\Windows\\System32',
-        ancestorCommandLines: [
-          'cmd.exe /c ""C:\\Users\\penhe\\Desktop\\Minecraft Servers\\ATM 10\\run.bat""',
-        ],
+        ancestorCommandLines: ['cmd.exe /c ""C:\\Users\\penhe\\Desktop\\Minecraft Servers\\ATM 10\\run.bat""'],
       },
     ]);
     expect(fallbackResult[0].workingDir).toBe('C:\\Users\\penhe\\Desktop\\Minecraft Servers\\ATM 10');
@@ -348,7 +344,11 @@ describe('SmartImportService — Modded Minecraft & Existing Server Import', () 
     const info = inspectRes.json();
     expect(info.modloader).toBe('NeoForge');
     expect(info.detectedMemoryMb).toBe(12288);
-    expect(info.launchCandidates.some((c: { script: string; containsPause?: boolean }) => c.script === 'startserver.ps1' && c.containsPause)).toBe(true);
+    expect(
+      info.launchCandidates.some(
+        (c: { script: string; containsPause?: boolean }) => c.script === 'startserver.ps1' && c.containsPause
+      )
+    ).toBe(true);
 
     // Browse parent folder reports server badge on child folder
     const browseParent = await sf.app.inject({
@@ -464,7 +464,12 @@ describe('SmartImportService — Modded Minecraft & Existing Server Import', () 
         );
       });
 
-      const parsed = JSON.parse(stdout) as { supported: boolean; cancelled: boolean; folderPath: string | null; reason?: string };
+      const parsed = JSON.parse(stdout) as {
+        supported: boolean;
+        cancelled: boolean;
+        folderPath: string | null;
+        reason?: string;
+      };
       expect(parsed.reason).toBeUndefined();
       expect(parsed.supported).toBe(true);
       expect(parsed.cancelled).toBe(false);
@@ -505,7 +510,11 @@ describe('SmartImportService — Modded Minecraft & Existing Server Import', () 
     expect(info.detectedMemoryMb).toBe(10240);
     expect(info.detectedPorts.game).toBe(25565);
     expect(info.rconCurrentlyEnabled).toBe(false);
-    expect(info.launchCandidates.some((c: { script: string; containsPause?: boolean }) => c.script === 'run.bat' && c.containsPause)).toBe(true);
+    expect(
+      info.launchCandidates.some(
+        (c: { script: string; containsPause?: boolean }) => c.script === 'run.bat' && c.containsPause
+      )
+    ).toBe(true);
 
     // 3. Execute Link In-Place import with auto-enable RCON
     const importRes = await sf.app.inject({
@@ -534,9 +543,7 @@ describe('SmartImportService — Modded Minecraft & Existing Server Import', () 
     expect(imported.autoStart).toBe(true);
 
     // Verify server.properties enabled RCON while preserving custom properties (allow-flight=true, difficulty=hard)
-    const updatedProps = parsePropertiesFile(
-      fs.readFileSync(path.join(existingDir, 'server.properties'), 'utf8')
-    );
+    const updatedProps = parsePropertiesFile(fs.readFileSync(path.join(existingDir, 'server.properties'), 'utf8'));
     expect(updatedProps['enable-rcon']).toBe('true');
     expect(updatedProps['rcon.port']).toBe('25575');
     expect(updatedProps['rcon.password']).toBeTruthy();

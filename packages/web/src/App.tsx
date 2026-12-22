@@ -1,5 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bug, Clock, Download, FileCode2, FolderInput, LogOut, Menu, PlusCircle, Server, Settings, Sparkles, Wifi, WifiOff, X } from 'lucide-react';
+import {
+  Bug,
+  Clock,
+  Download,
+  FileCode2,
+  FolderInput,
+  LogOut,
+  Menu,
+  PlusCircle,
+  Server,
+  Settings,
+  Sparkles,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import {
   getReleaseNotesForVersion,
   normalizeReleaseVersion,
@@ -24,7 +39,14 @@ import { WhatsNewModal } from './components/WhatsNewModal';
 
 type NavView = 'overview' | 'deploy' | 'import' | 'templates' | 'settings' | 'detail';
 
-const VALID_SETTINGS_TABS = new Set<SettingsTabId>(['general', 'security', 'networking', 'discord', 'updates', 'diagnostics']);
+const VALID_SETTINGS_TABS = new Set<SettingsTabId>([
+  'general',
+  'security',
+  'networking',
+  'discord',
+  'updates',
+  'diagnostics',
+]);
 const VALID_INSTANCE_TABS = new Set<InstanceTabId>([
   'console',
   'connect',
@@ -64,7 +86,8 @@ function parseHashRoute(): ParsedRoute {
 
   if (head === 'deploy') return { view: 'deploy', instanceId: null, instanceTab: 'console', settingsTab: 'general' };
   if (head === 'import') return { view: 'import', instanceId: null, instanceTab: 'console', settingsTab: 'general' };
-  if (head === 'templates') return { view: 'templates', instanceId: null, instanceTab: 'console', settingsTab: 'general' };
+  if (head === 'templates')
+    return { view: 'templates', instanceId: null, instanceTab: 'console', settingsTab: 'general' };
   if (head === 'settings') {
     const sub = parts[1] as SettingsTabId | undefined;
     return {
@@ -332,9 +355,7 @@ export function App() {
             if (msg.stage === 'error') {
               setReconnectingState(null);
             } else {
-              setReconnectingState((prev) =>
-                prev ?? { label: 'Updating ServerForge and restarting...' }
-              );
+              setReconnectingState((prev) => prev ?? { label: 'Updating ServerForge and restarting...' });
             }
           }
         } catch {
@@ -367,8 +388,7 @@ export function App() {
         const health = await api.getHealth();
         if (
           health.status === 'ok' &&
-          (sawOffline ||
-            (reconnectingState.expectedVersion && health.version === reconnectingState.expectedVersion))
+          (sawOffline || (reconnectingState.expectedVersion && health.version === reconnectingState.expectedVersion))
         ) {
           window.location.reload();
         }
@@ -426,20 +446,18 @@ export function App() {
           <div className="brand-mark" style={{ width: 28, height: 28 }}>
             <Server size={15} />
           </div>
-          <span className="brand-title" style={{ fontSize: 15 }}>ServerForge</span>
+          <span className="brand-title" style={{ fontSize: 15 }}>
+            ServerForge
+          </span>
         </div>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--text-secondary)' }}>
+        <span
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--text-secondary)' }}
+        >
           {wsConnected ? <Wifi size={14} color="var(--status-online)" /> : <WifiOff size={14} />}
         </span>
       </header>
 
-      {mobileNavOpen && (
-        <div
-          className="sidebar-backdrop"
-          aria-hidden="true"
-          onClick={() => setMobileNavOpen(false)}
-        />
-      )}
+      {mobileNavOpen && <div className="sidebar-backdrop" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />}
 
       <aside className={`sidebar ${mobileNavOpen ? 'mobile-open' : ''}`}>
         <div className="brand">
@@ -678,9 +696,7 @@ export function App() {
             onRefresh={() => void refreshData()}
             onSelectInstance={(id) => openInstance(id, false)}
             onGoToDeploy={() => setView('deploy')}
-            onStartReconnecting={(label, expectedVersion) =>
-              setReconnectingState({ label, expectedVersion })
-            }
+            onStartReconnecting={(label, expectedVersion) => setReconnectingState({ label, expectedVersion })}
             onConfirm={requestConfirm}
             onToast={pushToast}
           />
@@ -738,9 +754,7 @@ export function App() {
             }
             onConfirm={requestConfirm}
             onToast={pushToast}
-            onStartReconnecting={(label, expectedVersion) =>
-              setReconnectingState({ label, expectedVersion })
-            }
+            onStartReconnecting={(label, expectedVersion) => setReconnectingState({ label, expectedVersion })}
           />
         )}
 
@@ -762,9 +776,7 @@ export function App() {
             onTabChange={setSettingsTab}
             onSaved={() => void refreshData()}
             onRefreshUpdater={refreshUpdater}
-            onStartReconnecting={(label, expectedVersion) =>
-              setReconnectingState({ label, expectedVersion })
-            }
+            onStartReconnecting={(label, expectedVersion) => setReconnectingState({ label, expectedVersion })}
             onOpenBugReporter={() => setBugReportState({ open: true, instanceId: null })}
             onConfirm={requestConfirm}
             onToast={pushToast}

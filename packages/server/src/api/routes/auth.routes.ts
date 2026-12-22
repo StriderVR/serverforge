@@ -196,10 +196,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext): void 
   app.post('/api/auth/sessions/revoke-all', { preHandler: ctx.requireAuth }, async (req, reply) => {
     const body = (req.body as { keepCurrent?: boolean } | undefined) ?? {};
     const keepCurrent = Boolean(body.keepCurrent);
-    const revokedCount = ctx.auth.revokeAllSessions(
-      req.authUser!.sub,
-      keepCurrent ? req.authUser!.jti : undefined
-    );
+    const revokedCount = ctx.auth.revokeAllSessions(req.authUser!.sub, keepCurrent ? req.authUser!.jti : undefined);
     ctx.db.addAuditLog({
       actor: req.authUser!.username,
       source: 'web',

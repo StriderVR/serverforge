@@ -264,7 +264,8 @@ export class DiagnosticsService {
     } else {
       lines.push('```text');
       for (const ev of recentErrors) {
-        const http = ev.method && ev.path ? ` ${ev.method} ${ev.path}${ev.statusCode ? ` -> ${ev.statusCode}` : ''}` : '';
+        const http =
+          ev.method && ev.path ? ` ${ev.method} ${ev.path}${ev.statusCode ? ` -> ${ev.statusCode}` : ''}` : '';
         lines.push(`[${ev.timestamp}] [${ev.level.toUpperCase()}] [${ev.source}]${http} ${ev.message}`);
         if (ev.details) {
           lines.push(`  details: ${ev.details}`);
@@ -365,7 +366,9 @@ export class DiagnosticsService {
               ]
                 .filter(Boolean)
                 .join('; ');
-              return extra ? `${redactSecrets(name, secrets)} (${redactSecrets(extra, secrets)})` : redactSecrets(name, secrets);
+              return extra
+                ? `${redactSecrets(name, secrets)} (${redactSecrets(extra, secrets)})`
+                : redactSecrets(name, secrets);
             })
             .join(', ');
           lines.push(`- **Suspected Mods/Plugins:** ${modList}`);
@@ -400,18 +403,13 @@ export class DiagnosticsService {
       );
     }
 
-    lines.push(
-      ``,
-      `## Sanitized Configuration`,
-      '```json',
-      JSON.stringify(sanitizedConfig, null, 2),
-      '```'
-    );
+    lines.push(``, `## Sanitized Configuration`, '```json', JSON.stringify(sanitizedConfig, null, 2), '```');
 
     if (instanceErrors.length > 0) {
       lines.push(``, `## Related Backend / API Errors (${instanceErrors.length})`, '```text');
       for (const ev of instanceErrors) {
-        const http = ev.method && ev.path ? ` ${ev.method} ${ev.path}${ev.statusCode ? ` -> ${ev.statusCode}` : ''}` : '';
+        const http =
+          ev.method && ev.path ? ` ${ev.method} ${ev.path}${ev.statusCode ? ` -> ${ev.statusCode}` : ''}` : '';
         lines.push(`[${ev.timestamp}] [${ev.level.toUpperCase()}] [${ev.source}]${http} ${ev.message}`);
       }
       lines.push('```');
@@ -468,9 +466,7 @@ export class DiagnosticsService {
     const githubRepo = (settings.githubRepo || 'StriderVR/serverforge').trim();
     const secrets = this.collectKnownSecrets();
 
-    const cleanTitle = input.title.trim().startsWith('[Bug]:')
-      ? input.title.trim()
-      : `[Bug]: ${input.title.trim()}`;
+    const cleanTitle = input.title.trim().startsWith('[Bug]:') ? input.title.trim() : `[Bug]: ${input.title.trim()}`;
     const labels = this.mapBugCategoryLabels(input.category);
     const includeDiagnostics = input.includeDiagnostics !== false;
 
@@ -495,8 +491,7 @@ export class DiagnosticsService {
 
     if (includeDiagnostics) {
       if (input.instanceId) {
-        const inst =
-          this.orchestrator?.getInstance(input.instanceId) ?? this.db.getInstanceById(input.instanceId);
+        const inst = this.orchestrator?.getInstance(input.instanceId) ?? this.db.getInstanceById(input.instanceId);
         if (inst) {
           const instReport = await this.buildInstanceDebugReport(inst, 80);
           sections.push(

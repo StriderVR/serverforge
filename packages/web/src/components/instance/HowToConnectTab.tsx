@@ -1,15 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  BookOpen,
-  Check,
-  Copy,
-  Globe,
-  Loader2,
-  RefreshCw,
-  Share2,
-  Wifi,
-} from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Copy, Globe, Loader2, RefreshCw, Share2, Wifi } from 'lucide-react';
 import {
   buildConnectStepsForDisplay,
   formatFriendConnectInstructions,
@@ -40,12 +30,7 @@ function isLocalOrPrivateHost(host: string): boolean {
   );
 }
 
-export function HowToConnectTab({
-  detail,
-  template,
-  onGoToNetwork,
-  onToast,
-}: HowToConnectTabProps) {
+export function HowToConnectTab({ detail, template, onGoToNetwork, onToast }: HowToConnectTabProps) {
   const [guide, setGuide] = useState<InstanceNetworkGuide | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -88,10 +73,7 @@ export function HowToConnectTab({
   const activeHost = addressMode === 'lan' && lanHost ? lanHost : wanHost;
   const activeAddress = addressMode === 'lan' && lanAddress ? lanAddress : wanAddress;
 
-  const externalPorts = useMemo(
-    () => (guide?.ports ?? []).filter((p) => !p.internalOnly),
-    [guide]
-  );
+  const externalPorts = useMemo(() => (guide?.ports ?? []).filter((p) => !p.internalOnly), [guide]);
 
   const connectionMode = detail.connectionMode ?? guide?.connectionMode ?? 'direct';
   const liveJoinCode = detail.liveJoinCode ?? guide?.liveJoinCode ?? null;
@@ -334,7 +316,8 @@ export function HowToConnectTab({
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
-                    <Globe size={14} /> {connectionMode === 'crossplay' ? 'PC Direct Connect (Optional)' : 'Online / Friends (WAN)'}
+                    <Globe size={14} />{' '}
+                    {connectionMode === 'crossplay' ? 'PC Direct Connect (Optional)' : 'Online / Friends (WAN)'}
                   </span>
                   <button
                     className={`btn btn-sm ${addressMode === 'wan' ? 'btn-primary' : 'btn-secondary'}`}
@@ -415,7 +398,8 @@ export function HowToConnectTab({
       <section className="panel">
         <div className="panel-header">
           <h3 style={{ margin: 0 }}>
-            Step-by-Step Join Instructions ({addressMode === 'lan' && lanAddress ? 'Home Wi-Fi / LAN' : 'Online / Friends'})
+            Step-by-Step Join Instructions (
+            {addressMode === 'lan' && lanAddress ? 'Home Wi-Fi / LAN' : 'Online / Friends'})
           </h3>
         </div>
         <div className="panel-body">
@@ -448,7 +432,10 @@ export function HowToConnectTab({
                     key={`port-pill-${p.key}`}
                     className={`badge ${p.exposure === 'optional_query' ? 'badge-starting' : 'badge-running'}`}
                   >
-                    {p.label}: <code className="mono">{p.port}/{p.protocol.toUpperCase()}</code>
+                    {p.label}:{' '}
+                    <code className="mono">
+                      {p.port}/{p.protocol.toUpperCase()}
+                    </code>
                     {p.exposure === 'optional_query' ? ' (Optional)' : ''}
                   </span>
                 ))}
@@ -464,7 +451,8 @@ export function HowToConnectTab({
           <div>
             <h3 style={{ margin: 0 }}>Discord / Chat Message Preview</h3>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-              Ready to paste directly into Discord, Steam Chat, or text messages. Never includes passwords or RCON ports.
+              Ready to paste directly into Discord, Steam Chat, or text messages. Never includes passwords or RCON
+              ports.
             </div>
           </div>
           <button

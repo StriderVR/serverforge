@@ -128,12 +128,9 @@ export interface GeneratedCertificate {
  * Generates a pure-Node self-signed X.509 v3 ECDSA P-256 TLS certificate with Subject Alternative Names
  * covering localhost, 127.0.0.1, the detected LAN IP, and local hostname (.local).
  */
-export function generateSelfSignedCertificate(options: {
-  dnsNames?: string[];
-  ipAddresses?: string[];
-  commonName?: string;
-  daysValid?: number;
-} = {}): GeneratedCertificate {
+export function generateSelfSignedCertificate(
+  options: { dnsNames?: string[]; ipAddresses?: string[]; commonName?: string; daysValid?: number } = {}
+): GeneratedCertificate {
   const commonName = options.commonName ?? 'ServerForge Local';
   const daysValid = Math.max(1, Math.min(825, options.daysValid ?? 730));
 
@@ -167,10 +164,7 @@ export function generateSelfSignedCertificate(options: {
   const notBefore = new Date(Date.now() - 5 * 60_000);
   const notAfter = new Date(Date.now() + daysValid * 24 * 60 * 60_000);
 
-  const name = derSequence([
-    derRdn('2.5.4.10', 'ServerForge'),
-    derRdn('2.5.4.3', commonName),
-  ]);
+  const name = derSequence([derRdn('2.5.4.10', 'ServerForge'), derRdn('2.5.4.3', commonName)]);
 
   const sanEntries: Buffer[] = [];
   const sansList: string[] = [];
@@ -299,7 +293,8 @@ export class TlsService {
         const x509 = validateCertAndKey(certPem, keyPem);
         const expiresMs = Date.parse(x509.validTo);
         const sans = parseSansFromX509(x509);
-        const hasLanIp = !lanIp || !net.isIPv4(lanIp) || sans.some((s) => s === `IP Address:${lanIp}` || s === `IP:${lanIp}`);
+        const hasLanIp =
+          !lanIp || !net.isIPv4(lanIp) || sans.some((s) => s === `IP Address:${lanIp}` || s === `IP:${lanIp}`);
         const stillFresh = Number.isFinite(expiresMs) && expiresMs - Date.now() > 14 * 24 * 60 * 60_000;
         if (stillFresh && hasLanIp) {
           return { certPem, keyPem, x509 };
@@ -332,8 +327,7 @@ export class TlsService {
       const certPath = settings.httpsCertPath.trim();
       const keyPath = settings.httpsKeyPath.trim();
       if (!certPath || !keyPath) {
-        this.fallbackReason =
-          'Custom HTTPS mode is enabled, but certificate or key path is empty. Fell back to HTTP.';
+        this.fallbackReason = 'Custom HTTPS mode is enabled, but certificate or key path is empty. Fell back to HTTP.';
         return { httpsOptions: null, status: this.getStatus(settings) };
       }
       try {
@@ -406,8 +400,7 @@ export class TlsService {
     }
 
     const restartRequired =
-      settings.httpsEnabled !== this.active ||
-      (this.active && settings.httpsCertMode !== this.activeMode);
+      settings.httpsEnabled !== this.active || (this.active && settings.httpsCertMode !== this.activeMode);
 
     return {
       enabled: settings.httpsEnabled,

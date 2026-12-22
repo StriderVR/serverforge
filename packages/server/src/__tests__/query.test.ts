@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseA2sInfoPacket } from '../query/a2s-query.js';
 import { readVarInt, writeVarInt } from '../query/minecraft-slp.js';
-import {
-  decodeRconPackets,
-  encodeRconPacket,
-  parseRconPlayerCount,
-  RCON_TYPE_EXEC,
-} from '../query/rcon-client.js';
+import { decodeRconPackets, encodeRconPacket, parseRconPlayerCount, RCON_TYPE_EXEC } from '../query/rcon-client.js';
 import { splitArgs } from '../runtimes/runtime-adapter.js';
 
 describe('Protocol Parsers & RCON Framing', () => {
@@ -36,9 +31,7 @@ describe('Protocol Parsers & RCON Framing', () => {
     });
 
     // Without capture group, falls back to raw matched lines
-    expect(
-      parseRconPlayerCount(asaOutput, { listPlayersPattern: '^\\d+\\.\\s+.+,' })
-    ).toEqual({
+    expect(parseRconPlayerCount(asaOutput, { listPlayersPattern: '^\\d+\\.\\s+.+,' })).toEqual({
       count: 2,
       players: ['0. Alex, 00024a8bc1234', '1. Jordan, 00024a8bc9999'],
     });
@@ -52,13 +45,10 @@ describe('Protocol Parsers & RCON Framing', () => {
 
     // Factorio /players online response (with optional "(online)" suffix)
     expect(
-      parseRconPlayerCount(
-        'Online players (3):\n  Engineer1 (online)\n  Engineer2 (online)\n  Engineer3',
-        {
-          listPlayersCountRegex: 'Online players \\((\\d+)\\)',
-          listPlayersNameRegex: '^\\s+(.+?)(?:\\s+\\(online\\))?$',
-        }
-      )
+      parseRconPlayerCount('Online players (3):\n  Engineer1 (online)\n  Engineer2 (online)\n  Engineer3', {
+        listPlayersCountRegex: 'Online players \\((\\d+)\\)',
+        listPlayersNameRegex: '^\\s+(.+?)(?:\\s+\\(online\\))?$',
+      })
     ).toEqual({ count: 3, players: ['Engineer1', 'Engineer2', 'Engineer3'] });
 
     expect(
@@ -142,10 +132,6 @@ describe('Protocol Parsers & RCON Framing', () => {
 
   it('splits Windows/Linux launch arguments while preserving quoted strings', () => {
     const args = splitArgs('TheIsland_WP?SessionName="My Dino Server" -WinLiveMaxPlayers=10 -NoBattlEye');
-    expect(args).toEqual([
-      'TheIsland_WP?SessionName=My Dino Server',
-      '-WinLiveMaxPlayers=10',
-      '-NoBattlEye',
-    ]);
+    expect(args).toEqual(['TheIsland_WP?SessionName=My Dino Server', '-WinLiveMaxPlayers=10', '-NoBattlEye']);
   });
 });

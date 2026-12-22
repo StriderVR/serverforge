@@ -3,10 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServerForgeApp } from '../api/server.js';
-import {
-  buildFactorioCreateMapCommand,
-  sanitizeFactorioSaveFilename,
-} from '../services/factorio-saves-service.js';
+import { buildFactorioCreateMapCommand, sanitizeFactorioSaveFilename } from '../services/factorio-saves-service.js';
 import {
   buildFactorioMapGenSettingsJson,
   buildFactorioMapSettingsJson,
@@ -279,9 +276,10 @@ describe('Factorio Deep Integration (v1.6.0: #121, #122, #123)', () => {
         },
       });
       expect(putSettingsRes.statusCode).toBe(200);
-      const savedOnDisk = JSON.parse(
-        fs.readFileSync(path.join(serverDir, 'server-settings.json'), 'utf8')
-      ) as Record<string, unknown>;
+      const savedOnDisk = JSON.parse(fs.readFileSync(path.join(serverDir, 'server-settings.json'), 'utf8')) as Record<
+        string,
+        unknown
+      >;
       expect(savedOnDisk.name).toBe('Updated Megabase');
       expect(savedOnDisk.max_players).toBe(24);
       expect(savedOnDisk.admins).toEqual(['StriderVR', 'Alice']);

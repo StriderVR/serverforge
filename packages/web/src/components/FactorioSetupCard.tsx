@@ -61,8 +61,8 @@ export function FactorioSetupCard({
   onStartNow,
   onRebootAndResume,
 }: FactorioSetupCardProps) {
-  const [showAdvanced, setShowAdvanced] = useState(
-    () => Boolean(values.FACTORIO_SOURCE.trim() || values.FACTORIO_USERNAME.trim())
+  const [showAdvanced, setShowAdvanced] = useState(() =>
+    Boolean(values.FACTORIO_SOURCE.trim() || values.FACTORIO_USERNAME.trim())
   );
   const [pickingFolder, setPickingFolder] = useState(false);
   const [pickerMessage, setPickerMessage] = useState<string | null>(null);
@@ -122,10 +122,7 @@ export function FactorioSetupCard({
 
   if (loading && !readiness) {
     return (
-      <div
-        className="alert alert-info"
-        style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}
-      >
+      <div className="alert alert-info" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
         <Loader2 size={15} className="spin" />
         <span>Checking Factorio server readiness...</span>
       </div>
@@ -179,8 +176,7 @@ export function FactorioSetupCard({
   }
 
   const hasSavedTokenMask = values.FACTORIO_TOKEN === SECRET_MASK_SENTINEL;
-  const hasCredentials =
-    Boolean(values.FACTORIO_USERNAME.trim()) && Boolean(values.FACTORIO_TOKEN.trim());
+  const hasCredentials = Boolean(values.FACTORIO_USERNAME.trim()) && Boolean(values.FACTORIO_TOKEN.trim());
   const canSaveCustom = Boolean(values.FACTORIO_SOURCE.trim()) || hasCredentials || Boolean(readiness?.ready);
   const needsReboot = Boolean(installResult?.needsReboot || readiness?.wslState === 'needs_reboot');
 
@@ -193,10 +189,7 @@ export function FactorioSetupCard({
         background: 'var(--bg-surface)',
       }}
     >
-      <div
-        className="panel-body"
-        style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-      >
+      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
           {needsReboot ? (
             <CheckCircle2 size={18} style={{ color: 'var(--status-online)', marginTop: 2, flexShrink: 0 }} />
@@ -360,9 +353,7 @@ export function FactorioSetupCard({
                     Rescan
                   </button>
                 </div>
-                {pickerMessage && (
-                  <span className="field-hint">{pickerMessage}</span>
-                )}
+                {pickerMessage && <span className="field-hint">{pickerMessage}</span>}
                 {readiness?.sourceValidation && (
                   <span
                     className="field-hint"

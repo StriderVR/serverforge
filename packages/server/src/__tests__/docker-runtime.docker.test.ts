@@ -138,13 +138,15 @@ describe.skipIf(!RUN_DOCKER)('DockerRuntimeAdapter Real Daemon Integration (alpi
     await waitFor(() => logs.some((l) => l.includes(`DOCKER_READY hello-${slug}`)), 20_000);
     expect(await adapter.isRunning(instance)).toBe(true);
 
-    const dockerClient = (adapter as unknown as {
-      docker: {
-        getContainer: (id: string) => {
-          inspect: () => Promise<{ HostConfig?: { CpuQuota?: number; CpuPeriod?: number; CpuShares?: number } }>;
+    const dockerClient = (
+      adapter as unknown as {
+        docker: {
+          getContainer: (id: string) => {
+            inspect: () => Promise<{ HostConfig?: { CpuQuota?: number; CpuPeriod?: number; CpuShares?: number } }>;
+          };
         };
-      };
-    }).docker;
+      }
+    ).docker;
     const initialInspect = await dockerClient.getContainer(externalId).inspect();
     expect(initialInspect.HostConfig?.CpuQuota).toBe(150_000);
     expect(initialInspect.HostConfig?.CpuShares).toBe(2048);

@@ -30,10 +30,7 @@ import type { CurseForgeService } from '../services/curseforge-service.js';
 import { redactSecrets } from '../services/diagnostics-service.js';
 import { isLocalOrPrivateHost } from '../services/network-service.js';
 import { GuardrailError, type ServerOrchestrator } from '../services/orchestrator.js';
-import {
-  formatDownloadCountCompact,
-  resolveDiscordModpackInput,
-} from './modpack-resolver.js';
+import { formatDownloadCountCompact, resolveDiscordModpackInput } from './modpack-resolver.js';
 
 function formatDiscordCpuField(inst: ServerInstance, stats: InstanceRuntimeStats | null | undefined): string {
   if (stats && inst.status === 'running') {
@@ -52,9 +49,7 @@ function formatDiscordCpuField(inst: ServerInstance, stats: InstanceRuntimeStats
     }
     return metrics.headline;
   }
-  return inst.runtime === 'docker'
-    ? formatCpuLimitSummary(inst.cpuLimitCores, inst.cpuPriority)
-    : 'Unbounded (Native)';
+  return inst.runtime === 'docker' ? formatCpuLimitSummary(inst.cpuLimitCores, inst.cpuPriority) : 'Unbounded (Native)';
 }
 
 export interface DiscordActorContext {
@@ -239,10 +234,7 @@ function buildGuideModpackInfo(inst: ServerInstance): { name: string; value: str
 }
 
 function hasInstanceJoinPassword(inst: ServerInstance): boolean {
-  return Boolean(
-    String(inst.config.SERVER_PASSWORD ?? '').trim() ||
-    String(inst.config.SERVER_PASS ?? '').trim()
-  );
+  return Boolean(String(inst.config.SERVER_PASSWORD ?? '').trim() || String(inst.config.SERVER_PASS ?? '').trim());
 }
 
 function formatJoinSummaryField(joinInfo: {
@@ -455,33 +447,17 @@ export function hasDiscordFlagAccess(actor: DiscordActorContext, settings: Syste
 
 export type DiscordDeniedTarget = DiscordPermissionKey | 'interact' | 'server_card';
 
-export function hasAnyDiscordInteractionAccess(
-  actor: DiscordActorContext,
-  settings: SystemSettings
-): boolean {
+export function hasAnyDiscordInteractionAccess(actor: DiscordActorContext, settings: SystemSettings): boolean {
   const perms = resolveDiscordPermissions(actor, settings);
-  return (
-    perms.admin ||
-    perms.launch ||
-    perms.extend ||
-    perms.create ||
-    perms.stop ||
-    perms.flag
-  );
+  return perms.admin || perms.launch || perms.extend || perms.create || perms.stop || perms.flag;
 }
 
-export function hasDiscordServerCardAccess(
-  actor: DiscordActorContext,
-  settings: SystemSettings
-): boolean {
+export function hasDiscordServerCardAccess(actor: DiscordActorContext, settings: SystemSettings): boolean {
   const perms = resolveDiscordPermissions(actor, settings);
   return perms.admin || perms.launch || perms.extend || perms.stop || perms.flag;
 }
 
-export function getDiscordRoleIdsForPermission(
-  permission: DiscordDeniedTarget,
-  settings: SystemSettings
-): string[] {
+export function getDiscordRoleIdsForPermission(permission: DiscordDeniedTarget, settings: SystemSettings): string[] {
   const ids = new Set<string>();
   for (const entry of settings.discordRolePermissions ?? []) {
     const id = entry.roleId.trim();
@@ -723,10 +699,7 @@ export function canUserInstantCreateGame(
   if (!settings.discordAllowUserFirstCreate) {
     return { mode: 'approval_required', reason: 'self_service_disabled' };
   }
-  if (
-    settings.discordUserCreateAllowedGames.length > 0 &&
-    !settings.discordUserCreateAllowedGames.includes(gameId)
-  ) {
+  if (settings.discordUserCreateAllowedGames.length > 0 && !settings.discordUserCreateAllowedGames.includes(gameId)) {
     return { mode: 'approval_required', reason: 'restricted_game' };
   }
   if (
@@ -737,9 +710,8 @@ export function canUserInstantCreateGame(
   }
   const activeOnline =
     options.runningServerCount ??
-    existingInstances.filter(
-      (i) => i.status === 'running' || i.status === 'starting' || i.status === 'installing'
-    ).length;
+    existingInstances.filter((i) => i.status === 'running' || i.status === 'starting' || i.status === 'installing')
+      .length;
   const threshold = settings.discordApprovalOnlineServerThreshold ?? 2;
   if (threshold > 0 && activeOnline >= threshold) {
     return { mode: 'approval_required', reason: 'online_server_limit' };
@@ -1099,8 +1071,7 @@ export class DiscordCommandHandler {
     if (stats) {
       fields.push({
         name: 'Players',
-        value:
-          stats.playerCount !== null ? `${stats.playerCount}/${stats.maxPlayers ?? '?'}` : 'Query unavailable',
+        value: stats.playerCount !== null ? `${stats.playerCount}/${stats.maxPlayers ?? '?'}` : 'Query unavailable',
         inline: true,
       });
       fields.push({
@@ -1340,7 +1311,9 @@ export class DiscordCommandHandler {
       overflow = calcTotal() - DISCORD_EMBED_TOTAL_MAX;
     }
     if (overflow > 0) {
-      const indices = boundedFields.map((_, idx) => idx).sort((a, b) => boundedFields[b].value.length - boundedFields[a].value.length);
+      const indices = boundedFields
+        .map((_, idx) => idx)
+        .sort((a, b) => boundedFields[b].value.length - boundedFields[a].value.length);
       for (const idx of indices) {
         if (overflow <= 0) break;
         const curLen = boundedFields[idx].value.length;
@@ -1376,11 +1349,7 @@ export class DiscordCommandHandler {
   /**
    * Admin command: triggers a world backup snapshot for a server from Discord.
    */
-  async handleBackup(
-    actor: DiscordActorContext,
-    serverIdentifier: string,
-    note?: string
-  ): Promise<CommandOutcome> {
+  async handleBackup(actor: DiscordActorContext, serverIdentifier: string, note?: string): Promise<CommandOutcome> {
     const settings = this.db.getSettings(this.config.publicHost);
     if (!hasDiscordAdminAccess(actor, settings)) {
       return {
@@ -1443,11 +1412,7 @@ export class DiscordCommandHandler {
   /**
    * Admin command: broadcasts an in-game announcement to a running server via RCON/stdin.
    */
-  async handleSay(
-    actor: DiscordActorContext,
-    serverIdentifier: string,
-    message: string
-  ): Promise<CommandOutcome> {
+  async handleSay(actor: DiscordActorContext, serverIdentifier: string, message: string): Promise<CommandOutcome> {
     const settings = this.db.getSettings(this.config.publicHost);
     if (!hasDiscordAdminAccess(actor, settings)) {
       return {
@@ -1647,9 +1612,7 @@ export class DiscordCommandHandler {
   buildStatusPanelPayload(page = 0, maintenanceBanner?: string | null): StatusPanelPayload {
     const settings = this.db.getSettings(this.config.publicHost);
     const restrictedIds = new Set(settings.discordRestrictedInstanceIds ?? []);
-    const instances = this.orchestrator
-      .listInstances()
-      .filter((i) => i.discordEnabled && !restrictedIds.has(i.id));
+    const instances = this.orchestrator.listInstances().filter((i) => i.discordEnabled && !restrictedIds.has(i.id));
     const running = this.orchestrator.getRunningCount();
 
     const bannerLines: string[] = [];
@@ -1693,9 +1656,7 @@ export class DiscordCommandHandler {
       if (inst.status === 'running' && inst.activeLease?.emptySince) {
         const mins = getEmptyStopMinutesRemaining(inst);
         if (mins !== null && mins <= settings.warningBeforeStopMinutes) {
-          activeCountdowns.push(
-            `⏳ **${inst.name}** is empty — auto-stopping in **${Math.max(1, mins)}m**`
-          );
+          activeCountdowns.push(`⏳ **${inst.name}** is empty — auto-stopping in **${Math.max(1, mins)}m**`);
         }
       }
     }
@@ -1807,9 +1768,7 @@ export class DiscordCommandHandler {
   buildReadOnlyStatusEmbedPayload(maintenanceBanner?: string | null): ReadOnlyStatusEmbedPayload {
     const settings = this.db.getSettings(this.config.publicHost);
     const restrictedIds = new Set(settings.discordRestrictedInstanceIds ?? []);
-    const instances = this.orchestrator
-      .listInstances()
-      .filter((i) => i.discordEnabled && !restrictedIds.has(i.id));
+    const instances = this.orchestrator.listInstances().filter((i) => i.discordEnabled && !restrictedIds.has(i.id));
     const running = this.orchestrator.getRunningCount();
 
     const bannerLines: string[] = [];
@@ -1842,9 +1801,7 @@ export class DiscordCommandHandler {
       if (inst.status === 'running' && inst.activeLease?.emptySince) {
         const mins = getEmptyStopMinutesRemaining(inst);
         if (mins !== null && mins <= settings.warningBeforeStopMinutes) {
-          activeCountdowns.push(
-            `⏳ **${inst.name}** is empty — auto-stopping in **${Math.max(1, mins)}m**`
-          );
+          activeCountdowns.push(`⏳ **${inst.name}** is empty — auto-stopping in **${Math.max(1, mins)}m**`);
         }
       }
     }
@@ -1893,8 +1850,7 @@ export class DiscordCommandHandler {
       };
     });
 
-    const overflowNote =
-      prioritized.length > 25 ? `Showing top 25 of ${prioritized.length} servers.` : null;
+    const overflowNote = prioritized.length > 25 ? `Showing top 25 of ${prioritized.length} servers.` : null;
     const descParts = [
       ...bannerLines,
       'Live read-only server status and join details. Use the Game Server Hub channel or `/server` commands to interact.',
@@ -2037,9 +1993,7 @@ export class DiscordCommandHandler {
     const filtered = q
       ? allTemplates.filter(
           (t) =>
-            t.name.toLowerCase().includes(q) ||
-            t.shortName.toLowerCase().includes(q) ||
-            t.id.toLowerCase().includes(q)
+            t.name.toLowerCase().includes(q) || t.shortName.toLowerCase().includes(q) || t.id.toLowerCase().includes(q)
         )
       : allTemplates;
 
@@ -2084,7 +2038,9 @@ export class DiscordCommandHandler {
     buttonRows.push(navRow);
 
     const threshold = settings.discordApprovalOnlineServerThreshold ?? 2;
-    const filterNote = q ? `Showing **${filtered.length}** match(es) for \`${options.searchQuery?.trim()}\`.` : `Showing **${filtered.length}** available game(s).`;
+    const filterNote = q
+      ? `Showing **${filtered.length}** match(es) for \`${options.searchQuery?.trim()}\`.`
+      : `Showing **${filtered.length}** available game(s).`;
 
     return {
       title: 'Create a New Server — Step 1 of 2',
@@ -2434,10 +2390,7 @@ export class DiscordCommandHandler {
       // action === 'restrict'
       const curRestricted = new Set(settings.discordRestrictedInstanceIds ?? []);
       curRestricted.add(inst.id);
-      this.db.saveSettings(
-        { discordRestrictedInstanceIds: Array.from(curRestricted) },
-        this.config.publicHost
-      );
+      this.db.saveSettings({ discordRestrictedInstanceIds: Array.from(curRestricted) }, this.config.publicHost);
       const updated = this.orchestrator.unflagInstance(inst.id, actor.username, 'discord');
       return {
         ok: true,
@@ -2508,7 +2461,8 @@ export class DiscordCommandHandler {
 
     return {
       title: truncateDiscordText(`🚩 Flagged Server — ${inst.name}`, DISCORD_EMBED_TITLE_MAX),
-      description: 'A Discord user flagged this server for Admin review. Re-flagging is locked until an Admin unflags it.',
+      description:
+        'A Discord user flagged this server for Admin review. Re-flagging is locked until an Admin unflags it.',
       color: COLOR_AMBER,
       fields,
       buttonRows: [row],
@@ -3027,7 +2981,8 @@ export class DiscordCommandHandler {
         outcome: {
           ok: false,
           title: 'Selection Expired',
-          description: 'This modpack picker expired after 10 minutes. Run `/server create` or click **+ New Server** again.',
+          description:
+            'This modpack picker expired after 10 minutes. Run `/server create` or click **+ New Server** again.',
           color: COLOR_AMBER,
           ephemeral: true,
         },
@@ -3278,10 +3233,7 @@ export class DiscordCommandHandler {
       restrictedSet.delete(inst.id);
     }
 
-    this.db.saveSettings(
-      { discordRestrictedInstanceIds: Array.from(restrictedSet) },
-      this.config.publicHost
-    );
+    this.db.saveSettings({ discordRestrictedInstanceIds: Array.from(restrictedSet) }, this.config.publicHost);
     this.db.addAuditLog({
       actor: actor.username,
       source: 'discord',
@@ -3315,12 +3267,14 @@ export class DiscordCommandHandler {
    * Displays ALL deployed servers (including Restricted & Web-only), host health metrics,
    * prioritized visual flags/crash-loops/RAM alerts, and direct 1-click server inspector buttons.
    */
-  buildAdminHubPayload(options: {
-    page?: number;
-    hostMetrics?: HostMetrics | null;
-    maintenanceBanner?: string | null;
-    appVersion?: string;
-  } = {}): AdminHubPayload {
+  buildAdminHubPayload(
+    options: {
+      page?: number;
+      hostMetrics?: HostMetrics | null;
+      maintenanceBanner?: string | null;
+      appVersion?: string;
+    } = {}
+  ): AdminHubPayload {
     const settings = this.db.getSettings(this.config.publicHost);
     const restrictedSet = new Set(settings.discordRestrictedInstanceIds ?? []);
     const allInstances = this.orchestrator.listInstances();
@@ -3466,9 +3420,7 @@ export class DiscordCommandHandler {
       }
 
       if (health.isFlagged && inst.flag) {
-        detailParts.push(
-          `🚩 Flagged by **${inst.flag.flaggedBy}**: ${truncateDiscordText(inst.flag.reason, 65)}`
-        );
+        detailParts.push(`🚩 Flagged by **${inst.flag.flaggedBy}**: ${truncateDiscordText(inst.flag.reason, 65)}`);
       }
       if (inst.lastCrash?.halted) {
         const headline = inst.lastCrash.analysis?.headline || inst.lastCrash.reason || 'Crash-loop halted';
@@ -3482,7 +3434,9 @@ export class DiscordCommandHandler {
       }
 
       if (latestLog && !health.isFlagged && !inst.lastCrash?.halted) {
-        detailParts.push(`${latestLog.icon} ${truncateDiscordText(latestLog.summary, 65)} (${formatDiscordUnixTs(latestLog.timestamp)})`);
+        detailParts.push(
+          `${latestLog.icon} ${truncateDiscordText(latestLog.summary, 65)} (${formatDiscordUnixTs(latestLog.timestamp)})`
+        );
       }
 
       return {
@@ -3772,10 +3726,8 @@ export class DiscordCommandHandler {
       const rawLines =
         options.consoleLines && options.consoleLines.length > 0
           ? options.consoleLines
-          : inst.lastCrash?.logTail ?? [];
-      const sanitizedLines = rawLines.map((line) =>
-        sanitizeConsoleLineForDiscord(line, inst, tpl)
-      );
+          : (inst.lastCrash?.logTail ?? []);
+      const sanitizedLines = rawLines.map((line) => sanitizeConsoleLineForDiscord(line, inst, tpl));
       const tailSlice = sanitizedLines.slice(-28);
       let bodyText = tailSlice.length > 0 ? tailSlice.join('\n') : '(no console output captured in memory yet)';
       if (bodyText.length > 3200) {
@@ -4019,11 +3971,17 @@ export class DiscordCommandHandler {
         crashLines.push(`**Cause:** ${truncateDiscordText(analysis.headline, 180)}`);
         if (analysis.missingDependencies.length > 0) {
           crashLines.push(
-            `**Missing Mods:** ${analysis.missingDependencies.slice(0, 4).map((d) => `\`${d.modId}\``).join(', ')}`
+            `**Missing Mods:** ${analysis.missingDependencies
+              .slice(0, 4)
+              .map((d) => `\`${d.modId}\``)
+              .join(', ')}`
           );
         } else if (analysis.suspectedMods.length > 0) {
           crashLines.push(
-            `**Suspected Mods:** ${analysis.suspectedMods.slice(0, 4).map((m) => `\`${m.modName || m.modId || m.jarFile}\``).join(', ')}`
+            `**Suspected Mods:** ${analysis.suspectedMods
+              .slice(0, 4)
+              .map((m) => `\`${m.modName || m.modId || m.jarFile}\``)
+              .join(', ')}`
           );
         }
         crashLines.push(`**Fix:** ${truncateDiscordText(analysis.recommendedFix, 240)}`);
@@ -4199,7 +4157,10 @@ export class DiscordCommandHandler {
     });
 
     return {
-      title: truncateDiscordText(`📥 Pending Approvals (${safePage + 1}/${pending.length}) — ${req.serverName}`, DISCORD_EMBED_TITLE_MAX),
+      title: truncateDiscordText(
+        `📥 Pending Approvals (${safePage + 1}/${pending.length}) — ${req.serverName}`,
+        DISCORD_EMBED_TITLE_MAX
+      ),
       description: truncateDiscordText(`${noticeLine}${card.description}`, DISCORD_EMBED_DESC_MAX),
       color: COLOR_AMBER,
       fields: card.fields,

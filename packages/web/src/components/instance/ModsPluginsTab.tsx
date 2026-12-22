@@ -67,7 +67,11 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
   const datapackInputRef = useRef<HTMLInputElement | null>(null);
 
   // Bulk .jar mod/plugin upload state
-  const [bulkJarUploading, setBulkJarUploading] = useState<{ current: number; total: number; currentName: string } | null>(null);
+  const [bulkJarUploading, setBulkJarUploading] = useState<{
+    current: number;
+    total: number;
+    currentName: string;
+  } | null>(null);
   const bulkJarInputRef = useRef<HTMLInputElement | null>(null);
 
   // Custom / private modpack ZIP install/update state
@@ -75,7 +79,11 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
   const [maxModpackUploadMb, setMaxModpackUploadMb] = useState<number>(2048);
   const [customPackMode, setCustomPackMode] = useState<CustomModpackApplyMode>('replace');
   const [applyingCustomPack, setApplyingCustomPack] = useState(false);
-  const [customPackProgress, setCustomPackProgress] = useState<{ loaded: number; total: number; percent: number } | null>(null);
+  const [customPackProgress, setCustomPackProgress] = useState<{
+    loaded: number;
+    total: number;
+    percent: number;
+  } | null>(null);
   const [customPackDragOver, setCustomPackDragOver] = useState(false);
   const customPackInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -142,18 +150,12 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
     }
   };
 
-  const handleInstall = async (
-    projectId: string,
-    title: string,
-    versionId?: string,
-    explicitFolder?: AddonFolder
-  ) => {
+  const handleInstall = async (projectId: string, title: string, versionId?: string, explicitFolder?: AddonFolder) => {
     setBusyKey(`install:${projectId}`);
     setError(null);
     try {
       const targetFolder: AddonFolder =
-        explicitFolder ??
-        (searchType === 'plugin' ? 'plugins' : searchType === 'datapack' ? 'datapacks' : 'mods');
+        explicitFolder ?? (searchType === 'plugin' ? 'plugins' : searchType === 'datapack' ? 'datapacks' : 'mods');
       const res = await api.installInstanceAddon(instanceId, {
         projectId,
         versionId,
@@ -162,10 +164,9 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
         gameVersion: mcVersionFilter || undefined,
       });
       const depNote =
-        res.dependenciesInstalled.length > 0
-          ? ` (+ dependencies: ${res.dependenciesInstalled.join(', ')})`
-          : '';
-      const destLabel = targetFolder === 'datapacks' ? data?.datapacksRelDir ?? 'world/datapacks' : `${targetFolder}/`;
+        res.dependenciesInstalled.length > 0 ? ` (+ dependencies: ${res.dependenciesInstalled.join(', ')})` : '';
+      const destLabel =
+        targetFolder === 'datapacks' ? (data?.datapacksRelDir ?? 'world/datapacks') : `${targetFolder}/`;
       onToast?.('success', `Installed ${title} into ${destLabel}${depNote}`);
       await loadAddons();
       setUpdates((prev) => prev.filter((u) => u.projectId !== projectId));
@@ -258,27 +259,17 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
             confirmLabel: 'Replace & Apply ZIP',
             tone: 'primary',
           })
-        : window.confirm(
-            `Replace mods/ and config/ with "${file.name}"? Worlds and server.properties are preserved.`
-          );
+        : window.confirm(`Replace mods/ and config/ with "${file.name}"? Worlds and server.properties are preserved.`);
       if (!ok) return;
     }
 
     setApplyingCustomPack(true);
     setCustomPackProgress({ loaded: 0, total: file.size, percent: 0 });
     try {
-      const res = await api.applyInstanceCustomModpack(
-        instanceId,
-        file,
-        customPackMode,
-        (loaded, total, percent) => {
-          setCustomPackProgress({ loaded, total, percent });
-        }
-      );
-      const preservedNote =
-        res.preservedEntries.length > 0
-          ? ` (preserved ${res.preservedEntries.join(', ')})`
-          : '';
+      const res = await api.applyInstanceCustomModpack(instanceId, file, customPackMode, (loaded, total, percent) => {
+        setCustomPackProgress({ loaded, total, percent });
+      });
+      const preservedNote = res.preservedEntries.length > 0 ? ` (preserved ${res.preservedEntries.join(', ')})` : '';
       onToast?.(
         'success',
         `Applied "${res.filename}" (${describeLayout(res.layout)}, ${res.modCount} mod JARs)${preservedNote}`
@@ -369,7 +360,8 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
             <FileArchive size={16} color="#a855f7" /> Custom / Private Modpack ZIP (Install or Update)
           </h2>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Max {formatMbLimit(maxModpackUploadMb)} (configurable in Settings) • Worlds &amp; server.properties preserved
+            Max {formatMbLimit(maxModpackUploadMb)} (configurable in Settings) • Worlds &amp; server.properties
+            preserved
           </span>
         </div>
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -442,7 +434,15 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
               }}
             />
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
               <div className="btn-row" role="radiogroup" aria-label="Custom modpack apply mode">
                 <button
                   type="button"
@@ -477,7 +477,14 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
 
             {applyingCustomPack && customPackProgress ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
                   <span>
                     {customPackProgress.percent < 100
                       ? 'Uploading custom modpack ZIP...'
@@ -503,8 +510,8 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 Drag &amp; drop an unpublished modpack <code>.zip</code> here (full server packs,{' '}
                 <code>mods/ + config/ + kubejs/</code> bundles, or flat <code>.jar</code> archives).{' '}
-                <strong>Replace</strong> cleanly removes old mods before applying the updated pack while preserving
-                your worlds, <code>server.properties</code>, whitelist, ops, and JVM args.
+                <strong>Replace</strong> cleanly removes old mods before applying the updated pack while preserving your
+                worlds, <code>server.properties</code>, whitelist, ops, and JVM args.
               </div>
             )}
           </div>
@@ -602,12 +609,26 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
                         </div>
                       </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        marginTop: 'auto',
+                      }}
+                    >
                       <a
                         href={item.websiteUrl}
                         target="_blank"
                         rel="noreferrer"
-                        style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        style={{
+                          fontSize: 11.5,
+                          color: 'var(--text-muted)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
                       >
                         Modrinth <ExternalLink size={11} />
                       </a>
@@ -720,8 +741,8 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
 
           {!data || filteredAddons.length === 0 ? (
             <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              No {folderFilter === 'all' ? 'mods, plugins, or datapacks' : folderFilter} found yet. Search Modrinth above,
-              upload a <code>.zip</code> datapack, or drop files in the <strong>Files</strong> tab.
+              No {folderFilter === 'all' ? 'mods, plugins, or datapacks' : folderFilter} found yet. Search Modrinth
+              above, upload a <code>.zip</code> datapack, or drop files in the <strong>Files</strong> tab.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -760,7 +781,10 @@ export function ModsPluginsTab({ instanceId, isRunning = false, onConfirm, onToa
                           </span>
                         )}
                       </div>
-                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2, wordBreak: 'break-all' }}>
+                      <div
+                        className="mono"
+                        style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2, wordBreak: 'break-all' }}
+                      >
                         {addon.filename} • {formatSize(addon.sizeBytes)}
                       </div>
                     </div>

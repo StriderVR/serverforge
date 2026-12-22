@@ -261,11 +261,7 @@ export async function detectInstalledJavas(
   return detected;
 }
 
-async function extractArchive(
-  archivePath: string,
-  destDir: string,
-  platform: NodeJS.Platform
-): Promise<void> {
+async function extractArchive(archivePath: string, destDir: string, platform: NodeJS.Platform): Promise<void> {
   fs.mkdirSync(destDir, { recursive: true });
   const runExtractor = (cmd: string, args: string[]) =>
     new Promise<void>((resolve, reject) => {
@@ -277,7 +273,10 @@ async function extractArchive(
       proc.on('error', (err) => reject(err));
       proc.on('close', (code) => {
         if (code === 0) resolve();
-        else reject(new Error(`Archive extraction failed (${cmd} code ${code})${errOut ? `: ${errOut.slice(0, 200)}` : ''}`));
+        else
+          reject(
+            new Error(`Archive extraction failed (${cmd} code ${code})${errOut ? `: ${errOut.slice(0, 200)}` : ''}`)
+          );
       });
     });
 
@@ -442,10 +441,7 @@ export function buildJavaEnv(
   const sep = platform === 'win32' ? ';' : ':';
 
   // On Windows, process.env frequently stores PATH as `Path`
-  const pathKey =
-    platform === 'win32'
-      ? (Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'Path')
-      : 'PATH';
+  const pathKey = platform === 'win32' ? (Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'Path') : 'PATH';
 
   const existingPath = env[pathKey] ?? '';
   env[pathKey] = existingPath ? `${binDir}${sep}${existingPath}` : binDir;

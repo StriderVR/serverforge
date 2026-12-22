@@ -22,12 +22,7 @@ import {
   resolveDiscordModpackInput,
 } from '../discord/modpack-resolver.js';
 
-function makeMockActor(
-  userId: string,
-  username: string,
-  roleIds: string[],
-  isGuildAdmin = false
-): DiscordActorContext {
+function makeMockActor(userId: string, username: string, roleIds: string[], isGuildAdmin = false): DiscordActorContext {
   return { userId, username, roleIds, isGuildAdmin, channelId: 'ch-app' };
 }
 
@@ -293,9 +288,7 @@ describe('v1.9.0 Discord App Experience, Admin Channel, Self-Service Creation, A
       expect(
         await sf.discord.sendAdminNotice('player_activity', { title: 'Join', description: 'Alex joined' })
       ).toBeNull();
-      expect(
-        await sf.discord.sendAdminNotice('crashes', { title: 'Crash', description: 'Exit code 1' })
-      ).toBeNull();
+      expect(await sf.discord.sendAdminNotice('crashes', { title: 'Crash', description: 'Exit code 1' })).toBeNull();
       expect(
         await sf.discord.sendAdminNotice('server_audit', { title: 'Started', description: 'Alex started MC' })
       ).not.toBeNull();

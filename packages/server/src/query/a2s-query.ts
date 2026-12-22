@@ -77,11 +77,7 @@ export function parseA2sInfoPacket(buf: Buffer): A2sInfoResult | null {
  * Queries a Valve Source / Steam A2S_INFO UDP query port (used by Valheim, V Rising, Rust, etc.),
  * automatically completing the modern 4-byte `S2C_CHALLENGE` (`0x41`) handshake when requested.
  */
-export function querySourceA2sInfo(
-  host: string,
-  port: number,
-  timeoutMs = 3000
-): Promise<A2sInfoResult> {
+export function querySourceA2sInfo(host: string, port: number, timeoutMs = 3000): Promise<A2sInfoResult> {
   return new Promise((resolve, reject) => {
     const socket = dgram.createSocket('udp4');
     let settled = false;

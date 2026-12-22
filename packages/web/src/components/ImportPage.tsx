@@ -14,12 +14,7 @@ import {
   Radar,
   Search,
 } from 'lucide-react';
-import type {
-  DiscoveredProcess,
-  FolderBrowseResult,
-  GameTemplate,
-  ImportInspectionResult,
-} from '@serverforge/shared';
+import type { DiscoveredProcess, FolderBrowseResult, GameTemplate, ImportInspectionResult } from '@serverforge/shared';
 import { api } from '../api';
 
 interface ImportPageProps {
@@ -213,7 +208,8 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
         <div>
           <h1>Smart Server Import</h1>
           <p className="page-subtitle">
-            Bring an existing modded Minecraft or dedicated game server on this PC under ServerForge control — zero world rebuilds.
+            Bring an existing modded Minecraft or dedicated game server on this PC under ServerForge control — zero
+            world rebuilds.
           </p>
         </div>
         <button
@@ -244,12 +240,14 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
           <div className="panel-body">
             {discovered.length === 0 ? (
               <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 13 }}>
-                No running Java or dedicated game server processes were detected right now. Choose or paste your server folder below.
+                No running Java or dedicated game server processes were detected right now. Choose or paste your server
+                folder below.
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="alert alert-info" style={{ marginBottom: 4 }}>
-                  You can inspect and import a running server right now — just remember to stop its existing manual window before clicking <strong>Start</strong> inside ServerForge.
+                  You can inspect and import a running server right now — just remember to stop its existing manual
+                  window before clicking <strong>Start</strong> inside ServerForge.
                 </div>
                 {discovered.map((p) => (
                   <div
@@ -268,13 +266,26 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
                   >
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 600 }}>
-                        {p.processName} <span className="mono" style={{ color: 'var(--text-muted)' }}>(PID {p.pid})</span>
+                        {p.processName}{' '}
+                        <span className="mono" style={{ color: 'var(--text-muted)' }}>
+                          (PID {p.pid})
+                        </span>
                       </div>
-                      <div className="mono" style={{ fontSize: 12, color: p.workingDir ? 'var(--status-online)' : 'var(--text-secondary)', marginTop: 2 }}>
+                      <div
+                        className="mono"
+                        style={{
+                          fontSize: 12,
+                          color: p.workingDir ? 'var(--status-online)' : 'var(--text-secondary)',
+                          marginTop: 2,
+                        }}
+                      >
                         {p.workingDir ||
                           'Folder path could not be resolved automatically (if this server is running as Administrator, run ServerForge as Admin or choose the folder below)'}
                       </div>
-                      <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, wordBreak: 'break-all' }}>
+                      <div
+                        className="mono"
+                        style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, wordBreak: 'break-all' }}
+                      >
                         {p.commandLine}
                       </div>
                     </div>
@@ -439,7 +450,8 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
                 >
                   <CheckCircle2 size={14} />
                   <span>
-                    Server files detected in this folder: <strong>{browseData.currentFolderHint}</strong> — click <strong>Inspect This Folder</strong>.
+                    Server files detected in this folder: <strong>{browseData.currentFolderHint}</strong> — click{' '}
+                    <strong>Inspect This Folder</strong>.
                   </span>
                 </div>
               )}
@@ -528,11 +540,14 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
 
           <div className="panel-body">
             {inspection.autoResolvedFrom && (
-              <div className="alert alert-info" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 14 }}>
+              <div
+                className="alert alert-info"
+                style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 14 }}
+              >
                 <Info size={15} style={{ flexShrink: 0, marginTop: 2 }} />
                 <span>
-                  Found server files inside nested subfolder <code className="mono">{inspection.folderPath}</code> (auto-detected from{' '}
-                  <code className="mono">{inspection.autoResolvedFrom}</code>).
+                  Found server files inside nested subfolder <code className="mono">{inspection.folderPath}</code>{' '}
+                  (auto-detected from <code className="mono">{inspection.autoResolvedFrom}</code>).
                 </span>
               </div>
             )}
@@ -570,7 +585,9 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
                         <div className="mono" style={{ fontWeight: 600, fontSize: 12.5 }}>
                           {sub.relativePath}
                         </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>{sub.summary}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                          {sub.summary}
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -626,12 +643,7 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
 
               <div className="field">
                 <label htmlFor="imp-game">Game Template</label>
-                <select
-                  id="imp-game"
-                  className="select"
-                  value={gameId}
-                  onChange={(e) => setGameId(e.target.value)}
-                >
+                <select id="imp-game" className="select" value={gameId} onChange={(e) => setGameId(e.target.value)}>
                   {catalog.map((tpl) => (
                     <option key={tpl.id} value={tpl.id}>
                       {tpl.name}
@@ -739,7 +751,8 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
                       onChange={(e) => setEnableRcon(e.target.checked)}
                     />
                     <span>
-                      Auto-enable RCON in <code className="mono">server.properties</code> (preserves all your other settings; enables live player counts, idle auto-shutdown &amp; safe saves)
+                      Auto-enable RCON in <code className="mono">server.properties</code> (preserves all your other
+                      settings; enables live player counts, idle auto-shutdown &amp; safe saves)
                     </span>
                   </label>
                 )}
@@ -752,18 +765,19 @@ export function ImportPage({ catalog, onImported }: ImportPageProps) {
                   <span>Allow authorized Discord members to temporarily boot this server via /server start</span>
                 </label>
                 <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={autoStart}
-                    onChange={(e) => setAutoStart(e.target.checked)}
-                  />
+                  <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
                   <span>Auto-start when server PC boots (after daily morning restart)</span>
                 </label>
               </div>
             </div>
 
             <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border-subtle)' }}>
-              <button id="execute-import-btn" type="submit" className="btn btn-primary" disabled={importing || name.trim().length < 2}>
+              <button
+                id="execute-import-btn"
+                type="submit"
+                className="btn btn-primary"
+                disabled={importing || name.trim().length < 2}
+              >
                 <Import size={15} /> {importing ? 'Importing...' : `Import "${name || 'Server'}"`}
               </button>
             </div>

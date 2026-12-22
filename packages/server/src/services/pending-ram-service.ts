@@ -97,11 +97,7 @@ export async function queuePendingRamChange(
 /**
  * Cancels a staged `pendingMemoryMb` change for an instance (idempotent).
  */
-export function cancelPendingRamChange(
-  db: AppDatabase,
-  instanceId: string,
-  actor = 'admin'
-): ServerInstance {
+export function cancelPendingRamChange(db: AppDatabase, instanceId: string, actor = 'admin'): ServerInstance {
   const existing = db.getInstanceById(instanceId);
   if (!existing) {
     throw new Error(`Server instance "${instanceId}" not found.`);

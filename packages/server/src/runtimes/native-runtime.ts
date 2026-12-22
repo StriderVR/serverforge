@@ -18,10 +18,7 @@ import {
 import type { CurseForgeService } from '../services/curseforge-service.js';
 import { resolveInstanceExecutablePath } from '../services/firewall-service.js';
 import { parsePropertiesFile } from '../services/import-service.js';
-import {
-  MinecraftLoaderService,
-  parseMinecraftLoaderKind,
-} from '../services/minecraft-loader-service.js';
+import { MinecraftLoaderService, parseMinecraftLoaderKind } from '../services/minecraft-loader-service.js';
 import type { ModrinthService } from '../services/modrinth-service.js';
 import { detectProcessElevation } from '../security/host-security.js';
 import { getProcessTreeUsage } from './process-metrics.js';
@@ -73,11 +70,7 @@ import {
   writeVRisingSettingsJson,
   writeWindroseServerDescription,
 } from './steamcmd-helper.js';
-import {
-  pickInternalUdpPort,
-  resolveWslUdpTargetHost,
-  WslUdpBridge,
-} from './wsl-udp-bridge.js';
+import { pickInternalUdpPort, resolveWslUdpTargetHost, WslUdpBridge } from './wsl-udp-bridge.js';
 
 interface ManagedProcess {
   child: ChildProcess;
@@ -111,18 +104,9 @@ const WIN_SCRIPT_PRIORITY = [
   'launch.ps1',
 ];
 
-const UNIX_SCRIPT_PRIORITY = [
-  'startserver.sh',
-  'serverstart.sh',
-  'start.sh',
-  'run.sh',
-  'launch.sh',
-];
+const UNIX_SCRIPT_PRIORITY = ['startserver.sh', 'serverstart.sh', 'start.sh', 'run.sh', 'launch.sh'];
 
-const SERVER_JAR_PRIORITY = [
-  'fabric-server-launch.jar',
-  'server.jar',
-];
+const SERVER_JAR_PRIORITY = ['fabric-server-launch.jar', 'server.jar'];
 
 const IGNORE_ROOT_ENTRIES = new Set(['__macosx', '.ds_store', 'thumbs.db', 'desktop.ini']);
 
@@ -257,11 +241,7 @@ function stripIncompatibleJvmFlagsFromScript(
  *   and breaks auto-restart `goto` loops so ServerForge cleanly detects crashes & stops
  * - Strips JVM flags incompatible with `javaMajor` (e.g., `-XX:+UseCompactObjectHeaders` on Java 21)
  */
-export function createPauseSafeBatchWrapper(
-  serverDir: string,
-  scriptName: string,
-  javaMajor?: number
-): string {
+export function createPauseSafeBatchWrapper(serverDir: string, scriptName: string, javaMajor?: number): string {
   const fullPath = path.join(serverDir, scriptName);
   try {
     const original = fs.readFileSync(fullPath, 'utf8');
@@ -292,8 +272,7 @@ export function createPauseSafeBatchWrapper(
         const prevContext = lines.slice(Math.max(0, i - 3), i).join('\n');
         const nextContext = lines.slice(i + 1, Math.min(lines.length, i + 5)).join('\n');
         const isRestartLoop =
-          /restarting\s+automatically|restart/i.test(prevContext) ||
-          /^\s*@?goto\s+/im.test(nextContext);
+          /restarting\s+automatically|restart/i.test(prevContext) || /^\s*@?goto\s+/im.test(nextContext);
 
         if (isRestartLoop) {
           outLines.push('rem [ServerForge] disabled vendor auto-restart loop (ServerForge manages lifecycle)');
@@ -387,10 +366,7 @@ export function detectModloaderVersionFromServerDir(
   ];
 
   const isConcreteVersion = (v: string): boolean =>
-    Boolean(v) &&
-    /^[0-9][0-9A-Za-z._-]{1,48}$/.test(v) &&
-    !v.includes('%') &&
-    !v.includes('$');
+    Boolean(v) && /^[0-9][0-9A-Za-z._-]{1,48}$/.test(v) && !v.includes('%') && !v.includes('$');
 
   for (const name of candidateFiles) {
     const full = path.join(serverDir, name);
@@ -649,9 +625,7 @@ export function writeMinecraftBaseConfig(
   fs.writeFileSync(path.join(serverDir, 'eula.txt'), 'eula=true\n', 'utf8');
 
   const propsPath = path.join(serverDir, 'server.properties');
-  const existingLines = fs.existsSync(propsPath)
-    ? fs.readFileSync(propsPath, 'utf8').split(/\r?\n/)
-    : [];
+  const existingLines = fs.existsSync(propsPath) ? fs.readFileSync(propsPath, 'utf8').split(/\r?\n/) : [];
 
   const overrides: Record<string, string> = {
     'server-port': String(instance.ports.game ?? 25565),
@@ -664,7 +638,9 @@ export function writeMinecraftBaseConfig(
   };
 
   const existingProps = parsePropertiesFile(existingLines.join('\n'));
-  const existingServerIp = String(existingProps['server-ip'] ?? '').trim().toLowerCase();
+  const existingServerIp = String(existingProps['server-ip'] ?? '')
+    .trim()
+    .toLowerCase();
   if (
     existingServerIp === '127.0.0.1' ||
     existingServerIp === 'localhost' ||
@@ -704,7 +680,14 @@ export function writeMinecraftBaseConfig(
   for (const [k, v] of Object.entries(overrides)) {
     if (!seen.has(k)) updatedLines.push(`${k}=${v}`);
   }
-  fs.writeFileSync(propsPath, updatedLines.filter((l) => l !== undefined).join('\n').replace(/\n+$/, '\n'), 'utf8');
+  fs.writeFileSync(
+    propsPath,
+    updatedLines
+      .filter((l) => l !== undefined)
+      .join('\n')
+      .replace(/\n+$/, '\n'),
+    'utf8'
+  );
 
   // Update user_jvm_args.txt memory flags & sanitize version-incompatible JVM flags
   const jvmArgsPath = path.join(serverDir, 'user_jvm_args.txt');
@@ -904,9 +887,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
               `[SteamCMD] Downloading/verifying AppID ${appId}... ${formatByteSize(snap.diskBytes)} on disk${speedLabel} (${elapsedSec}s elapsed)`
             );
           } else {
-            onLog(
-              `[SteamCMD] Connecting to Steam & checking manifest for AppID ${appId}... (${elapsedSec}s elapsed)`
-            );
+            onLog(`[SteamCMD] Connecting to Steam & checking manifest for AppID ${appId}... (${elapsedSec}s elapsed)`);
           }
         }, 4000);
 
@@ -1170,8 +1151,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     let recommendedJavaTag = String(instance.config.JAVA_IMAGE_TAG ?? 'java21');
 
     const alreadyHasRunnable =
-      fs.existsSync(markerPath) ||
-      Boolean(findNativeMinecraftLauncher(serverDir, 'java', instance.memoryLimitMb));
+      fs.existsSync(markerPath) || Boolean(findNativeMinecraftLauncher(serverDir, 'java', instance.memoryLimitMb));
 
     if (!alreadyHasRunnable) {
       onStatus?.('installing');
@@ -1337,8 +1317,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     let fabricVersion = '';
 
     const alreadyHasRunnable =
-      fs.existsSync(markerPath) ||
-      Boolean(findNativeMinecraftLauncher(serverDir, 'java', instance.memoryLimitMb));
+      fs.existsSync(markerPath) || Boolean(findNativeMinecraftLauncher(serverDir, 'java', instance.memoryLimitMb));
 
     if (!alreadyHasRunnable) {
       if (!this.modrinth) {
@@ -1496,9 +1475,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     fs.mkdirSync(extractDir, { recursive: true });
 
     try {
-      onLog(
-        `[Update] Downloading "${resolved.modName}" Server Pack (file #${resolved.serverPackFileId})...`
-      );
+      onLog(`[Update] Downloading "${resolved.modName}" Server Pack (file #${resolved.serverPackFileId})...`);
       await this.streamDownloadToFile(resolved.downloadUrl, zipPath, onLog, 'CurseForge Upgrade');
       onLog('[Update] Extracting staged modpack upgrade...');
       await this.extractZip(zipPath, extractDir);
@@ -1538,7 +1515,9 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       applySafeModpackUpgrade(stageDir, serverDir, onLog);
       fs.writeFileSync(path.join(serverDir, '.serverforge-mrpack-installed'), new Date().toISOString(), 'utf8');
       const mcVer = index.dependencies?.minecraft ?? '';
-      const recommendedJavaTag = mcVer ? `java${recommendJavaMajorForMcVersion(mcVer)}` : String(instance.config.JAVA_IMAGE_TAG ?? 'java21');
+      const recommendedJavaTag = mcVer
+        ? `java${recommendJavaMajorForMcVersion(mcVer)}`
+        : String(instance.config.JAVA_IMAGE_TAG ?? 'java21');
       return { newVersionId: resolvedVersionId, recommendedJavaTag };
     } finally {
       fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
@@ -1564,7 +1543,9 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     onStatus?: (status: 'installing' | 'starting') => void,
     javaOverride?: DetectedJava
   ): Promise<NativeLaunchPlan> {
-    const flavor = String(instance.config.SERVER_TYPE ?? 'PAPER').trim().toUpperCase();
+    const flavor = String(instance.config.SERVER_TYPE ?? 'PAPER')
+      .trim()
+      .toUpperCase();
     const modpackSlug = String(instance.config.MODPACK_SLUG ?? '').trim();
     if (flavor === 'MODRINTH' && (modpackSlug || this.modrinth)) {
       if (!modpackSlug) {
@@ -1590,9 +1571,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const loaderVersion = String(instance.config.LOADER_VERSION ?? '').trim() || undefined;
     const explicitJavaTag = String(instance.config.JAVA_IMAGE_TAG ?? '').trim();
 
-    let requiredMajor = explicitJavaTag
-      ? javaTagToMajor(explicitJavaTag)
-      : recommendJavaMajorForMcVersion(mcVersion);
+    let requiredMajor = explicitJavaTag ? javaTagToMajor(explicitJavaTag) : recommendJavaMajorForMcVersion(mcVersion);
     const detectedFromDir = detectRequiredJavaMajorFromServerDir(serverDir);
     if (detectedFromDir !== null && !explicitJavaTag && detectedFromDir > requiredMajor) {
       requiredMajor = detectedFromDir;
@@ -1608,7 +1587,13 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         fetchImpl: this.fetchImpl,
       }));
 
-    let launcher = findNativeMinecraftLauncher(serverDir, java.javaBin, instance.memoryLimitMb, process.platform, java.major);
+    let launcher = findNativeMinecraftLauncher(
+      serverDir,
+      java.javaBin,
+      instance.memoryLimitMb,
+      process.platform,
+      java.major
+    );
 
     if (!launcher) {
       onStatus?.('installing');
@@ -1620,7 +1605,9 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
 
       const loaderService = new MinecraftLoaderService(this.fetchImpl);
-      onLog(`[Minecraft] Resolving ${loaderKind} server for Minecraft ${mcVersion}${loaderVersion ? ` (build ${loaderVersion})` : ''}...`);
+      onLog(
+        `[Minecraft] Resolving ${loaderKind} server for Minecraft ${mcVersion}${loaderVersion ? ` (build ${loaderVersion})` : ''}...`
+      );
       const resolved = await loaderService.resolveLoaderDownload(loaderKind, mcVersion, loaderVersion);
 
       // Re-select exact compatible JRE if resolved MC version requires a different major (upgrade OR downgrade!)
@@ -1648,7 +1635,13 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         await this.runModloaderInstaller(resolved.filename, serverDir, java, onLog);
       }
 
-      launcher = findNativeMinecraftLauncher(serverDir, java.javaBin, instance.memoryLimitMb, process.platform, java.major);
+      launcher = findNativeMinecraftLauncher(
+        serverDir,
+        java.javaBin,
+        instance.memoryLimitMb,
+        process.platform,
+        java.major
+      );
     }
 
     writeMinecraftBaseConfig(serverDir, instance, 'ServerForge Minecraft World', java.major, onLog);
@@ -1674,8 +1667,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     const packSource = String(instance.config.CUSTOM_PACK_SOURCE ?? '').trim();
     const metaPath = path.join(serverDir, CUSTOM_PACK_METADATA_FILE);
     const alreadyExtracted =
-      fs.existsSync(metaPath) ||
-      Boolean(findNativeMinecraftLauncher(serverDir, 'java', instance.memoryLimitMb));
+      fs.existsSync(metaPath) || Boolean(findNativeMinecraftLauncher(serverDir, 'java', instance.memoryLimitMb));
 
     if (!alreadyExtracted && packSource) {
       onStatus?.('installing');
@@ -1747,15 +1739,17 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       }
     }
 
-    const flavor = String(instance.config.SERVER_TYPE ?? 'FORGE').trim().toUpperCase();
+    const flavor = String(instance.config.SERVER_TYPE ?? 'FORGE')
+      .trim()
+      .toUpperCase();
     const mcVersion = String(instance.config.MC_VERSION ?? '1.20.1').trim();
     const loaderVersion = String(instance.config.LOADER_VERSION ?? '').trim() || undefined;
-    const rawJavaTag = String(instance.config.JAVA_IMAGE_TAG ?? 'latest').trim().toLowerCase();
+    const rawJavaTag = String(instance.config.JAVA_IMAGE_TAG ?? 'latest')
+      .trim()
+      .toLowerCase();
     const explicitJavaTag = rawJavaTag && rawJavaTag !== 'latest' && rawJavaTag !== 'auto' ? rawJavaTag : '';
 
-    let requiredMajor = explicitJavaTag
-      ? javaTagToMajor(explicitJavaTag)
-      : recommendJavaMajorForMcVersion(mcVersion);
+    let requiredMajor = explicitJavaTag ? javaTagToMajor(explicitJavaTag) : recommendJavaMajorForMcVersion(mcVersion);
     const detectedFromDir = detectRequiredJavaMajorFromServerDir(serverDir);
     if (detectedFromDir !== null && (!explicitJavaTag || detectedFromDir > requiredMajor)) {
       if (detectedFromDir > requiredMajor) {
@@ -2066,9 +2060,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           wslDistro = await resolveReadyWslDistro();
           const wslTarPrefix = wslDistro ? ['-d', wslDistro, '-e'] : ['-e'];
           const archivePath = path.join(serverDir, 'factorio-headless.tar.xz');
-          onLog(
-            '[Factorio] Auto-downloading free official Factorio dedicated server from factorio.com (via WSL2)...'
-          );
+          onLog('[Factorio] Auto-downloading free official Factorio dedicated server from factorio.com (via WSL2)...');
           await this.streamDownloadToFile(FACTORIO_LINUX_HEADLESS_URL, archivePath, onLog, 'Factorio Server (WSL2)');
           onLog('[Factorio] Extracting Factorio server archive...');
           try {
@@ -2221,9 +2213,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
       throw new Error(`Game template "${template.name}" does not define a Native runtime.`);
     }
 
-    const serverDir = instance.externalDir
-      ? path.resolve(instance.externalDir)
-      : path.join(instanceDir, 'server');
+    const serverDir = instance.externalDir ? path.resolve(instance.externalDir) : path.join(instanceDir, 'server');
     fs.mkdirSync(serverDir, { recursive: true });
 
     let customLaunch: NativeLaunchPlan | null = null;
@@ -2305,10 +2295,14 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
             onLog('[Windrose] Synced R5/ServerDescription.json (ServerDescription_Persistent).');
           } else if (wrSync.action === 'healed') {
             windroseDeferredFirstBoot = true;
-            onLog('[Windrose] Removed broken legacy ServerDescription.json so Windrose can regenerate a valid config on boot.');
+            onLog(
+              '[Windrose] Removed broken legacy ServerDescription.json so Windrose can regenerate a valid config on boot.'
+            );
           } else {
             windroseDeferredFirstBoot = true;
-            onLog('[Windrose] First boot detected — Windrose will generate R5/ServerDescription.json and your Invite Code automatically.');
+            onLog(
+              '[Windrose] First boot detected — Windrose will generate R5/ServerDescription.json and your Invite Code automatically.'
+            );
           }
           customLaunch = buildWindroseNativeLaunchPlan(serverDir, instance);
         } else if (template.id === 'valheim') {
@@ -2373,9 +2367,7 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         firewallTargetExe = path.resolve(exePath);
       } else if (/^(?:cmd|powershell|pwsh|bash|sh|wsl|java)(?:\.exe)?$/i.test(baseName)) {
         const scopedJavaHome = customLaunch?.extraEnv?.JAVA_HOME ?? (isMinecraftGame ? env.JAVA_HOME : undefined);
-        const javaHomeBin = scopedJavaHome
-          ? path.join(scopedJavaHome, 'bin', isWin ? 'java.exe' : 'java')
-          : null;
+        const javaHomeBin = scopedJavaHome ? path.join(scopedJavaHome, 'bin', isWin ? 'java.exe' : 'java') : null;
         if (javaHomeBin && fs.existsSync(javaHomeBin)) {
           firewallTargetExe = path.resolve(javaHomeBin);
         } else {
@@ -2491,7 +2483,10 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           const managedEntry = this.processes.get(instance.id);
           if (managedEntry) managedEntry.windroseWatcher = undefined;
 
-          const wantDirect = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase() === 'direct';
+          const wantDirect =
+            String(instance.config.CONNECTION_MODE ?? 'invite')
+              .trim()
+              .toLowerCase() === 'direct';
           const wantPassword = Boolean(String(instance.config.SERVER_PASSWORD ?? '').trim());
           const wantCustomCode = String(instance.config.INVITE_CODE ?? '').trim();
           const wantName = String(instance.config.SERVER_NAME ?? instance.name).trim();

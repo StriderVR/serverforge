@@ -95,9 +95,7 @@ export class SteamMetadataService {
       fs.mkdirSync(path.dirname(this.cachePath), { recursive: true });
       const payload: DiskCacheFile = {
         version: 1,
-        entries: Object.fromEntries(
-          Array.from(this.cache.entries()).map(([appId, entry]) => [String(appId), entry])
-        ),
+        entries: Object.fromEntries(Array.from(this.cache.entries()).map(([appId, entry]) => [String(appId), entry])),
       };
       const tmpPath = `${this.cachePath}.tmp`;
       fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');

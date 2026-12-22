@@ -4,16 +4,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ServerInstance } from '@serverforge/shared';
 import { createServerForgeApp } from '../api/server.js';
-import {
-  canStopFromDiscord,
-  DiscordCommandHandler,
-  type DiscordActorContext,
-} from '../discord/discord-handlers.js';
+import { canStopFromDiscord, DiscordCommandHandler, type DiscordActorContext } from '../discord/discord-handlers.js';
 import { QueryService } from '../query/query-service.js';
-import {
-  detectModloaderVersionFromServerDir,
-  NativeProcessRuntimeAdapter,
-} from '../runtimes/native-runtime.js';
+import { detectModloaderVersionFromServerDir, NativeProcessRuntimeAdapter } from '../runtimes/native-runtime.js';
 import { GuardrailError } from '../services/orchestrator.js';
 import { computeSmartActiveCapacity } from '../services/telemetry-service.js';
 

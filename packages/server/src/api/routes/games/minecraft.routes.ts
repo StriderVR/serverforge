@@ -1,10 +1,7 @@
 import { RegenerateMinecraftWorldInputSchema } from '@serverforge/shared';
 import type { FastifyInstance } from 'fastify';
 import { parseMinecraftLoaderKind } from '../../../services/minecraft-loader-service.js';
-import {
-  inspectMinecraftWorld,
-  isMinecraftInstance,
-} from '../../../services/minecraft-properties-service.js';
+import { inspectMinecraftWorld, isMinecraftInstance } from '../../../services/minecraft-properties-service.js';
 import type { ApiContext } from '../../context.js';
 
 export function registerMinecraftRoutes(app: FastifyInstance, ctx: ApiContext): void {
@@ -76,14 +73,12 @@ export function registerMinecraftRoutes(app: FastifyInstance, ctx: ApiContext): 
     }
     const parsed = RegenerateMinecraftWorldInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid world regeneration options.' });
+      return reply
+        .status(400)
+        .send({ error: parsed.error.issues[0]?.message || 'Invalid world regeneration options.' });
     }
     try {
-      return await ctx.orchestrator.regenerateMinecraftWorld(
-        inst.id,
-        parsed.data,
-        req.authUser?.username || 'admin'
-      );
+      return await ctx.orchestrator.regenerateMinecraftWorld(inst.id, parsed.data, req.authUser?.username || 'admin');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to regenerate Minecraft world.';
       const isConflict =

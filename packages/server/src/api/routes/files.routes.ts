@@ -15,7 +15,9 @@ export function registerFilesRoutes(app: FastifyInstance, ctx: ApiContext): void
       const rootDir = ctx.orchestrator.getServerContentDir(inst);
       return ctx.fileService.listDirectory(rootDir, relPath);
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Failed to list files' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Failed to list files' });
     }
   });
 
@@ -28,7 +30,9 @@ export function registerFilesRoutes(app: FastifyInstance, ctx: ApiContext): void
       const rootDir = ctx.orchestrator.getServerContentDir(inst);
       return ctx.fileService.readTextFile(rootDir, relPath);
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Failed to read file' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Failed to read file' });
     }
   });
 
@@ -52,7 +56,9 @@ export function registerFilesRoutes(app: FastifyInstance, ctx: ApiContext): void
       });
       return saved;
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Failed to save file' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Failed to save file' });
     }
   });
 
@@ -73,7 +79,9 @@ export function registerFilesRoutes(app: FastifyInstance, ctx: ApiContext): void
       });
       return created;
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Failed to create directory' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Failed to create directory' });
     }
   });
 
@@ -106,7 +114,9 @@ export function registerFilesRoutes(app: FastifyInstance, ctx: ApiContext): void
       });
       return reply.status(201).send(entry);
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Upload failed' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Upload failed' });
     }
   });
 
@@ -124,7 +134,9 @@ export function registerFilesRoutes(app: FastifyInstance, ctx: ApiContext): void
       reply.header('Content-Length', String(info.sizeBytes));
       return reply.send(fs.createReadStream(info.filePath));
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Download failed' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Download failed' });
     }
   });
 
@@ -145,7 +157,9 @@ export function registerFilesRoutes(app: FastifyInstance, ctx: ApiContext): void
       });
       return result;
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Rename failed' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Rename failed' });
     }
   });
 
@@ -166,7 +180,9 @@ export function registerFilesRoutes(app: FastifyInstance, ctx: ApiContext): void
       });
       return { ok: true, ...result };
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Delete failed' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Delete failed' });
     }
   });
 }

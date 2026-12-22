@@ -13,13 +13,7 @@ interface PalworldLiveTabProps {
   onToast?: PushToastFn;
 }
 
-export function PalworldLiveTab({
-  instanceId,
-  isRunning,
-  onChanged,
-  onConfirm,
-  onToast,
-}: PalworldLiveTabProps) {
+export function PalworldLiveTab({ instanceId, isRunning, onChanged, onConfirm, onToast }: PalworldLiveTabProps) {
   const [live, setLive] = useState<PalworldLiveStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [broadcastMsg, setBroadcastMsg] = useState('');
@@ -151,12 +145,15 @@ export function PalworldLiveTab({
               <Users size={16} /> Palworld Live REST API Controls
             </h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Connected over local loopback <span className="mono">127.0.0.1:{live?.restPort ?? 8212}</span> (never exposed externally).
+              Connected over local loopback <span className="mono">127.0.0.1:{live?.restPort ?? 8212}</span> (never
+              exposed externally).
             </p>
           </div>
           <div className="btn-row">
             <span className={`badge ${live?.online ? 'badge-running' : 'badge-stopped'}`}>
-              {live?.online ? `REST Online${live.serverInfo?.version ? ` (v${live.serverInfo.version})` : ''}` : 'REST Offline'}
+              {live?.online
+                ? `REST Online${live.serverInfo?.version ? ` (v${live.serverInfo.version})` : ''}`
+                : 'REST Offline'}
             </span>
             <button type="button" className="btn btn-sm" onClick={() => void loadLive()} disabled={loading}>
               <RefreshCw size={14} /> Refresh
@@ -193,9 +190,7 @@ export function PalworldLiveTab({
             }}
             className="muted"
           >
-            {live?.online
-              ? 'No players currently connected.'
-              : 'Start the Palworld server to view connected players.'}
+            {live?.online ? 'No players currently connected.' : 'Start the Palworld server to view connected players.'}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -318,7 +313,8 @@ export function PalworldLiveTab({
                 disabled={!live?.online || busyAction !== null}
                 onClick={() => void handleShutdown()}
               >
-                <Power size={13} /> {busyAction === 'shutdown' ? 'Sending...' : `Save & Shut Down in ${shutdownSeconds}s`}
+                <Power size={13} />{' '}
+                {busyAction === 'shutdown' ? 'Sending...' : `Save & Shut Down in ${shutdownSeconds}s`}
               </button>
             </div>
           </div>

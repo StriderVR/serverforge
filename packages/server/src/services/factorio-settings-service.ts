@@ -292,17 +292,26 @@ function coerceSettingsFromRaw(
   const defaults = defaultSettingsForInstance(instance);
   const vis = raw.visibility && typeof raw.visibility === 'object' ? (raw.visibility as Record<string, unknown>) : {};
   const tags = Array.isArray(raw.tags)
-    ? raw.tags.filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean)
+    ? raw.tags
+        .filter((t): t is string => typeof t === 'string')
+        .map((t) => t.trim())
+        .filter(Boolean)
     : defaults.tags;
   const admins = Array.isArray(raw.admins)
-    ? raw.admins.filter((a): a is string => typeof a === 'string').map((a) => a.trim()).filter(Boolean)
+    ? raw.admins
+        .filter((a): a is string => typeof a === 'string')
+        .map((a) => a.trim())
+        .filter(Boolean)
     : defaults.admins;
 
   const settings = FactorioServerSettingsDataSchema.parse({
     name: typeof raw.name === 'string' ? raw.name : defaults.name,
     description: typeof raw.description === 'string' ? raw.description : defaults.description,
     tags,
-    max_players: typeof raw.max_players === 'number' && Number.isFinite(raw.max_players) ? Math.trunc(raw.max_players) : defaults.max_players,
+    max_players:
+      typeof raw.max_players === 'number' && Number.isFinite(raw.max_players)
+        ? Math.trunc(raw.max_players)
+        : defaults.max_players,
     visibility: {
       public: typeof vis.public === 'boolean' ? vis.public : defaults.visibility.public,
       lan: typeof vis.lan === 'boolean' ? vis.lan : defaults.visibility.lan,
@@ -313,7 +322,8 @@ function coerceSettingsFromRaw(
         ? raw.require_user_verification
         : defaults.require_user_verification,
     max_upload_in_kilobytes_per_second:
-      typeof raw.max_upload_in_kilobytes_per_second === 'number' && Number.isFinite(raw.max_upload_in_kilobytes_per_second)
+      typeof raw.max_upload_in_kilobytes_per_second === 'number' &&
+      Number.isFinite(raw.max_upload_in_kilobytes_per_second)
         ? Math.max(0, Math.trunc(raw.max_upload_in_kilobytes_per_second))
         : defaults.max_upload_in_kilobytes_per_second,
     auto_pause: typeof raw.auto_pause === 'boolean' ? raw.auto_pause : defaults.auto_pause,
@@ -330,9 +340,7 @@ function coerceSettingsFromRaw(
         ? Math.max(1, Math.trunc(raw.autosave_slots))
         : defaults.autosave_slots,
     autosave_only_on_server:
-      typeof raw.autosave_only_on_server === 'boolean'
-        ? raw.autosave_only_on_server
-        : defaults.autosave_only_on_server,
+      typeof raw.autosave_only_on_server === 'boolean' ? raw.autosave_only_on_server : defaults.autosave_only_on_server,
     non_blocking_saving:
       typeof raw.non_blocking_saving === 'boolean' ? raw.non_blocking_saving : defaults.non_blocking_saving,
     afk_autokick_interval:

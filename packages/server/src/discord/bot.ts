@@ -119,10 +119,7 @@ export interface VerifiedDiscordTokenInfo {
  */
 export function normalizeDiscordToken(raw: string): string {
   let token = raw.trim();
-  if (
-    (token.startsWith('"') && token.endsWith('"')) ||
-    (token.startsWith("'") && token.endsWith("'"))
-  ) {
+  if ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'"))) {
     token = token.slice(1, -1).trim();
   }
   if (/^bot\s+/i.test(token)) {
@@ -185,9 +182,7 @@ export async function verifyDiscordBotToken(
   }
 
   const botTag =
-    user.discriminator && user.discriminator !== '0'
-      ? `${user.username}#${user.discriminator}`
-      : user.username;
+    user.discriminator && user.discriminator !== '0' ? `${user.username}#${user.discriminator}` : user.username;
 
   let applicationId = user.id;
   try {
@@ -321,7 +316,12 @@ export function buildServerSlashCommands() {
             opt.setName('game').setDescription('Game template to deploy').setRequired(true).setAutocomplete(true)
           )
           .addStringOption((opt) =>
-            opt.setName('name').setDescription('Display name for the new server (2-50 chars)').setRequired(true).setMinLength(2).setMaxLength(50)
+            opt
+              .setName('name')
+              .setDescription('Display name for the new server (2-50 chars)')
+              .setRequired(true)
+              .setMinLength(2)
+              .setMaxLength(50)
           )
           .addStringOption((opt) =>
             opt
@@ -330,7 +330,11 @@ export function buildServerSlashCommands() {
               .setMaxLength(200)
           )
           .addNumberOption((opt) =>
-            opt.setName('ram_gb').setDescription('Optional memory cap in GB (subject to configured min/max limits)').setMinValue(1).setMaxValue(128)
+            opt
+              .setName('ram_gb')
+              .setDescription('Optional memory cap in GB (subject to configured min/max limits)')
+              .setMinValue(1)
+              .setMaxValue(128)
           )
           .addIntegerOption((opt) =>
             opt.setName('max_players').setDescription('Optional max players override').setMinValue(1).setMaxValue(200)
@@ -364,9 +368,7 @@ export function buildServerSlashCommands() {
           .addStringOption((opt) =>
             opt.setName('name').setDescription('Server to back up').setRequired(true).setAutocomplete(true)
           )
-          .addStringOption((opt) =>
-            opt.setName('note').setDescription('Optional backup label/note').setMaxLength(120)
-          )
+          .addStringOption((opt) => opt.setName('note').setDescription('Optional backup label/note').setMaxLength(120))
       )
       .addSubcommand((sub) =>
         sub
@@ -407,10 +409,7 @@ export function buildServerSlashCommands() {
 
 export function buildGuideActionRow(instanceId: string): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`sf:guide:${instanceId}`)
-      .setLabel('How to Connect')
-      .setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId(`sf:guide:${instanceId}`).setLabel('How to Connect').setStyle(ButtonStyle.Secondary)
   );
 }
 
@@ -420,10 +419,7 @@ export function buildServerActionRow(instanceId: string, includeGuide = true): A
       .setCustomId(`sf:extend:${instanceId}`)
       .setLabel('+30m Idle Grace')
       .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId(`sf:stop:${instanceId}`)
-      .setLabel('Save & Stop')
-      .setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId(`sf:stop:${instanceId}`).setLabel('Save & Stop').setStyle(ButtonStyle.Danger)
   );
   if (includeGuide) {
     row.addComponents(
@@ -572,9 +568,7 @@ export class DiscordBotService {
     let selectedGuildId = this.getEffectiveGuildId();
 
     if (this.client && this.connected) {
-      const cachedGuilds = Array.from(this.client.guilds.cache.values()).sort((a, b) =>
-        a.name.localeCompare(b.name)
-      );
+      const cachedGuilds = Array.from(this.client.guilds.cache.values()).sort((a, b) => a.name.localeCompare(b.name));
       for (const g of cachedGuilds) {
         guilds.push({
           id: g.id,
@@ -588,8 +582,7 @@ export class DiscordBotService {
         selectedGuildId = cachedGuilds[0].id;
       }
 
-      const activeGuild: Guild | undefined =
-        cachedGuilds.find((g) => g.id === selectedGuildId) ?? cachedGuilds[0];
+      const activeGuild: Guild | undefined = cachedGuilds.find((g) => g.id === selectedGuildId) ?? cachedGuilds[0];
 
       if (activeGuild) {
         selectedGuildId = activeGuild.id;
@@ -613,9 +606,7 @@ export class DiscordBotService {
             }
             const canSend = perms ? missingPermissions.length === 0 : true;
             const everyonePerms = everyoneRole ? ch.permissionsFor(everyoneRole) : null;
-            const everyoneCanSend = everyonePerms
-              ? everyonePerms.has(PermissionFlagsBits.SendMessages)
-              : undefined;
+            const everyoneCanSend = everyonePerms ? everyonePerms.has(PermissionFlagsBits.SendMessages) : undefined;
             list.push({
               id: ch.id,
               name: ch.name,
@@ -662,23 +653,15 @@ export class DiscordBotService {
       botId: this.botId,
       applicationId: effectiveAppId,
       inviteUrl: effectiveAppId ? buildBotInviteUrl(effectiveAppId) : null,
-      adminInviteUrl: effectiveAppId
-        ? buildBotInviteUrl(effectiveAppId, DISCORD_BOT_ADMIN_PERMISSIONS_BITMASK)
-        : null,
+      adminInviteUrl: effectiveAppId ? buildBotInviteUrl(effectiveAppId, DISCORD_BOT_ADMIN_PERMISSIONS_BITMASK) : null,
       lastError: this.lastError,
       selectedGuildId,
       guilds,
       channels,
       roles,
-      statusPanelActive: Boolean(
-        settings.discordStatusPanelChannelId && settings.discordStatusPanelMessageId
-      ),
-      adminPanelActive: Boolean(
-        this.getAdminChannelId() && settings.discordAdminPanelMessageId
-      ),
-      readOnlyStatusActive: Boolean(
-        settings.discordReadOnlyStatusChannelId && settings.discordReadOnlyStatusMessageId
-      ),
+      statusPanelActive: Boolean(settings.discordStatusPanelChannelId && settings.discordStatusPanelMessageId),
+      adminPanelActive: Boolean(this.getAdminChannelId() && settings.discordAdminPanelMessageId),
+      readOnlyStatusActive: Boolean(settings.discordReadOnlyStatusChannelId && settings.discordReadOnlyStatusMessageId),
     };
   }
 
@@ -1287,9 +1270,7 @@ export class DiscordBotService {
       }
 
       const cleanedLegacyCount =
-        options.cleanupLegacyCards !== false
-          ? await this.cleanupLegacyAdminLogCards(targetChannelId)
-          : 0;
+        options.cleanupLegacyCards !== false ? await this.cleanupLegacyAdminLogCards(targetChannelId) : 0;
 
       if (options.pageOverride !== undefined) {
         this.currentAdminHubPage = Math.max(0, options.pageOverride);
@@ -1557,10 +1538,7 @@ export class DiscordBotService {
   /**
    * Refreshes the unified Admin Control Hub when an instance's enabled feed category fires.
    */
-  async syncAdminServerSplashCard(
-    _instanceId: string,
-    noticeCategory: DiscordAdminFeedCategory
-  ): Promise<void> {
+  async syncAdminServerSplashCard(_instanceId: string, noticeCategory: DiscordAdminFeedCategory): Promise<void> {
     if (!this.client || !this.connected) return;
     if (!this.getAdminChannelId()) return;
     if (!this.isAdminFeedCategoryEnabled(noticeCategory)) return;
@@ -1571,9 +1549,7 @@ export class DiscordBotService {
    * Posts or refreshes the unified Admin Control Hub inside `#admin-logs` (cleaning up any legacy
    * per-server log cards). Called on Web UI sync, Admin Channel selection, and `/server admin-panel`.
    */
-  async syncAllAdminServerSplashCards(
-    options: { channelId?: string; repost?: boolean } = {}
-  ): Promise<{
+  async syncAllAdminServerSplashCards(options: { channelId?: string; repost?: boolean } = {}): Promise<{
     ok: true;
     channelId: string;
     messageId: string;
@@ -1765,7 +1741,8 @@ export class DiscordBotService {
     // Crash alerts -> Activity Logs + Admin Hub + standalone alert for Crash-Loop Halts (#191, #192, #239)
     this.orchestrator.on('instance:crash', async ({ instance, crash }) => {
       this.scheduleStatusPanelUpdate();
-      const headline = crash.analysis?.headline || crash.reason || `Exited unexpectedly (code ${crash.exitCode ?? '?'})`;
+      const headline =
+        crash.analysis?.headline || crash.reason || `Exited unexpectedly (code ${crash.exitCode ?? '?'})`;
       await this.recordAndSyncAdminLogCard({
         instanceId: instance.id,
         logCategory: 'crash',
@@ -1986,13 +1963,9 @@ export class DiscordBotService {
 
     const settings = this.db.getSettings(this.config.publicHost);
     const existingInstances = this.orchestrator.listInstances();
-    const existingSameGame = existingInstances.filter(
-      (i) => i.gameId === template.id && i.discordEnabled
-    );
+    const existingSameGame = existingInstances.filter((i) => i.gameId === template.id && i.discordEnabled);
     const ramConfig = buildDiscordRamDropdownOptions(template, settings);
-    const selectedRamGb = ramConfig.options.some((o) => o.gb === draft.ramGb)
-      ? draft.ramGb
-      : ramConfig.defaultGb;
+    const selectedRamGb = ramConfig.options.some((o) => o.gb === draft.ramGb) ? draft.ramGb : ramConfig.defaultGb;
     draft.ramGb = selectedRamGb;
 
     const runningCount = this.orchestrator.getRunningCount();
@@ -2023,9 +1996,7 @@ export class DiscordBotService {
         self_service_disabled: 'Self-service creation is set to Admin approval',
         non_allowed_role: 'Your role requires Admin approval',
       };
-      descLines.push(
-        `⏳ **Admin Approval Required:** ${reasonLabels[perm.reason] ?? perm.reason}.`
-      );
+      descLines.push(`⏳ **Admin Approval Required:** ${reasonLabels[perm.reason] ?? perm.reason}.`);
     } else {
       descLines.push(
         `⚡ **Instant Deploy & Auto-Boot:** Ready to install and boot immediately with **${selectedRamGb} GB RAM**.`
@@ -2037,7 +2008,11 @@ export class DiscordBotService {
       .setDescription(descLines.join('\n\n'))
       .setColor(needsApproval ? 0xf59e0b : 0x10b981)
       .addFields(
-        { name: 'Selected RAM', value: `**${selectedRamGb} GB** (Allowed: ${ramConfig.minGb}–${ramConfig.maxGb} GB)`, inline: true },
+        {
+          name: 'Selected RAM',
+          value: `**${selectedRamGb} GB** (Allowed: ${ramConfig.minGb}–${ramConfig.maxGb} GB)`,
+          inline: true,
+        },
         { name: 'Game Default', value: `${template.resources.recommendedRamGb} GB`, inline: true }
       )
       .setFooter({ text: 'Pick RAM below, then click Name & Deploy to finish.' })
@@ -2066,9 +2041,7 @@ export class DiscordBotService {
     }
     actionButtons.push({
       customId: `sf:create_name_modal:${draft.id}`,
-      label: needsApproval
-        ? `⏳ Name & Request (${selectedRamGb} GB)`
-        : `⚡ Name & Deploy (${selectedRamGb} GB)`,
+      label: needsApproval ? `⏳ Name & Request (${selectedRamGb} GB)` : `⚡ Name & Deploy (${selectedRamGb} GB)`,
       style: 'primary',
     });
     actionButtons.push({
@@ -2111,8 +2084,16 @@ export class DiscordBotService {
         new ActionRowBuilder<TextInputBuilder>().addComponents(
           new TextInputBuilder()
             .setCustomId('modpack')
-            .setLabel(gameId === 'minecraft-curseforge' ? 'Modpack (Name, Shorthand like ATM10, or URL)' : 'Modrinth Modpack Slug or ID')
-            .setPlaceholder(gameId === 'minecraft-curseforge' ? 'e.g. ATM10, Prominence II, or CurseForge URL' : 'e.g. fabulously-optimized')
+            .setLabel(
+              gameId === 'minecraft-curseforge'
+                ? 'Modpack (Name, Shorthand like ATM10, or URL)'
+                : 'Modrinth Modpack Slug or ID'
+            )
+            .setPlaceholder(
+              gameId === 'minecraft-curseforge'
+                ? 'e.g. ATM10, Prominence II, or CurseForge URL'
+                : 'e.g. fabulously-optimized'
+            )
             .setStyle(TextInputStyle.Short)
             .setRequired(true)
             .setMaxLength(200)
@@ -2621,7 +2602,10 @@ export class DiscordBotService {
           ramRecommendation = null;
         }
       } else if (tab === 'console') {
-        consoleLines = this.orchestrator.logs.getLines(inst.id).slice(-80).map((e) => e.line);
+        consoleLines = this.orchestrator.logs
+          .getLines(inst.id)
+          .slice(-80)
+          .map((e) => e.line);
       } else if (tab === 'controls' && (inst.status === 'stopped' || inst.status === 'error')) {
         try {
           garbageScan = this.orchestrator.scanCrashGarbage(inst.id);
@@ -2792,16 +2776,19 @@ export class DiscordBotService {
             notice = `**${inst.name}** is already stopped.`;
             noticeTone = 'info';
           } else {
-            await this.orchestrator.stopInstance(inst.id, actor.username, 'discord', 'Stopped via Discord Admin Inspector');
+            await this.orchestrator.stopInstance(
+              inst.id,
+              actor.username,
+              'discord',
+              'Stopped via Discord Admin Inspector'
+            );
             notice = `Saved world and stopped **${inst.name}**.`;
             noticeTone = 'success';
           }
         } else if (act === 'backup') {
           const outcome = await this.handler.handleBackup(actor, inst.id);
           const sizeField = outcome.fields?.find((f) => f.name === 'Size')?.value;
-          notice = outcome.ok
-            ? `Backup saved${sizeField ? ` (${sizeField})` : ''}!`
-            : outcome.description;
+          notice = outcome.ok ? `Backup saved${sizeField ? ` (${sizeField})` : ''}!` : outcome.description;
           noticeTone = outcome.ok ? 'success' : 'error';
         } else if (act === 'permanent') {
           const outcome = this.handler.handleMakePermanent(actor, inst.id);
@@ -2821,12 +2808,7 @@ export class DiscordBotService {
           const res = this.handler.toggleInstanceDiscordRestriction(actor, inst.id);
           notice = res.message;
           noticeTone = res.ok ? 'success' : 'error';
-        } else if (
-          act === 'unflag' ||
-          act === 'restart_unflag' ||
-          act === 'stop_unflag' ||
-          act === 'restrict_unflag'
-        ) {
+        } else if (act === 'unflag' || act === 'restart_unflag' || act === 'stop_unflag' || act === 'restrict_unflag') {
           const flagAction =
             act === 'unflag'
               ? 'unflag'
@@ -2907,7 +2889,7 @@ export class DiscordBotService {
           ? action === 'admin_appr_approve'
             ? `Approved and created **${res.request?.serverName ?? 'server'}**.`
             : `Denied request for **${res.request?.serverName ?? 'server'}**.`
-          : res.error ?? 'Failed to resolve request.',
+          : (res.error ?? 'Failed to resolve request.'),
         res.ok ? 'success' : 'error'
       );
       await interaction.editReply({
@@ -2922,9 +2904,7 @@ export class DiscordBotService {
       const settings = this.db.getSettings(this.config.publicHost);
       if (!hasAnyDiscordInteractionAccess(actor, settings)) {
         await interaction.reply({
-          embeds: [
-            this.buildEmbed(buildPermissionDeniedOutcome('interact', 'refresh the Game Server Hub', settings)),
-          ],
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('interact', 'refresh the Game Server Hub', settings))],
           ephemeral: true,
         });
         return;
@@ -2956,9 +2936,7 @@ export class DiscordBotService {
       if (!hasDiscordServerCardAccess(actor, settings)) {
         await interaction.reply({
           embeds: [
-            this.buildEmbed(
-              buildPermissionDeniedOutcome('server_card', 'launch or view existing servers', settings)
-            ),
+            this.buildEmbed(buildPermissionDeniedOutcome('server_card', 'launch or view existing servers', settings)),
           ],
           ephemeral: true,
         });
@@ -2974,9 +2952,7 @@ export class DiscordBotService {
       if (!hasDiscordServerCardAccess(actor, settings)) {
         await interaction.reply({
           embeds: [
-            this.buildEmbed(
-              buildPermissionDeniedOutcome('server_card', 'launch or view existing servers', settings)
-            ),
+            this.buildEmbed(buildPermissionDeniedOutcome('server_card', 'launch or view existing servers', settings)),
           ],
           ephemeral: true,
         });
@@ -3080,9 +3056,7 @@ export class DiscordBotService {
       await interaction.update(this.buildServerCardReply(bootingCard));
       const outcome = await this.handler.handleStart(actor, targetId);
       const finalCard = this.handler.buildServerCardPayload(actor, targetId, {
-        notice: outcome.ok
-          ? `Online! Copy the join address above or click **How to Connect**.`
-          : outcome.description,
+        notice: outcome.ok ? `Online! Copy the join address above or click **How to Connect**.` : outcome.description,
         noticeTone: outcome.ok ? 'success' : 'error',
       });
       await interaction.editReply(this.buildServerCardReply(finalCard));
@@ -3211,9 +3185,7 @@ export class DiscordBotService {
       if (!hasAnyDiscordInteractionAccess(actor, settings)) {
         await interaction.reply({
           embeds: [
-            this.buildEmbed(
-              buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)
-            ),
+            this.buildEmbed(buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)),
           ],
           ephemeral: true,
         });
@@ -3234,9 +3206,7 @@ export class DiscordBotService {
       const settings = this.db.getSettings(this.config.publicHost);
       if (!hasAnyDiscordInteractionAccess(actor, settings)) {
         await interaction.reply({
-          embeds: [
-            this.buildEmbed(buildPermissionDeniedOutcome('interact', 'refresh server controls', settings)),
-          ],
+          embeds: [this.buildEmbed(buildPermissionDeniedOutcome('interact', 'refresh server controls', settings))],
           ephemeral: true,
         });
         return;
@@ -3266,9 +3236,7 @@ export class DiscordBotService {
       const outcome = await this.handler.handleBackup(actor, targetId);
       const sizeField = outcome.fields?.find((f) => f.name === 'Size')?.value;
       const card = this.handler.buildServerCardPayload(actor, targetId, {
-        notice: outcome.ok
-          ? `Backup saved${sizeField ? ` (${sizeField})` : ''}!`
-          : outcome.description,
+        notice: outcome.ok ? `Backup saved${sizeField ? ` (${sizeField})` : ''}!` : outcome.description,
         noticeTone: outcome.ok ? 'success' : 'error',
       });
       await interaction.editReply(this.buildServerCardReply(card));
@@ -3400,10 +3368,7 @@ export class DiscordBotService {
     }
 
     if (
-      (action === 'flag_restart' ||
-        action === 'flag_stop' ||
-        action === 'flag_restrict' ||
-        action === 'flag_unflag') &&
+      (action === 'flag_restart' || action === 'flag_stop' || action === 'flag_restrict' || action === 'flag_unflag') &&
       targetId
     ) {
       const settings = this.db.getSettings(this.config.publicHost);
@@ -3496,9 +3461,7 @@ export class DiscordBotService {
       if (!hasAnyDiscordInteractionAccess(actor, settings)) {
         await interaction.reply({
           embeds: [
-            this.buildEmbed(
-              buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)
-            ),
+            this.buildEmbed(buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)),
           ],
           ephemeral: true,
         });
@@ -3796,9 +3759,7 @@ export class DiscordBotService {
       if (!hasAnyDiscordInteractionAccess(actor, settings)) {
         await interaction.reply({
           embeds: [
-            this.buildEmbed(
-              buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)
-            ),
+            this.buildEmbed(buildPermissionDeniedOutcome('interact', 'view server connection guides', settings)),
           ],
           ephemeral: true,
         });

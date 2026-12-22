@@ -198,7 +198,14 @@ describe('Native SteamCMD & Factorio Auto-Provisioning (Issues #38, #39, #40, #4
     const plan = buildSatisfactoryNativeLaunchPlan(serverDir, inst, 'win32');
     expect(plan).not.toBeNull();
     expect(plan!.exe).toBe(directExe);
-    expect(plan!.args).toEqual(['FactoryGame', '-Port=7780', '-ReliablePort=8888', '-multihome=0.0.0.0', '-log', '-unattended']);
+    expect(plan!.args).toEqual([
+      'FactoryGame',
+      '-Port=7780',
+      '-ReliablePort=8888',
+      '-multihome=0.0.0.0',
+      '-log',
+      '-unattended',
+    ]);
 
     const customInst = makeInstance({
       gameId: 'satisfactory',
@@ -206,7 +213,14 @@ describe('Native SteamCMD & Factorio Auto-Provisioning (Issues #38, #39, #40, #4
     });
     const customPlan = buildSatisfactoryNativeLaunchPlan(serverDir, customInst, 'win32');
     expect(customPlan).not.toBeNull();
-    expect(customPlan!.args).toEqual(['FactoryGame', '-Port=27777', '-ReliablePort=25577', '-multihome=0.0.0.0', '-log', '-unattended']);
+    expect(customPlan!.args).toEqual([
+      'FactoryGame',
+      '-Port=27777',
+      '-ReliablePort=25577',
+      '-multihome=0.0.0.0',
+      '-log',
+      '-unattended',
+    ]);
   });
 
   it('writes PalWorldSettings.ini preserving custom gameplay rates and launches PalServer-Win64-Shipping-Cmd.exe (Issue #40)', () => {
@@ -391,7 +405,13 @@ describe('Native SteamCMD & Factorio Auto-Provisioning (Issues #38, #39, #40, #4
     }) as unknown as typeof fetch;
 
     const serverDirZip = makeTempDir('sf-fac-srv-zip-');
-    const zipAdapter = new NativeProcessRuntimeAdapter(toolsDir, new QueryService(), undefined, () => ({}), mockFetchWin);
+    const zipAdapter = new NativeProcessRuntimeAdapter(
+      toolsDir,
+      new QueryService(),
+      undefined,
+      () => ({}),
+      mockFetchWin
+    );
     const zipPlan = await zipAdapter.prepareFactorioServer(
       makeInstance({
         ...inst,
@@ -646,7 +666,13 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
       serverDirDirect,
       () => {},
       undefined,
-      { platform: 'win32', skipRegistry: true, skipDefaultWindowsScan: true, wslAvailableOverride: false, skipCreateSaveExec: true }
+      {
+        platform: 'win32',
+        skipRegistry: true,
+        skipDefaultWindowsScan: true,
+        wslAvailableOverride: false,
+        skipCreateSaveExec: true,
+      }
     );
     expect(directPlan.exe).toBe(directExe);
 
@@ -680,7 +706,13 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
       serverDirExp,
       () => {},
       undefined,
-      { platform: 'win32', skipRegistry: true, skipDefaultWindowsScan: true, wslAvailableOverride: false, skipCreateSaveExec: true }
+      {
+        platform: 'win32',
+        skipRegistry: true,
+        skipDefaultWindowsScan: true,
+        wslAvailableOverride: false,
+        skipCreateSaveExec: true,
+      }
     );
     expect(downloadedUrl).toBe(
       'https://www.factorio.com/get-download/stable/expansion/win64-manual?username=astronaut&token=space-tok'
@@ -855,7 +887,8 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     // 1. probeWslStatus detects engine_ready_no_distro when WSL2 is enabled with 0 distros
     // (including Windows 11's normal hint mentioning "wsl --install <Distro>", which must NOT trip WSL_DISABLED_RE)
     const execNoDistro: WslExecFn = async (_cmd, args) => {
-      if (args.includes('-e')) return { exitCode: 1, stdout: '', stderr: 'Windows Subsystem for Linux has no installed distributions.' };
+      if (args.includes('-e'))
+        return { exitCode: 1, stdout: '', stderr: 'Windows Subsystem for Linux has no installed distributions.' };
       if (args.includes('--status')) {
         return {
           exitCode: 0,
@@ -864,7 +897,8 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
           stderr: '',
         };
       }
-      if (args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      if (args.includes('--version'))
+        return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
       return { exitCode: 1, stdout: '', stderr: '' };
     };
     const noDistroStatus = await probeWslStatus({ platform: 'win32', execWsl: execNoDistro });
@@ -889,7 +923,11 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     // 1b. Default Version: 1 without a WSL2 kernel still requires enabling WSL2
     const execWsl1Only: WslExecFn = async (_cmd, args) => {
       if (args.includes('--status')) {
-        return { exitCode: 0, stdout: 'Default Version: 1\nWindows Subsystem for Linux has no installed distributions.', stderr: '' };
+        return {
+          exitCode: 0,
+          stdout: 'Default Version: 1\nWindows Subsystem for Linux has no installed distributions.',
+          stderr: '',
+        };
       }
       return { exitCode: 1, stdout: '', stderr: '' };
     };
@@ -923,7 +961,11 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     // 2. probeWslStatus detects needs_enable when Virtual Machine Platform is disabled
     const execDisabled: WslExecFn = async (_cmd, args) => {
       if (args.includes('--status')) {
-        return { exitCode: 1, stdout: 'Please enable the Virtual Machine Platform Windows feature (0x80370102).', stderr: '' };
+        return {
+          exitCode: 1,
+          stdout: 'Please enable the Virtual Machine Platform Windows feature (0x80370102).',
+          stderr: '',
+        };
       }
       return { exitCode: 1, stdout: '', stderr: 'not enabled' };
     };
@@ -970,7 +1012,8 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
         return { exitCode: 0, stdout: '', stderr: '' };
       }
       if (args.includes('--status')) return { exitCode: 0, stdout: 'Default Version: 2', stderr: '' };
-      if (args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      if (args.includes('--version'))
+        return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
       return { exitCode: 1, stdout: '', stderr: 'no distro' };
     };
 
@@ -997,20 +1040,29 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
     fs.mkdirSync(path.join(facDir, 'mods'), { recursive: true });
     fs.writeFileSync(
       path.join(facDir, 'mods', 'mod-list.json'),
-      JSON.stringify({ mods: [{ name: 'base', enabled: true }, { name: 'my-custom-mod', enabled: true }] }),
+      JSON.stringify({
+        mods: [
+          { name: 'base', enabled: true },
+          { name: 'my-custom-mod', enabled: true },
+        ],
+      }),
       'utf8'
     );
     syncFactorioHeadlessModList(facDir, 'alpha');
-    const alphaMods = (JSON.parse(fs.readFileSync(path.join(facDir, 'mods', 'mod-list.json'), 'utf8')) as {
-      mods: Array<{ name: string; enabled: boolean }>;
-    }).mods;
+    const alphaMods = (
+      JSON.parse(fs.readFileSync(path.join(facDir, 'mods', 'mod-list.json'), 'utf8')) as {
+        mods: Array<{ name: string; enabled: boolean }>;
+      }
+    ).mods;
     expect(alphaMods.find((m) => m.name === 'space-age')?.enabled).toBe(false);
     expect(alphaMods.find((m) => m.name === 'my-custom-mod')?.enabled).toBe(true);
 
     syncFactorioHeadlessModList(facDir, 'expansion');
-    const expMods = (JSON.parse(fs.readFileSync(path.join(facDir, 'mods', 'mod-list.json'), 'utf8')) as {
-      mods: Array<{ name: string; enabled: boolean }>;
-    }).mods;
+    const expMods = (
+      JSON.parse(fs.readFileSync(path.join(facDir, 'mods', 'mod-list.json'), 'utf8')) as {
+        mods: Array<{ name: string; enabled: boolean }>;
+      }
+    ).mods;
     expect(expMods.find((m) => m.name === 'space-age')?.enabled).toBe(true);
     expect(expMods.find((m) => m.name === 'quality')?.enabled).toBe(true);
     expect(expMods.find((m) => m.name === 'my-custom-mod')?.enabled).toBe(true);
@@ -1054,7 +1106,8 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1456265645
         return { exitCode: 0, stdout: 'Windows Subsystem for Linux installed.', stderr: '' };
       }
       if (enabled && args.includes('--status')) return { exitCode: 0, stdout: 'Default Version: 2', stderr: '' };
-      if (enabled && args.includes('--version')) return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
+      if (enabled && args.includes('--version'))
+        return { exitCode: 0, stdout: 'WSL version: 2.4.10.0\nKernel version: 5.15.167.4-1', stderr: '' };
       return { exitCode: 1, stdout: '', stderr: 'not enabled' };
     };
 

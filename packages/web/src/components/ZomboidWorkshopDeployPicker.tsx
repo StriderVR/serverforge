@@ -26,15 +26,15 @@ interface ZomboidWorkshopDeployPickerProps {
   mods: ZomboidWorkshopModEntry[];
   modFormat: ZomboidModFormat;
   mapsInput: string;
-  onChange: (next: {
-    mods: ZomboidWorkshopModEntry[];
-    modFormat: ZomboidModFormat;
-    mapsInput: string;
-  }) => void;
+  onChange: (next: { mods: ZomboidWorkshopModEntry[]; modFormat: ZomboidModFormat; mapsInput: string }) => void;
 }
 
 function normalizeModIdClient(raw: string): string {
-  return raw.replace(/[\r\n]/g, '').trim().replace(/^\\+/, '').trim();
+  return raw
+    .replace(/[\r\n]/g, '')
+    .trim()
+    .replace(/^\\+/, '')
+    .trim();
 }
 
 export function buildZomboidWorkshopConfigPatch(
@@ -154,9 +154,7 @@ export function ZomboidWorkshopDeployPicker({
       const nextMods = [...mods, ...additions];
       const discoveredMaps = additions.flatMap((a) => a.mapFolders);
       const nextMaps =
-        discoveredMaps.length > 0
-          ? Array.from(new Set([...parsedMaps, ...discoveredMaps])).join(';')
-          : mapsInput;
+        discoveredMaps.length > 0 ? Array.from(new Set([...parsedMaps, ...discoveredMaps])).join(';') : mapsInput;
 
       onChange({ mods: nextMods, modFormat, mapsInput: nextMaps });
       setWorkshopInput('');
@@ -208,10 +206,7 @@ export function ZomboidWorkshopDeployPicker({
   };
 
   const addManualSubMod = (workshopId: string) => {
-    const tokens = (manualSubInputs[workshopId] ?? '')
-      .split(/[;,]/)
-      .map(normalizeModIdClient)
-      .filter(Boolean);
+    const tokens = (manualSubInputs[workshopId] ?? '').split(/[;,]/).map(normalizeModIdClient).filter(Boolean);
     if (tokens.length === 0) return;
     onChange({
       mods: mods.map((m) => {
@@ -248,14 +243,22 @@ export function ZomboidWorkshopDeployPicker({
         gap: 12,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+      >
         <div>
           <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Package size={15} /> Steam Workshop Collection &amp; Mod Importer
           </strong>
           <p className="muted" style={{ margin: '3px 0 0', fontSize: 12 }}>
-            Paste any public Steam Workshop <strong>Collection URL/ID</strong> or individual{' '}
-            <strong>Mod URL/ID</strong> — zero Steam API key required.
+            Paste any public Steam Workshop <strong>Collection URL/ID</strong> or individual <strong>Mod URL/ID</strong>{' '}
+            — zero Steam API key required.
           </p>
         </div>
         <a
@@ -268,7 +271,11 @@ export function ZomboidWorkshopDeployPicker({
         </a>
       </div>
 
-      {error && <div className="alert alert-danger" style={{ margin: 0 }}>{error}</div>}
+      {error && (
+        <div className="alert alert-danger" style={{ margin: 0 }}>
+          {error}
+        </div>
+      )}
       {notice && (
         <div className="alert alert-info" style={{ margin: 0, fontSize: 12 }}>
           {notice}
@@ -303,7 +310,9 @@ export function ZomboidWorkshopDeployPicker({
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="muted" style={{ fontSize: 12 }}>INI Format:</span>
+          <span className="muted" style={{ fontSize: 12 }}>
+            INI Format:
+          </span>
           <div
             role="group"
             aria-label="Project Zomboid INI Format"
@@ -353,8 +362,7 @@ export function ZomboidWorkshopDeployPicker({
             {missingCount} mod{missingCount === 1 ? ' has' : 's have'} no Mod ID in Steam&apos;s description.
           </strong>{' '}
           Type the Mod ID inline below, or click <strong>Deploy &amp; Boot Now</strong> anyway and use{' '}
-          <em>Fetch Missing via SteamCMD</em> inside <strong>Manage → Steam Workshop Mods</strong> right after
-          deploy.
+          <em>Fetch Missing via SteamCMD</em> inside <strong>Manage → Steam Workshop Mods</strong> right after deploy.
         </div>
       )}
 
@@ -434,9 +442,7 @@ export function ZomboidWorkshopDeployPicker({
                         style={{ flex: '1 1 200px', fontSize: 12, padding: '5px 8px' }}
                         placeholder="Optional: type Mod ID now (or fetch via SteamCMD after deploy)..."
                         value={manualSubInputs[mod.workshopId] ?? ''}
-                        onChange={(e) =>
-                          setManualSubInputs((prev) => ({ ...prev, [mod.workshopId]: e.target.value }))
-                        }
+                        onChange={(e) => setManualSubInputs((prev) => ({ ...prev, [mod.workshopId]: e.target.value }))}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();

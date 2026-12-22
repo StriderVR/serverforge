@@ -239,7 +239,9 @@ export class PalworldSavesService {
       throw new Error('Uploaded Palworld save ZIP archive is empty.');
     }
     if (zipBuffer.length > MAX_PALWORLD_ZIP_BYTES) {
-      throw new Error(`ZIP archive exceeds the maximum allowed size (${Math.round(MAX_PALWORLD_ZIP_BYTES / (1024 * 1024))} MB).`);
+      throw new Error(
+        `ZIP archive exceeds the maximum allowed size (${Math.round(MAX_PALWORLD_ZIP_BYTES / (1024 * 1024))} MB).`
+      );
     }
 
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-palworld-import-'));

@@ -139,7 +139,10 @@ export const GameTemplateSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   name: z.string().min(1),
   shortName: z.string().min(1).max(24),
-  group: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  group: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]*$/)
+    .optional(),
   groupName: z.string().min(1).optional(),
   groupDescription: z.string().min(1).optional(),
   variantLabel: z.string().min(1).optional(),
@@ -227,9 +230,7 @@ export function formatCategoryFallbackLabel(category: GameTemplate['category']):
  * Resolves the effective display genres for a game template (prefers dynamic
  * Steam Store genres or explicit YAML `genres`, falling back to `category`).
  */
-export function resolveTemplateGenres(
-  template: Pick<GameTemplate, 'genres' | 'category'>
-): string[] {
+export function resolveTemplateGenres(template: Pick<GameTemplate, 'genres' | 'category'>): string[] {
   const list = (template.genres ?? []).map((g) => g.trim()).filter(Boolean);
   if (list.length > 0) {
     return Array.from(new Set(list));

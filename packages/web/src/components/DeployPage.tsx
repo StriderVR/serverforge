@@ -34,10 +34,7 @@ import { CurseForgeBrowser, type SelectedCurseForgePack } from './CurseForgeBrow
 import { DockerSetupCard } from './DockerSetupCard';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import { ModrinthBrowser, type SelectedModrinthPack } from './ModrinthBrowser';
-import {
-  ZomboidWorkshopDeployPicker,
-  buildZomboidWorkshopConfigPatch,
-} from './ZomboidWorkshopDeployPicker';
+import { ZomboidWorkshopDeployPicker, buildZomboidWorkshopConfigPatch } from './ZomboidWorkshopDeployPicker';
 
 interface DeployPageProps {
   catalog: GameTemplate[];
@@ -53,11 +50,7 @@ const FACTORIO_HIDDEN_FROM_MAIN_GRID = new Set([
   'FACTORIO_USERNAME',
   'FACTORIO_TOKEN',
 ]);
-const FACTORIO_ADVANCED_FIELDS = new Set([
-  'FACTORIO_SOURCE',
-  'FACTORIO_USERNAME',
-  'FACTORIO_TOKEN',
-]);
+const FACTORIO_ADVANCED_FIELDS = new Set(['FACTORIO_SOURCE', 'FACTORIO_USERNAME', 'FACTORIO_TOKEN']);
 const ZOMBOID_HIDDEN_FROM_MAIN_GRID = new Set(['WORKSHOP_ITEMS', 'MOD_IDS']);
 
 function formatMbLimit(mb: number): string {
@@ -145,8 +138,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   }, [tiles, searchQuery, categoryFilter]);
 
   const selected = catalog.find((t) => t.id === selectedId) ?? tiles[0]?.variants[0] ?? catalog[0] ?? null;
-  const activeTile =
-    tiles.find((tile) => tile.variants.some((v) => v.id === selected?.id)) ?? tiles[0] ?? null;
+  const activeTile = tiles.find((tile) => tile.variants.some((v) => v.id === selected?.id)) ?? tiles[0] ?? null;
 
   const [name, setName] = useState('');
   const [defaultRuntimeSetting, setDefaultRuntimeSetting] = useState<RuntimeKind>('docker');
@@ -172,7 +164,9 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
   const [maxModpackUploadMb, setMaxModpackUploadMb] = useState<number>(2048);
   const [stagedModpack, setStagedModpack] = useState<StagedModpackUploadResult | null>(null);
   const [modpackUploading, setModpackUploading] = useState(false);
-  const [modpackProgress, setModpackProgress] = useState<{ loaded: number; total: number; percent: number } | null>(null);
+  const [modpackProgress, setModpackProgress] = useState<{ loaded: number; total: number; percent: number } | null>(
+    null
+  );
   const [modpackDragOver, setModpackDragOver] = useState(false);
   const [modpackError, setModpackError] = useState<string | null>(null);
   const customPackInputRef = useRef<HTMLInputElement | null>(null);
@@ -437,7 +431,10 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
       }
       setStagedModpack(result);
 
-      const cleanPackName = result.filename.replace(/\.zip$/i, '').replace(/[_-]+/g, ' ').trim();
+      const cleanPackName = result.filename
+        .replace(/\.zip$/i, '')
+        .replace(/[_-]+/g, ' ')
+        .trim();
       if (cleanPackName) {
         setName((prev) => (!prev.trim() || prev === lastAutoNameRef.current ? cleanPackName.slice(0, 56) : prev));
       }
@@ -495,10 +492,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
       // If Factorio needs a one-time Windows WSL2 enablement (or reboot) and ServerForge is not elevated,
       // open the server page cleanly in STOPPED state with the single-click setup card instead of flashing ERROR.
       const factorioWaitingForOneTimeSetup = Boolean(
-        isFactorioNative &&
-          factorioReadiness &&
-          !factorioReadiness.ready &&
-          !factorioReadiness.canAutoEnableSilently
+        isFactorioNative && factorioReadiness && !factorioReadiness.ready && !factorioReadiness.canAutoEnableSilently
       );
       // If Docker is missing or waiting for WSL2/reboot, create the server stopped so the setup card handles it cleanly.
       const dockerWaitingForSetup = Boolean(
@@ -556,7 +550,8 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
         <div>
           <h1>One-Click Deploy</h1>
           <p className="page-subtitle">
-            Choose any game from your catalog to run locally on this server PC. Ports are automatically allocated without conflicts.
+            Choose any game from your catalog to run locally on this server PC. Ports are automatically allocated
+            without conflicts.
           </p>
         </div>
       </header>
@@ -622,11 +617,7 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                   role="option"
                   aria-selected={isSelected}
                   className={`deploy-rail-item ${isSelected ? 'selected' : ''}`}
-                  style={
-                    tile.accentColor
-                      ? ({ '--tile-accent': tile.accentColor } as React.CSSProperties)
-                      : undefined
-                  }
+                  style={tile.accentColor ? ({ '--tile-accent': tile.accentColor } as React.CSSProperties) : undefined}
                   onClick={() => {
                     if (!isSelected) {
                       setSelectedId(tile.variants[0].id);
@@ -707,7 +698,10 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                 <p className="deploy-hero-desc">{selected.description}</p>
                 <div className="deploy-hero-chips tabular">
                   <span>
-                    RAM: <strong>{selected.resources.minRamGb}–{selected.resources.recommendedRamGb} GB</strong>
+                    RAM:{' '}
+                    <strong>
+                      {selected.resources.minRamGb}–{selected.resources.recommendedRamGb} GB
+                    </strong>
                   </span>
                   <span>•</span>
                   <span>
@@ -725,328 +719,379 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
             </div>
 
             <div className="panel-body">
-            {error && <div className="alert alert-error">{error}</div>}
+              {error && <div className="alert alert-error">{error}</div>}
 
-            {activeTile.variants.length > 1 && (
-              <div className="edition-switcher-wrap" role="radiogroup" aria-label={`${activeTile.name} Server Edition`}>
-                <div className="edition-switcher-label">
-                  <Layers size={14} />
-                  <span>Server Edition</span>
-                </div>
-                <div className="edition-switcher">
-                  {activeTile.variants.map((variant) => {
-                    const isActive = selected.id === variant.id;
-                    return (
-                      <button
-                        key={variant.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={isActive}
-                        className={`edition-option ${isActive ? 'selected' : ''}`}
-                        onClick={() => setSelectedId(variant.id)}
-                      >
-                        <div className="edition-option-head">
-                          <span className="edition-option-title">{variant.variantLabel ?? variant.name}</span>
-                          <span className="edition-option-ram tabular">Min {variant.resources.minRamGb} GB</span>
-                        </div>
-                        <span className="edition-option-desc">
-                          {variant.variantDescription ?? variant.description}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {selected.id === 'project-zomboid' && (
-              <>
+              {activeTile.variants.length > 1 && (
                 <div
                   className="edition-switcher-wrap"
                   role="radiogroup"
-                  aria-label="Project Zomboid Server Edition"
+                  aria-label={`${activeTile.name} Server Edition`}
                 >
                   <div className="edition-switcher-label">
                     <Layers size={14} />
                     <span>Server Edition</span>
                   </div>
                   <div className="edition-switcher">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={zomboidEdition === 'vanilla'}
-                      className={`edition-option ${zomboidEdition === 'vanilla' ? 'selected' : ''}`}
-                      onClick={() => handleZomboidEditionChange('vanilla')}
-                    >
-                      <div className="edition-option-head">
-                        <span className="edition-option-title">Vanilla</span>
-                        <span className="edition-option-ram tabular">Min 6 GB</span>
-                      </div>
-                      <span className="edition-option-desc">
-                        Clean vanilla Knox County dedicated server. You can still add Steam Workshop mods anytime later
-                        in Manage → Steam Workshop Mods.
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={zomboidEdition === 'modded'}
-                      className={`edition-option ${zomboidEdition === 'modded' ? 'selected' : ''}`}
-                      onClick={() => handleZomboidEditionChange('modded')}
-                    >
-                      <div className="edition-option-head">
-                        <span className="edition-option-title">Steam Workshop (Modded)</span>
-                        <span className="edition-option-ram tabular">Rec 10 GB</span>
-                      </div>
-                      <span className="edition-option-desc">
-                        Paste a Steam Workshop Collection or individual Mod URL/ID (zero API key required). Auto-formats
-                        Build 42 \ModID &amp; custom Map= entries.
-                      </span>
-                    </button>
+                    {activeTile.variants.map((variant) => {
+                      const isActive = selected.id === variant.id;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isActive}
+                          className={`edition-option ${isActive ? 'selected' : ''}`}
+                          onClick={() => setSelectedId(variant.id)}
+                        >
+                          <div className="edition-option-head">
+                            <span className="edition-option-title">{variant.variantLabel ?? variant.name}</span>
+                            <span className="edition-option-ram tabular">Min {variant.resources.minRamGb} GB</span>
+                          </div>
+                          <span className="edition-option-desc">
+                            {variant.variantDescription ?? variant.description}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+              )}
 
-                {zomboidEdition === 'modded' && (
-                  <ZomboidWorkshopDeployPicker
-                    mods={zomboidMods}
-                    modFormat={zomboidModFormat}
-                    mapsInput={zomboidMapsInput}
-                    onChange={handleZomboidWorkshopChange}
-                  />
-                )}
-              </>
-            )}
-
-            {selected.id === 'minecraft-curseforge' && (
-              <CurseForgeBrowser
-                onSelectPack={handleSelectCurseForgePack}
-                onGoToSettings={onGoToSettings}
-              />
-            )}
-
-            {selected.id === 'minecraft-curseforge' && runtime === 'native' && (
-              <div className="alert alert-info" style={{ marginBottom: 16 }}>
-                <strong>Native Modpack Auto-Setup:</strong> ServerForge will automatically download &amp; extract the
-                CurseForge Server Pack ZIP, install the matching portable Java runtime (Java 8 / 17 / 21 / 25) if needed,
-                and stream setup progress to the Live Console. First boot may take 1–3 minutes depending on pack size.
-              </div>
-            )}
-
-            {selected.id === 'minecraft-modrinth' && (
-              <ModrinthBrowser onSelectPack={handleSelectModrinthPack} />
-            )}
-
-            {selected.id === 'minecraft-modrinth' && runtime === 'native' && (
-              <div className="alert alert-info" style={{ marginBottom: 16 }}>
-                <strong>Native Modrinth Auto-Setup:</strong> ServerForge downloads the <code>.mrpack</code> archive
-                directly from Modrinth (no API key needed), fetches server-side mods &amp; loader files, installs the
-                matching Java runtime automatically, and streams progress to the Live Console.
-              </div>
-            )}
-
-            {selected.id === 'minecraft-custom' && (
-              <>
-                <div
-                  style={{
-                    marginBottom: 16,
-                    padding: 14,
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-elevated)',
-                    border: `1px dashed ${modpackDragOver ? 'var(--accent, #a855f7)' : 'var(--border-subtle)'}`,
-                    transition: 'border-color 0.15s ease',
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setModpackDragOver(true);
-                  }}
-                  onDragLeave={() => setModpackDragOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setModpackDragOver(false);
-                    const file = e.dataTransfer.files?.[0];
-                    void handleUploadCustomModpack(file);
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      flexWrap: 'wrap',
-                      marginBottom: 10,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <FileArchive size={16} color="#a855f7" />
-                      <strong style={{ fontSize: 13.5 }}>Upload Custom / Private Modpack (.zip)</strong>
+              {selected.id === 'project-zomboid' && (
+                <>
+                  <div className="edition-switcher-wrap" role="radiogroup" aria-label="Project Zomboid Server Edition">
+                    <div className="edition-switcher-label">
+                      <Layers size={14} />
+                      <span>Server Edition</span>
                     </div>
-                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      Max {formatMbLimit(maxModpackUploadMb)} •{' '}
+                    <div className="edition-switcher">
                       <button
                         type="button"
-                        className="btn-link"
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          padding: 0,
-                          color: 'var(--accent-text, #c084fc)',
-                          cursor: 'pointer',
-                          textDecoration: 'underline',
-                          fontSize: 'inherit',
-                        }}
-                        onClick={onGoToSettings}
+                        role="radio"
+                        aria-checked={zomboidEdition === 'vanilla'}
+                        className={`edition-option ${zomboidEdition === 'vanilla' ? 'selected' : ''}`}
+                        onClick={() => handleZomboidEditionChange('vanilla')}
                       >
-                        Adjust limit in Settings
+                        <div className="edition-option-head">
+                          <span className="edition-option-title">Vanilla</span>
+                          <span className="edition-option-ram tabular">Min 6 GB</span>
+                        </div>
+                        <span className="edition-option-desc">
+                          Clean vanilla Knox County dedicated server. You can still add Steam Workshop mods anytime
+                          later in Manage → Steam Workshop Mods.
+                        </span>
                       </button>
-                    </span>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={zomboidEdition === 'modded'}
+                        className={`edition-option ${zomboidEdition === 'modded' ? 'selected' : ''}`}
+                        onClick={() => handleZomboidEditionChange('modded')}
+                      >
+                        <div className="edition-option-head">
+                          <span className="edition-option-title">Steam Workshop (Modded)</span>
+                          <span className="edition-option-ram tabular">Rec 10 GB</span>
+                        </div>
+                        <span className="edition-option-desc">
+                          Paste a Steam Workshop Collection or individual Mod URL/ID (zero API key required).
+                          Auto-formats Build 42 \ModID &amp; custom Map= entries.
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
-                  <input
-                    ref={customPackInputRef}
-                    type="file"
-                    accept=".zip"
-                    style={{ display: 'none' }}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
+                  {zomboidEdition === 'modded' && (
+                    <ZomboidWorkshopDeployPicker
+                      mods={zomboidMods}
+                      modFormat={zomboidModFormat}
+                      mapsInput={zomboidMapsInput}
+                      onChange={handleZomboidWorkshopChange}
+                    />
+                  )}
+                </>
+              )}
+
+              {selected.id === 'minecraft-curseforge' && (
+                <CurseForgeBrowser onSelectPack={handleSelectCurseForgePack} onGoToSettings={onGoToSettings} />
+              )}
+
+              {selected.id === 'minecraft-curseforge' && runtime === 'native' && (
+                <div className="alert alert-info" style={{ marginBottom: 16 }}>
+                  <strong>Native Modpack Auto-Setup:</strong> ServerForge will automatically download &amp; extract the
+                  CurseForge Server Pack ZIP, install the matching portable Java runtime (Java 8 / 17 / 21 / 25) if
+                  needed, and stream setup progress to the Live Console. First boot may take 1–3 minutes depending on
+                  pack size.
+                </div>
+              )}
+
+              {selected.id === 'minecraft-modrinth' && <ModrinthBrowser onSelectPack={handleSelectModrinthPack} />}
+
+              {selected.id === 'minecraft-modrinth' && runtime === 'native' && (
+                <div className="alert alert-info" style={{ marginBottom: 16 }}>
+                  <strong>Native Modrinth Auto-Setup:</strong> ServerForge downloads the <code>.mrpack</code> archive
+                  directly from Modrinth (no API key needed), fetches server-side mods &amp; loader files, installs the
+                  matching Java runtime automatically, and streams progress to the Live Console.
+                </div>
+              )}
+
+              {selected.id === 'minecraft-custom' && (
+                <>
+                  <div
+                    style={{
+                      marginBottom: 16,
+                      padding: 14,
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      border: `1px dashed ${modpackDragOver ? 'var(--accent, #a855f7)' : 'var(--border-subtle)'}`,
+                      transition: 'border-color 0.15s ease',
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setModpackDragOver(true);
+                    }}
+                    onDragLeave={() => setModpackDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setModpackDragOver(false);
+                      const file = e.dataTransfer.files?.[0];
                       void handleUploadCustomModpack(file);
                     }}
-                  />
-
-                  {modpackError && (
-                    <div className="alert alert-error" style={{ marginBottom: 10 }}>
-                      {modpackError}
-                    </div>
-                  )}
-
-                  {modpackUploading && modpackProgress ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          fontSize: 12.5,
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        <span>Uploading &amp; inspecting modpack ZIP...</span>
-                        <span className="tabular">
-                          {modpackProgress.percent}% ({formatByteProgress(modpackProgress.loaded)} /{' '}
-                          {formatByteProgress(modpackProgress.total)})
-                        </span>
-                      </div>
-                      <div
-                        style={{
-                          height: 8,
-                          borderRadius: 999,
-                          background: 'rgba(255,255,255,0.08)',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: `${modpackProgress.percent}%`,
-                            height: '100%',
-                            background: '#a855f7',
-                            transition: 'width 0.15s ease',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ) : stagedModpack ? (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 8,
-                        padding: 10,
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'rgba(168, 85, 247, 0.08)',
-                        border: '1px solid rgba(168, 85, 247, 0.35)',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <CheckCircle2 size={15} color="#22c55e" />
-                          <strong className="mono" style={{ fontSize: 12.5 }}>
-                            {stagedModpack.filename}
-                          </strong>
-                          <span className="badge badge-running">
-                            {describeCustomPackLayout(stagedModpack.layout)}
-                          </span>
-                          <span className="badge badge-stopped tabular">
-                            {formatByteProgress(stagedModpack.sizeBytes)}
-                          </span>
-                          {stagedModpack.modCount > 0 && (
-                            <span className="badge badge-stopped tabular">
-                              {stagedModpack.modCount} mod JAR{stagedModpack.modCount === 1 ? '' : 's'}
-                            </span>
-                          )}
-                          {stagedModpack.hasConfig && <span className="badge badge-stopped">config/</span>}
-                          {stagedModpack.hasKubejs && <span className="badge badge-stopped">kubejs/</span>}
-                          {stagedModpack.hasDatapacks && <span className="badge badge-stopped">datapacks/</span>}
-                        </div>
-                        <div className="btn-row">
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => customPackInputRef.current?.click()}
-                          >
-                            <Upload size={12} /> Replace ZIP
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            onClick={() => void handleRemoveStagedModpack()}
-                          >
-                            <Trash2 size={12} /> Remove
-                          </button>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        {stagedModpack.layout === 'server_pack'
-                          ? 'Full server pack detected — ServerForge will extract it, run any bundled Forge/NeoForge installer if needed, and auto-select the right Java runtime.'
-                          : stagedModpack.layout === 'flat_jars'
-                            ? `Flat .jar archive detected — ServerForge will organize all ${stagedModpack.modCount} mod JAR(s) into mods/ and auto-install the selected modloader (${String(config.SERVER_TYPE ?? 'FORGE')} ${String(config.MC_VERSION ?? '')}) on first boot.`
-                            : `Mods/config bundle detected — ServerForge will extract your pack and auto-install ${String(config.SERVER_TYPE ?? 'FORGE')} ${String(config.MC_VERSION ?? '')} + matching Java runtime on first boot.`}
-                      </div>
-                    </div>
-                  ) : (
+                  >
                     <div
                       style={{
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: 12,
+                        gap: 10,
                         flexWrap: 'wrap',
+                        marginBottom: 10,
                       }}
                     >
-                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', flex: '1 1 260px' }}>
-                        Drag &amp; drop your friend&apos;s modpack <code>.zip</code> here (supports full Server Packs,{' '}
-                        <code>mods/ + config/ + kubejs/</code> bundles, or a ZIP of flat <code>.jar</code> mods).
-                        Optional — you can also deploy first and upload mods or a ZIP later in{' '}
-                        <strong>Manage → Mods / Plugins / Datapacks</strong>.
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <FileArchive size={16} color="#a855f7" />
+                        <strong style={{ fontSize: 13.5 }}>Upload Custom / Private Modpack (.zip)</strong>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => customPackInputRef.current?.click()}
-                      >
-                        <Upload size={13} /> Choose Modpack .zip
-                      </button>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        Max {formatMbLimit(maxModpackUploadMb)} •{' '}
+                        <button
+                          type="button"
+                          className="btn-link"
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            color: 'var(--accent-text, #c084fc)',
+                            cursor: 'pointer',
+                            textDecoration: 'underline',
+                            fontSize: 'inherit',
+                          }}
+                          onClick={onGoToSettings}
+                        >
+                          Adjust limit in Settings
+                        </button>
+                      </span>
                     </div>
-                  )}
-                </div>
 
+                    <input
+                      ref={customPackInputRef}
+                      type="file"
+                      accept=".zip"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        void handleUploadCustomModpack(file);
+                      }}
+                    />
+
+                    {modpackError && (
+                      <div className="alert alert-error" style={{ marginBottom: 10 }}>
+                        {modpackError}
+                      </div>
+                    )}
+
+                    {modpackUploading && modpackProgress ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontSize: 12.5,
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          <span>Uploading &amp; inspecting modpack ZIP...</span>
+                          <span className="tabular">
+                            {modpackProgress.percent}% ({formatByteProgress(modpackProgress.loaded)} /{' '}
+                            {formatByteProgress(modpackProgress.total)})
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            height: 8,
+                            borderRadius: 999,
+                            background: 'rgba(255,255,255,0.08)',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: `${modpackProgress.percent}%`,
+                              height: '100%',
+                              background: '#a855f7',
+                              transition: 'width 0.15s ease',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : stagedModpack ? (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                          padding: 10,
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'rgba(168, 85, 247, 0.08)',
+                          border: '1px solid rgba(168, 85, 247, 0.35)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <CheckCircle2 size={15} color="#22c55e" />
+                            <strong className="mono" style={{ fontSize: 12.5 }}>
+                              {stagedModpack.filename}
+                            </strong>
+                            <span className="badge badge-running">
+                              {describeCustomPackLayout(stagedModpack.layout)}
+                            </span>
+                            <span className="badge badge-stopped tabular">
+                              {formatByteProgress(stagedModpack.sizeBytes)}
+                            </span>
+                            {stagedModpack.modCount > 0 && (
+                              <span className="badge badge-stopped tabular">
+                                {stagedModpack.modCount} mod JAR{stagedModpack.modCount === 1 ? '' : 's'}
+                              </span>
+                            )}
+                            {stagedModpack.hasConfig && <span className="badge badge-stopped">config/</span>}
+                            {stagedModpack.hasKubejs && <span className="badge badge-stopped">kubejs/</span>}
+                            {stagedModpack.hasDatapacks && <span className="badge badge-stopped">datapacks/</span>}
+                          </div>
+                          <div className="btn-row">
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => customPackInputRef.current?.click()}
+                            >
+                              <Upload size={12} /> Replace ZIP
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => void handleRemoveStagedModpack()}
+                            >
+                              <Trash2 size={12} /> Remove
+                            </button>
+                          </div>
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          {stagedModpack.layout === 'server_pack'
+                            ? 'Full server pack detected — ServerForge will extract it, run any bundled Forge/NeoForge installer if needed, and auto-select the right Java runtime.'
+                            : stagedModpack.layout === 'flat_jars'
+                              ? `Flat .jar archive detected — ServerForge will organize all ${stagedModpack.modCount} mod JAR(s) into mods/ and auto-install the selected modloader (${String(config.SERVER_TYPE ?? 'FORGE')} ${String(config.MC_VERSION ?? '')}) on first boot.`
+                              : `Mods/config bundle detected — ServerForge will extract your pack and auto-install ${String(config.SERVER_TYPE ?? 'FORGE')} ${String(config.MC_VERSION ?? '')} + matching Java runtime on first boot.`}
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', flex: '1 1 260px' }}>
+                          Drag &amp; drop your friend&apos;s modpack <code>.zip</code> here (supports full Server Packs,{' '}
+                          <code>mods/ + config/ + kubejs/</code> bundles, or a ZIP of flat <code>.jar</code> mods).
+                          Optional — you can also deploy first and upload mods or a ZIP later in{' '}
+                          <strong>Manage → Mods / Plugins / Datapacks</strong>.
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => customPackInputRef.current?.click()}
+                        >
+                          <Upload size={13} /> Choose Modpack .zip
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      marginBottom: 16,
+                      padding: 12,
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        marginBottom: 8,
+                      }}
+                    >
+                      <strong style={{ fontSize: 13 }}>Modloader (Auto-Installed if ZIP Has No Server JAR)</strong>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        Auto-selects Java 8 / 17 / 21 / 25 • Switchable anytime after deploy
+                      </span>
+                    </div>
+                    <div className="btn-row">
+                      {(['FORGE', 'NEOFORGE', 'FABRIC', 'AUTO_DETECT'] as const).map((loaderId) => {
+                        const active = String(config.SERVER_TYPE ?? 'FORGE').toUpperCase() === loaderId;
+                        return (
+                          <button
+                            key={loaderId}
+                            type="button"
+                            className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                            onClick={() =>
+                              setConfig((prev) => ({
+                                ...prev,
+                                SERVER_TYPE: loaderId,
+                              }))
+                            }
+                          >
+                            {loaderId === 'FORGE'
+                              ? 'Forge'
+                              : loaderId === 'NEOFORGE'
+                                ? 'NeoForge'
+                                : loaderId === 'FABRIC'
+                                  ? 'Fabric'
+                                  : 'Auto-Detect (Full Server Pack)'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {selected.id === 'minecraft' && (
                 <div
                   style={{
                     marginBottom: 16,
@@ -1066,14 +1111,16 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                       marginBottom: 8,
                     }}
                   >
-                    <strong style={{ fontSize: 13 }}>Modloader (Auto-Installed if ZIP Has No Server JAR)</strong>
+                    <strong style={{ fontSize: 13 }}>
+                      Quick Loader Picker (Vanilla / Paper / Fabric / Forge / NeoForge)
+                    </strong>
                     <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                       Auto-selects Java 8 / 17 / 21 / 25 • Switchable anytime after deploy
                     </span>
                   </div>
                   <div className="btn-row">
-                    {(['FORGE', 'NEOFORGE', 'FABRIC', 'AUTO_DETECT'] as const).map((loaderId) => {
-                      const active = String(config.SERVER_TYPE ?? 'FORGE').toUpperCase() === loaderId;
+                    {(['PAPER', 'VANILLA', 'FABRIC', 'FORGE', 'NEOFORGE'] as const).map((loaderId) => {
+                      const active = String(config.SERVER_TYPE ?? 'PAPER').toUpperCase() === loaderId;
                       return (
                         <button
                           key={loaderId}
@@ -1086,500 +1133,464 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
                             }))
                           }
                         >
-                          {loaderId === 'FORGE'
-                            ? 'Forge'
-                            : loaderId === 'NEOFORGE'
-                              ? 'NeoForge'
+                          {loaderId === 'PAPER'
+                            ? 'Paper (Plugins)'
+                            : loaderId === 'VANILLA'
+                              ? 'Vanilla'
                               : loaderId === 'FABRIC'
                                 ? 'Fabric'
-                                : 'Auto-Detect (Full Server Pack)'}
+                                : loaderId === 'FORGE'
+                                  ? 'Forge'
+                                  : 'NeoForge'}
                         </button>
                       );
                     })}
                   </div>
                 </div>
-              </>
-            )}
+              )}
 
-            {selected.id === 'minecraft' && (
-              <div
-                style={{
-                  marginBottom: 16,
-                  padding: 12,
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                  <strong style={{ fontSize: 13 }}>Quick Loader Picker (Vanilla / Paper / Fabric / Forge / NeoForge)</strong>
-                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    Auto-selects Java 8 / 17 / 21 / 25 • Switchable anytime after deploy
+              {isFactorioNative && (
+                <>
+                  <div
+                    style={{
+                      marginBottom: 12,
+                      padding: 12,
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        marginBottom: 8,
+                      }}
+                    >
+                      <strong style={{ fontSize: 13 }}>Game Edition</strong>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        Free official Factorio dedicated server downloads automatically on first boot
+                      </span>
+                    </div>
+                    <div className="btn-row">
+                      {(
+                        [
+                          ['alpha', 'Base Game (2.0)'],
+                          ['expansion', 'Space Age DLC'],
+                        ] as const
+                      ).map(([edId, label]) => {
+                        const active = factorioEdition === edId;
+                        return (
+                          <button
+                            key={edId}
+                            type="button"
+                            className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                            onClick={() =>
+                              setConfig((prev) => ({
+                                ...prev,
+                                FACTORIO_EDITION: edId,
+                              }))
+                            }
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {factorioReadiness && (
+                    <div
+                      className={`alert ${factorioReadiness.ready ? 'alert-success' : 'alert-info'}`}
+                      style={{
+                        marginBottom: 16,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      {factorioReadiness.ready && <CheckCircle2 size={15} style={{ flexShrink: 0 }} />}
+                      <span style={{ wordBreak: 'break-word' }}>{factorioReadiness.summary}</span>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {runtime === 'docker' &&
+                !metrics?.runtimesAvailable?.mock &&
+                dockerStatus &&
+                (!dockerStatus.ready || dockerStatus.wslMirroredConflict) && (
+                  <DockerSetupCard
+                    mode="deploy"
+                    status={dockerStatus}
+                    loading={dockerLoading}
+                    onRefresh={loadDockerStatus}
+                    onSwitchToNative={
+                      selected.runtimes.native
+                        ? () => {
+                            runtimeTouchedRef.current = true;
+                            setRuntime('native');
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="deploy-name">Instance Display Name</label>
+                  <input
+                    id="deploy-name"
+                    className="input"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="deploy-runtime">Execution Runtime</label>
+                  <select
+                    id="deploy-runtime"
+                    className="select"
+                    value={runtime}
+                    onChange={(e) => {
+                      runtimeTouchedRef.current = true;
+                      setRuntime(e.target.value as RuntimeKind);
+                    }}
+                  >
+                    {showDockerOption && selected.runtimes.docker && (
+                      <option value="docker">Docker Container ({selected.runtimes.docker.image}) — Recommended</option>
+                    )}
+                    {selected.runtimes.native && (
+                      <option value="native">
+                        Local Native Process ({selected.runtimes.native.installer.toUpperCase()} — runs directly on this
+                        PC)
+                      </option>
+                    )}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="deploy-ram">RAM Allocation Cap (GB)</label>
+                  <input
+                    id="deploy-ram"
+                    type="number"
+                    min={selected.resources.minRamGb}
+                    max={128}
+                    step={1}
+                    className="input tabular"
+                    value={memoryGb}
+                    onChange={(e) => setMemoryGb(Number(e.target.value))}
+                  />
+                  <span className="field-hint">
+                    Minimum {selected.resources.minRamGb} GB • Recommended {selected.resources.recommendedRamGb} GB
                   </span>
+                  {runtime === 'docker' &&
+                    isMinecraftGameId(selected.id) &&
+                    (() => {
+                      const effectiveGb =
+                        Number.isFinite(memoryGb) && memoryGb > 0 ? memoryGb : selected.resources.recommendedRamGb;
+                      const heap = computeDockerMinecraftHeapMb(Math.round(effectiveGb * 1024), selected.id);
+                      return (
+                        <span className="field-hint">
+                          Docker JVM: INIT_MEMORY={heap.initHeapMb}M · MAX_MEMORY={heap.maxHeapMb}M ({heap.overheadMb}M
+                          off-heap headroom)
+                        </span>
+                      );
+                    })()}
                 </div>
-                <div className="btn-row">
-                  {(['PAPER', 'VANILLA', 'FABRIC', 'FORGE', 'NEOFORGE'] as const).map((loaderId) => {
-                    const active = String(config.SERVER_TYPE ?? 'PAPER').toUpperCase() === loaderId;
-                    return (
-                      <button
-                        key={loaderId}
-                        type="button"
-                        className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
-                        onClick={() =>
-                          setConfig((prev) => ({
-                            ...prev,
-                            SERVER_TYPE: loaderId,
-                          }))
-                        }
-                      >
-                        {loaderId === 'PAPER'
-                          ? 'Paper (Plugins)'
-                          : loaderId === 'VANILLA'
-                            ? 'Vanilla'
-                            : loaderId === 'FABRIC'
-                              ? 'Fabric'
-                              : loaderId === 'FORGE'
-                                ? 'Forge'
-                                : 'NeoForge'}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
-            {isFactorioNative && (
-              <>
-                <div
+                {runtime === 'docker' ? (
+                  <>
+                    <div className="field">
+                      <label htmlFor="deploy-cpu-priority">CPU Contention Priority</label>
+                      <select
+                        id="deploy-cpu-priority"
+                        className="select"
+                        value={cpuPriority}
+                        onChange={(e) => {
+                          cpuTouchedRef.current = true;
+                          setCpuInheritedFromSettings(false);
+                          setCpuPriority(e.target.value as CpuPriority);
+                        }}
+                      >
+                        <option value="low">Low — 512 shares (yields under contention)</option>
+                        <option value="normal">Normal — 1024 shares (balanced default)</option>
+                        <option value="high">High — 2048 shares (2× contention weight)</option>
+                      </select>
+                      <span className="field-hint">Idle CPU can still be used up to the core cap below.</span>
+                    </div>
+
+                    <div className="field full">
+                      <label
+                        htmlFor="deploy-cpu-cap"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span>CPU Core Cap (Docker CFS Limit)</span>
+                        {cpuInheritedFromSettings && (
+                          <span className="badge badge-running" style={{ fontSize: 11 }}>
+                            Inherited from Settings default
+                          </span>
+                        )}
+                      </label>
+                      {(() => {
+                        const hostCores = Math.max(1, metrics?.cpuCores ?? 8);
+                        const dockerCores = metrics?.dockerCpuCores ?? null;
+                        const effectiveCores =
+                          dockerCores && dockerCores > 0 ? Math.min(hostCores, dockerCores) : hostCores;
+                        const usableBudget = Math.max(0.5, Number((effectiveCores - hostCpuReserveCores).toFixed(2)));
+                        const presets = [null, 1, 2, 4, 6].filter((v) => v === null || v <= effectiveCores);
+                        const exceedsUsable = cpuLimitCores !== null && cpuLimitCores > usableBudget + 0.001;
+                        return (
+                          <>
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                              <div className="btn-row">
+                                {presets.map((preset) => {
+                                  const active = cpuLimitCores === preset;
+                                  return (
+                                    <button
+                                      key={preset === null ? 'unlimited' : preset}
+                                      type="button"
+                                      className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                                      onClick={() => {
+                                        cpuTouchedRef.current = true;
+                                        setCpuInheritedFromSettings(false);
+                                        setCpuLimitCores(preset);
+                                      }}
+                                    >
+                                      {preset === null ? 'Unlimited' : `${preset} ${preset === 1 ? 'core' : 'cores'}`}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <input
+                                id="deploy-cpu-cap"
+                                type="number"
+                                min={0.25}
+                                max={effectiveCores}
+                                step={0.25}
+                                placeholder="Unlimited"
+                                className="input tabular"
+                                style={{ maxWidth: 140 }}
+                                value={cpuLimitCores ?? ''}
+                                onChange={(e) => {
+                                  cpuTouchedRef.current = true;
+                                  setCpuInheritedFromSettings(false);
+                                  const raw = e.target.value.trim();
+                                  if (!raw) {
+                                    setCpuLimitCores(null);
+                                    return;
+                                  }
+                                  const num = Number(raw);
+                                  if (Number.isFinite(num) && num >= 0.25) {
+                                    setCpuLimitCores(Math.min(effectiveCores, Math.round(num * 100) / 100));
+                                  }
+                                }}
+                              />
+                            </div>
+                            <span
+                              className="field-hint"
+                              style={{ color: exceedsUsable ? 'var(--status-warn)' : undefined }}
+                            >
+                              {exceedsUsable
+                                ? `Note: ${formatCpuCoresValue(cpuLimitCores!)} cores exceeds your ${formatCpuCoresValue(usableBudget)} core usable budget (${effectiveCores} available minus ${formatCpuCoresValue(hostCpuReserveCores)} OS reserve).`
+                                : `${cpuLimitCores === null ? 'Unlimited' : `${formatCpuCoresValue(cpuLimitCores)} ${cpuLimitCores === 1 ? 'core' : 'cores'}`} of ${effectiveCores} available cores • Can be tuned live later without restarting.`}
+                            </span>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </>
+                ) : (
+                  <div className="field">
+                    <label>CPU Limits</label>
+                    <span className="field-hint" style={{ paddingTop: 6 }}>
+                      CPU core caps and priority weights require the Docker Container runtime.
+                    </span>
+                  </div>
+                )}
+
+                <div className="field" style={{ justifyContent: 'center' }}>
+                  <label className="checkbox-row">
+                    <input
+                      id="deploy-discord-enabled"
+                      type="checkbox"
+                      checked={discordEnabled}
+                      onChange={(e) => setDiscordEnabled(e.target.checked)}
+                    />
+                    <span>Allow authorized Discord members to temporarily boot this server</span>
+                  </label>
+                  <label className="checkbox-row" style={{ paddingTop: 2 }}>
+                    <input
+                      id="deploy-autostart"
+                      type="checkbox"
+                      checked={autoStart}
+                      onChange={(e) => setAutoStart(e.target.checked)}
+                    />
+                    <span>Auto-start when server PC boots (after daily morning restart)</span>
+                  </label>
+                </div>
+
+                {selected.ports.map((portSpec) => (
+                  <div className="field" key={`port-${portSpec.key}`}>
+                    <label htmlFor={`deploy-port-${portSpec.key}`}>
+                      {portSpec.label} ({portSpec.protocol.toUpperCase()})
+                    </label>
+                    <input
+                      id={`deploy-port-${portSpec.key}`}
+                      type="number"
+                      min={1024}
+                      max={65535}
+                      step={1}
+                      className="input tabular"
+                      value={ports[portSpec.key] ?? portSpec.defaultPort}
+                      onChange={(e) =>
+                        setPorts((prev) => ({
+                          ...prev,
+                          [portSpec.key]: Number(e.target.value),
+                        }))
+                      }
+                    />
+                    <span className="field-hint">
+                      Default {portSpec.defaultPort}/{portSpec.protocol} • Change if your router blocks the default port
+                    </span>
+                  </div>
+                ))}
+
+                {mainConfigFields.map((field) => (
+                  <div key={field.key} className="field">
+                    <label htmlFor={`cfg-${field.key}`}>
+                      {field.label} {field.autoGenerate ? '(auto-generated if blank)' : ''}
+                    </label>
+
+                    {field.type === 'select' && field.options ? (
+                      <select
+                        id={`cfg-${field.key}`}
+                        className="select"
+                        value={String(config[field.key] ?? field.default ?? '')}
+                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                      >
+                        {field.options.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {field.key === 'FACTORIO_EDITION'
+                              ? opt === 'expansion'
+                                ? 'Space Age DLC (expansion)'
+                                : 'Base Game (alpha)'
+                              : opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : field.type === 'boolean' ? (
+                      <label className="checkbox-row">
+                        <input
+                          id={`cfg-${field.key}`}
+                          type="checkbox"
+                          checked={Boolean(config[field.key])}
+                          onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.checked }))}
+                        />
+                        <span>Enabled</span>
+                      </label>
+                    ) : field.type === 'number' ? (
+                      <input
+                        id={`cfg-${field.key}`}
+                        type="number"
+                        className="input tabular"
+                        min={field.min}
+                        max={field.max}
+                        value={Number(config[field.key] ?? field.default ?? 0)}
+                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: Number(e.target.value) }))}
+                      />
+                    ) : (
+                      <input
+                        id={`cfg-${field.key}`}
+                        type={field.type === 'secret' ? 'password' : 'text'}
+                        className="input"
+                        placeholder={field.autoGenerate ? 'Leave blank to auto-generate securely' : ''}
+                        value={String(config[field.key] ?? '')}
+                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                      />
+                    )}
+
+                    {field.description && <span className="field-hint">{field.description}</span>}
+                  </div>
+                ))}
+              </div>
+
+              {factorioAdvancedFields.length > 0 && (
+                <details
                   style={{
-                    marginBottom: 12,
-                    padding: 12,
+                    marginTop: 16,
+                    padding: '10px 12px',
                     borderRadius: 'var(--radius-sm)',
                     background: 'var(--bg-elevated)',
                     border: '1px solid var(--border-subtle)',
                   }}
                 >
-                  <div
+                  <summary
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      flexWrap: 'wrap',
-                      marginBottom: 8,
+                      cursor: 'pointer',
+                      fontSize: 12.5,
+                      color: 'var(--text-secondary)',
+                      userSelect: 'none',
                     }}
                   >
-                    <strong style={{ fontSize: 13 }}>Game Edition</strong>
-                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      Free official Factorio dedicated server downloads automatically on first boot
-                    </span>
+                    Advanced: Custom Local Factorio Folder / ZIP or Factorio.com Login (Optional)
+                  </summary>
+                  <div className="form-grid" style={{ marginTop: 12 }}>
+                    {factorioAdvancedFields.map((field) => (
+                      <div key={field.key} className="field">
+                        <label htmlFor={`cfg-${field.key}`}>{field.label}</label>
+                        <input
+                          id={`cfg-${field.key}`}
+                          type={field.type === 'secret' ? 'password' : 'text'}
+                          className="input"
+                          value={String(config[field.key] ?? '')}
+                          onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                        />
+                        {field.description && <span className="field-hint">{field.description}</span>}
+                      </div>
+                    ))}
                   </div>
-                  <div className="btn-row">
-                    {([
-                      ['alpha', 'Base Game (2.0)'],
-                      ['expansion', 'Space Age DLC'],
-                    ] as const).map(([edId, label]) => {
-                      const active = factorioEdition === edId;
-                      return (
-                        <button
-                          key={edId}
-                          type="button"
-                          className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
-                          onClick={() =>
-                            setConfig((prev) => ({
-                              ...prev,
-                              FACTORIO_EDITION: edId,
-                            }))
-                          }
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {factorioReadiness && (
-                  <div
-                    className={`alert ${factorioReadiness.ready ? 'alert-success' : 'alert-info'}`}
-                    style={{
-                      marginBottom: 16,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    {factorioReadiness.ready && <CheckCircle2 size={15} style={{ flexShrink: 0 }} />}
-                    <span style={{ wordBreak: 'break-word' }}>{factorioReadiness.summary}</span>
-                  </div>
-                )}
-              </>
-            )}
-
-            {runtime === 'docker' &&
-              !metrics?.runtimesAvailable?.mock &&
-              dockerStatus &&
-              (!dockerStatus.ready || dockerStatus.wslMirroredConflict) && (
-              <DockerSetupCard
-                mode="deploy"
-                status={dockerStatus}
-                loading={dockerLoading}
-                onRefresh={loadDockerStatus}
-                onSwitchToNative={
-                  selected.runtimes.native
-                    ? () => {
-                        runtimeTouchedRef.current = true;
-                        setRuntime('native');
-                      }
-                    : undefined
-                }
-              />
-            )}
-
-            <div className="form-grid">
-              <div className="field">
-                <label htmlFor="deploy-name">Instance Display Name</label>
-                <input
-                  id="deploy-name"
-                  className="input"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="deploy-runtime">Execution Runtime</label>
-                <select
-                  id="deploy-runtime"
-                  className="select"
-                  value={runtime}
-                  onChange={(e) => {
-                    runtimeTouchedRef.current = true;
-                    setRuntime(e.target.value as RuntimeKind);
-                  }}
-                >
-                  {showDockerOption && selected.runtimes.docker && (
-                    <option value="docker">
-                      Docker Container ({selected.runtimes.docker.image}) — Recommended
-                    </option>
-                  )}
-                  {selected.runtimes.native && (
-                    <option value="native">
-                      Local Native Process ({selected.runtimes.native.installer.toUpperCase()} — runs directly on this PC)
-                    </option>
-                  )}
-                </select>
-              </div>
-
-              <div className="field">
-                <label htmlFor="deploy-ram">RAM Allocation Cap (GB)</label>
-                <input
-                  id="deploy-ram"
-                  type="number"
-                  min={selected.resources.minRamGb}
-                  max={128}
-                  step={1}
-                  className="input tabular"
-                  value={memoryGb}
-                  onChange={(e) => setMemoryGb(Number(e.target.value))}
-                />
-                <span className="field-hint">
-                  Minimum {selected.resources.minRamGb} GB • Recommended {selected.resources.recommendedRamGb} GB
-                </span>
-                {runtime === 'docker' && isMinecraftGameId(selected.id) && (() => {
-                  const effectiveGb =
-                    Number.isFinite(memoryGb) && memoryGb > 0 ? memoryGb : selected.resources.recommendedRamGb;
-                  const heap = computeDockerMinecraftHeapMb(Math.round(effectiveGb * 1024), selected.id);
-                  return (
-                    <span className="field-hint">
-                      Docker JVM: INIT_MEMORY={heap.initHeapMb}M · MAX_MEMORY={heap.maxHeapMb}M ({heap.overheadMb}M
-                      off-heap headroom)
-                    </span>
-                  );
-                })()}
-              </div>
-
-              {runtime === 'docker' ? (
-                <>
-                  <div className="field">
-                    <label htmlFor="deploy-cpu-priority">CPU Contention Priority</label>
-                    <select
-                      id="deploy-cpu-priority"
-                      className="select"
-                      value={cpuPriority}
-                      onChange={(e) => {
-                        cpuTouchedRef.current = true;
-                        setCpuInheritedFromSettings(false);
-                        setCpuPriority(e.target.value as CpuPriority);
-                      }}
-                    >
-                      <option value="low">Low — 512 shares (yields under contention)</option>
-                      <option value="normal">Normal — 1024 shares (balanced default)</option>
-                      <option value="high">High — 2048 shares (2× contention weight)</option>
-                    </select>
-                    <span className="field-hint">
-                      Idle CPU can still be used up to the core cap below.
-                    </span>
-                  </div>
-
-                  <div className="field full">
-                    <label
-                      htmlFor="deploy-cpu-cap"
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}
-                    >
-                      <span>CPU Core Cap (Docker CFS Limit)</span>
-                      {cpuInheritedFromSettings && (
-                        <span className="badge badge-running" style={{ fontSize: 11 }}>
-                          Inherited from Settings default
-                        </span>
-                      )}
-                    </label>
-                    {(() => {
-                      const hostCores = Math.max(1, metrics?.cpuCores ?? 8);
-                      const dockerCores = metrics?.dockerCpuCores ?? null;
-                      const effectiveCores =
-                        dockerCores && dockerCores > 0 ? Math.min(hostCores, dockerCores) : hostCores;
-                      const usableBudget = Math.max(0.5, Number((effectiveCores - hostCpuReserveCores).toFixed(2)));
-                      const presets = [null, 1, 2, 4, 6].filter((v) => v === null || v <= effectiveCores);
-                      const exceedsUsable = cpuLimitCores !== null && cpuLimitCores > usableBudget + 0.001;
-                      return (
-                        <>
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                            <div className="btn-row">
-                              {presets.map((preset) => {
-                                const active = cpuLimitCores === preset;
-                                return (
-                                  <button
-                                    key={preset === null ? 'unlimited' : preset}
-                                    type="button"
-                                    className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
-                                    onClick={() => {
-                                      cpuTouchedRef.current = true;
-                                      setCpuInheritedFromSettings(false);
-                                      setCpuLimitCores(preset);
-                                    }}
-                                  >
-                                    {preset === null ? 'Unlimited' : `${preset} ${preset === 1 ? 'core' : 'cores'}`}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <input
-                              id="deploy-cpu-cap"
-                              type="number"
-                              min={0.25}
-                              max={effectiveCores}
-                              step={0.25}
-                              placeholder="Unlimited"
-                              className="input tabular"
-                              style={{ maxWidth: 140 }}
-                              value={cpuLimitCores ?? ''}
-                              onChange={(e) => {
-                                cpuTouchedRef.current = true;
-                                setCpuInheritedFromSettings(false);
-                                const raw = e.target.value.trim();
-                                if (!raw) {
-                                  setCpuLimitCores(null);
-                                  return;
-                                }
-                                const num = Number(raw);
-                                if (Number.isFinite(num) && num >= 0.25) {
-                                  setCpuLimitCores(Math.min(effectiveCores, Math.round(num * 100) / 100));
-                                }
-                              }}
-                            />
-                          </div>
-                          <span
-                            className="field-hint"
-                            style={{ color: exceedsUsable ? 'var(--status-warn)' : undefined }}
-                          >
-                            {exceedsUsable
-                              ? `Note: ${formatCpuCoresValue(cpuLimitCores!)} cores exceeds your ${formatCpuCoresValue(usableBudget)} core usable budget (${effectiveCores} available minus ${formatCpuCoresValue(hostCpuReserveCores)} OS reserve).`
-                              : `${cpuLimitCores === null ? 'Unlimited' : `${formatCpuCoresValue(cpuLimitCores)} ${cpuLimitCores === 1 ? 'core' : 'cores'}`} of ${effectiveCores} available cores • Can be tuned live later without restarting.`}
-                          </span>
-                        </>
-                      );
-                    })()}
-                  </div>
-                </>
-              ) : (
-                <div className="field">
-                  <label>CPU Limits</label>
-                  <span className="field-hint" style={{ paddingTop: 6 }}>
-                    CPU core caps and priority weights require the Docker Container runtime.
-                  </span>
-                </div>
+                </details>
               )}
 
-              <div className="field" style={{ justifyContent: 'center' }}>
-                <label className="checkbox-row">
-                  <input
-                    id="deploy-discord-enabled"
-                    type="checkbox"
-                    checked={discordEnabled}
-                    onChange={(e) => setDiscordEnabled(e.target.checked)}
-                  />
-                  <span>Allow authorized Discord members to temporarily boot this server</span>
-                </label>
-                <label className="checkbox-row" style={{ paddingTop: 2 }}>
-                  <input
-                    id="deploy-autostart"
-                    type="checkbox"
-                    checked={autoStart}
-                    onChange={(e) => setAutoStart(e.target.checked)}
-                  />
-                  <span>Auto-start when server PC boots (after daily morning restart)</span>
-                </label>
-              </div>
-
-              {selected.ports.map((portSpec) => (
-                <div className="field" key={`port-${portSpec.key}`}>
-                  <label htmlFor={`deploy-port-${portSpec.key}`}>
-                    {portSpec.label} ({portSpec.protocol.toUpperCase()})
-                  </label>
-                  <input
-                    id={`deploy-port-${portSpec.key}`}
-                    type="number"
-                    min={1024}
-                    max={65535}
-                    step={1}
-                    className="input tabular"
-                    value={ports[portSpec.key] ?? portSpec.defaultPort}
-                    onChange={(e) =>
-                      setPorts((prev) => ({
-                        ...prev,
-                        [portSpec.key]: Number(e.target.value),
-                      }))
-                    }
-                  />
-                  <span className="field-hint">
-                    Default {portSpec.defaultPort}/{portSpec.protocol} • Change if your router blocks the default port
-                  </span>
-                </div>
-              ))}
-
-              {mainConfigFields.map((field) => (
-                <div key={field.key} className="field">
-                  <label htmlFor={`cfg-${field.key}`}>
-                    {field.label} {field.autoGenerate ? '(auto-generated if blank)' : ''}
-                  </label>
-
-                  {field.type === 'select' && field.options ? (
-                    <select
-                      id={`cfg-${field.key}`}
-                      className="select"
-                      value={String(config[field.key] ?? field.default ?? '')}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                    >
-                      {field.options.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {field.key === 'FACTORIO_EDITION'
-                            ? opt === 'expansion'
-                              ? 'Space Age DLC (expansion)'
-                              : 'Base Game (alpha)'
-                            : opt}
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.type === 'boolean' ? (
-                    <label className="checkbox-row">
-                      <input
-                        id={`cfg-${field.key}`}
-                        type="checkbox"
-                        checked={Boolean(config[field.key])}
-                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.checked }))}
-                      />
-                      <span>Enabled</span>
-                    </label>
-                  ) : field.type === 'number' ? (
-                    <input
-                      id={`cfg-${field.key}`}
-                      type="number"
-                      className="input tabular"
-                      min={field.min}
-                      max={field.max}
-                      value={Number(config[field.key] ?? field.default ?? 0)}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: Number(e.target.value) }))}
-                    />
-                  ) : (
-                    <input
-                      id={`cfg-${field.key}`}
-                      type={field.type === 'secret' ? 'password' : 'text'}
-                      className="input"
-                      placeholder={field.autoGenerate ? 'Leave blank to auto-generate securely' : ''}
-                      value={String(config[field.key] ?? '')}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                    />
-                  )}
-
-                  {field.description && <span className="field-hint">{field.description}</span>}
-                </div>
-              ))}
-            </div>
-
-            {factorioAdvancedFields.length > 0 && (
-              <details
-                style={{
-                  marginTop: 16,
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-subtle)',
-                }}
+              <div
+                className="btn-row"
+                style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--border-subtle)' }}
               >
-                <summary
-                  style={{
-                    cursor: 'pointer',
-                    fontSize: 12.5,
-                    color: 'var(--text-secondary)',
-                    userSelect: 'none',
-                  }}
+                <button
+                  id="deploy-and-start-btn"
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={submitting || modpackUploading || name.trim().length < 2}
+                  onClick={() => handleDeploy(true)}
                 >
-                  Advanced: Custom Local Factorio Folder / ZIP or Factorio.com Login (Optional)
-                </summary>
-                <div className="form-grid" style={{ marginTop: 12 }}>
-                  {factorioAdvancedFields.map((field) => (
-                    <div key={field.key} className="field">
-                      <label htmlFor={`cfg-${field.key}`}>{field.label}</label>
-                      <input
-                        id={`cfg-${field.key}`}
-                        type={field.type === 'secret' ? 'password' : 'text'}
-                        className="input"
-                        value={String(config[field.key] ?? '')}
-                        onChange={(e) => setConfig((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                      />
-                      {field.description && <span className="field-hint">{field.description}</span>}
-                    </div>
-                  ))}
-                </div>
-              </details>
-            )}
-
-            <div className="btn-row" style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--border-subtle)' }}>
-              <button
-                id="deploy-and-start-btn"
-                type="button"
-                className="btn btn-primary"
-                disabled={submitting || modpackUploading || name.trim().length < 2}
-                onClick={() => handleDeploy(true)}
-              >
-                <Rocket size={15} />
-                {submitting ? 'Deploying...' : modpackUploading ? 'Uploading Modpack...' : 'Deploy & Boot Now'}
-              </button>
-              <button
-                id="deploy-stopped-btn"
-                type="button"
-                className="btn"
-                disabled={submitting || modpackUploading || name.trim().length < 2}
-                onClick={() => handleDeploy(false)}
-              >
-                <Play size={14} />
-                Deploy Ready (Boot Later)
-              </button>
+                  <Rocket size={15} />
+                  {submitting ? 'Deploying...' : modpackUploading ? 'Uploading Modpack...' : 'Deploy & Boot Now'}
+                </button>
+                <button
+                  id="deploy-stopped-btn"
+                  type="button"
+                  className="btn"
+                  disabled={submitting || modpackUploading || name.trim().length < 2}
+                  onClick={() => handleDeploy(false)}
+                >
+                  <Play size={14} />
+                  Deploy Ready (Boot Later)
+                </button>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
         )}
       </div>
     </div>

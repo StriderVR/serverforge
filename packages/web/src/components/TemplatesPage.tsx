@@ -182,7 +182,9 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
       <div className="templates-grid">
         <section className="panel">
           <div className="panel-header">
-            <h2>Installed Catalog ({filteredCatalog.length}/{catalog.length})</h2>
+            <h2>
+              Installed Catalog ({filteredCatalog.length}/{catalog.length})
+            </h2>
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div className="deploy-search-row">

@@ -101,10 +101,7 @@ export class UpdateCountdownService extends EventEmitter {
     return cleaned.length > 0 ? cleaned : [15, 5, 1];
   }
 
-  private formatWarningMessage(
-    entry: PendingUpdateCountdown,
-    minutesRemaining: number
-  ): string {
+  private formatWarningMessage(entry: PendingUpdateCountdown, minutesRemaining: number): string {
     const minLabel = minutesRemaining === 1 ? '1 minute' : `${minutesRemaining} minutes`;
     if (entry.kind === 'app_update') {
       const ver = entry.targetVersion ? ` to v${entry.targetVersion}` : '';
@@ -122,9 +119,7 @@ export class UpdateCountdownService extends EventEmitter {
   private formatExecutingMessage(entry: PendingUpdateCountdown): string {
     if (entry.kind === 'app_update') {
       const ver = entry.targetVersion ? ` to v${entry.targetVersion}` : '';
-      return sanitizeBroadcastMessage(
-        `[ServerForge] Saving worlds and restarting now for a ServerForge update${ver}!`
-      );
+      return sanitizeBroadcastMessage(`[ServerForge] Saving worlds and restarting now for a ServerForge update${ver}!`);
     }
     const ver = entry.targetVersion ? ` (${entry.targetVersion})` : '';
     const action = entry.resumeRunningServers ? 'restarting' : 'stopping';
@@ -184,11 +179,7 @@ export class UpdateCountdownService extends EventEmitter {
     if (options.kind === 'app_update' && this.hasPendingAppUpdate()) {
       throw new Error('A ServerForge update countdown is already active.');
     }
-    if (
-      options.kind === 'instance_update' &&
-      options.instanceId &&
-      this.hasPendingInstanceUpdate(options.instanceId)
-    ) {
+    if (options.kind === 'instance_update' && options.instanceId && this.hasPendingInstanceUpdate(options.instanceId)) {
       throw new Error('A manual update countdown is already active for this server.');
     }
 
@@ -224,7 +215,7 @@ export class UpdateCountdownService extends EventEmitter {
       source: 'web',
       action: options.kind === 'app_update' ? 'updater.countdown_started' : 'instance.update_countdown_started',
       instanceId: data.instanceId,
-      details: `Scheduled ${options.kind === 'app_update' ? 'ServerForge' : data.instanceName ?? 'server'} update countdown (${totalMinutes}m; warnings at ${warningMinutes.join(', ')}m)`,
+      details: `Scheduled ${options.kind === 'app_update' ? 'ServerForge' : (data.instanceName ?? 'server')} update countdown (${totalMinutes}m; warnings at ${warningMinutes.join(', ')}m)`,
     });
 
     const msg = this.formatWarningMessage(data, totalMinutes);
@@ -260,9 +251,7 @@ export class UpdateCountdownService extends EventEmitter {
       }
 
       const minutesRemaining = msRemaining / 60_000;
-      const due = entry.data.warningMinutes.filter(
-        (w) => minutesRemaining <= w && !entry.firedSet.has(w)
-      );
+      const due = entry.data.warningMinutes.filter((w) => minutesRemaining <= w && !entry.firedSet.has(w));
       if (due.length > 0) {
         for (const w of due) {
           entry.firedSet.add(w);
@@ -329,7 +318,7 @@ export class UpdateCountdownService extends EventEmitter {
           ? 'updater.countdown_executed_early'
           : 'instance.update_countdown_executed_early',
       instanceId: entry.data.instanceId,
-      details: `Skipped remaining wait and started ${entry.data.kind === 'app_update' ? 'ServerForge' : entry.data.instanceName ?? 'server'} update immediately.`,
+      details: `Skipped remaining wait and started ${entry.data.kind === 'app_update' ? 'ServerForge' : (entry.data.instanceName ?? 'server')} update immediately.`,
     });
     await this.finishAndExecute(id);
     return snapshot;
@@ -349,12 +338,9 @@ export class UpdateCountdownService extends EventEmitter {
     this.db.addAuditLog({
       actor,
       source: 'web',
-      action:
-        entry.data.kind === 'app_update'
-          ? 'updater.countdown_cancelled'
-          : 'instance.update_countdown_cancelled',
+      action: entry.data.kind === 'app_update' ? 'updater.countdown_cancelled' : 'instance.update_countdown_cancelled',
       instanceId: snapshot.instanceId,
-      details: `Cancelled pending ${snapshot.kind === 'app_update' ? 'ServerForge' : snapshot.instanceName ?? 'server'} update countdown.`,
+      details: `Cancelled pending ${snapshot.kind === 'app_update' ? 'ServerForge' : (snapshot.instanceName ?? 'server')} update countdown.`,
     });
 
     const msg = this.formatCancelledMessage(snapshot);

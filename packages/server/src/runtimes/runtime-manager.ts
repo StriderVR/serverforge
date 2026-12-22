@@ -4,11 +4,7 @@ import type { QueryService } from '../query/query-service.js';
 import type { CurseForgeService } from '../services/curseforge-service.js';
 import type { ModrinthService } from '../services/modrinth-service.js';
 import { DockerRuntimeAdapter } from './docker-runtime.js';
-import {
-  probeDockerReadiness,
-  startDockerDaemon,
-  type DockerSetupOptions,
-} from './docker-setup-helper.js';
+import { probeDockerReadiness, startDockerDaemon, type DockerSetupOptions } from './docker-setup-helper.js';
 import { MockRuntimeAdapter } from './mock-runtime.js';
 import { NativeProcessRuntimeAdapter } from './native-runtime.js';
 import type { RuntimeAdapter } from './runtime-adapter.js';

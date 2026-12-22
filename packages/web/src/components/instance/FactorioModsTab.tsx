@@ -18,12 +18,7 @@ function formatDownloads(n: number): string {
   return String(n);
 }
 
-export function FactorioModsTab({
-  instanceId,
-  isRunning,
-  onChanged,
-  onToast,
-}: FactorioModsTabProps) {
+export function FactorioModsTab({ instanceId, isRunning, onChanged, onToast }: FactorioModsTabProps) {
   const [data, setData] = useState<FactorioModsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [toggling, setToggling] = useState<string | null>(null);
@@ -259,11 +254,7 @@ export function FactorioModsTab({
               Browse Factorio 2.0 mods from <code>mods.factorio.com</code> and install them directly to this server.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setShowCredPrompt((prev) => !prev)}
-          >
+          <button type="button" className="btn btn-sm" onClick={() => setShowCredPrompt((prev) => !prev)}>
             {data?.hasPortalCredentials ? 'Update Portal Credentials' : 'Set Factorio.com Credentials'}
           </button>
         </div>
@@ -274,7 +265,8 @@ export function FactorioModsTab({
             style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', marginBottom: 12 }}
           >
             <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>
-              Factorio&apos;s Mod Portal requires your Factorio.com Username &amp; Auth Token to download mod files (stored encrypted in ServerForge).{' '}
+              Factorio&apos;s Mod Portal requires your Factorio.com Username &amp; Auth Token to download mod files
+              (stored encrypted in ServerForge).{' '}
               <a href="https://factorio.com/profile" target="_blank" rel="noreferrer">
                 Get your token <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
               </a>

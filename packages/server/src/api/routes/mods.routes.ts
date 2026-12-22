@@ -27,8 +27,7 @@ export async function registerModsRoutes(app: FastifyInstance, ctx: ApiContext):
       version?: string;
       limit?: string;
     };
-    const projectType =
-      q.type === 'modpack' || q.type === 'plugin' || q.type === 'datapack' ? q.type : 'mod';
+    const projectType = q.type === 'modpack' || q.type === 'plugin' || q.type === 'datapack' ? q.type : 'mod';
     try {
       const results = await ctx.modrinth.searchProjects({
         query: q.q ?? '',
@@ -109,10 +108,7 @@ export async function registerModsRoutes(app: FastifyInstance, ctx: ApiContext):
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     const body = (req.body ?? {}) as { filename?: string; folder?: 'mods' | 'plugins' | 'datapacks' };
-    if (
-      !body.filename ||
-      (body.folder !== 'mods' && body.folder !== 'plugins' && body.folder !== 'datapacks')
-    ) {
+    if (!body.filename || (body.folder !== 'mods' && body.folder !== 'plugins' && body.folder !== 'datapacks')) {
       return reply.status(400).send({ error: 'filename and folder ("mods" | "plugins" | "datapacks") are required.' });
     }
     try {
@@ -136,10 +132,7 @@ export async function registerModsRoutes(app: FastifyInstance, ctx: ApiContext):
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     const q = req.query as { filename?: string; folder?: 'mods' | 'plugins' | 'datapacks' };
-    if (
-      !q.filename ||
-      (q.folder !== 'mods' && q.folder !== 'plugins' && q.folder !== 'datapacks')
-    ) {
+    if (!q.filename || (q.folder !== 'mods' && q.folder !== 'plugins' && q.folder !== 'datapacks')) {
       return reply.status(400).send({ error: 'filename and folder query params are required.' });
     }
     try {
@@ -174,14 +167,20 @@ export async function registerModsRoutes(app: FastifyInstance, ctx: ApiContext):
     if (settings.blockExecutableUploads && !cleanFilename.toLowerCase().endsWith('.zip')) {
       // Let fileService enforce Host Lockdown executable blocking (403) before extension check if executable
       const rawBody = req.body;
-      const buffer = Buffer.isBuffer(rawBody) ? rawBody : typeof rawBody === 'string' ? Buffer.from(rawBody, 'utf8') : null;
+      const buffer = Buffer.isBuffer(rawBody)
+        ? rawBody
+        : typeof rawBody === 'string'
+          ? Buffer.from(rawBody, 'utf8')
+          : null;
       if (buffer) {
         try {
           const serverDir = ctx.orchestrator.getServerContentDir(inst);
           const { datapacksRelDir } = resolveWorldDatapacksDir(serverDir);
           ctx.fileService.uploadFile(serverDir, datapacksRelDir, cleanFilename, buffer, { blockExecutables: true });
         } catch (err) {
-          return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Upload blocked' });
+          return reply
+            .status(mapFileErrorStatus(err))
+            .send({ error: err instanceof Error ? err.message : 'Upload blocked' });
         }
       }
     }
@@ -212,7 +211,9 @@ export async function registerModsRoutes(app: FastifyInstance, ctx: ApiContext):
       });
       return reply.status(201).send(entry);
     } catch (err) {
-      return reply.status(mapFileErrorStatus(err)).send({ error: err instanceof Error ? err.message : 'Datapack upload failed' });
+      return reply
+        .status(mapFileErrorStatus(err))
+        .send({ error: err instanceof Error ? err.message : 'Datapack upload failed' });
     }
   });
 
@@ -352,9 +353,7 @@ export async function registerModsRoutes(app: FastifyInstance, ctx: ApiContext):
           cleanFilename = sanitizeModpackFilename(filename);
         } catch (err) {
           drainStream();
-          return reply
-            .status(400)
-            .send({ error: err instanceof Error ? err.message : 'Invalid filename.' });
+          return reply.status(400).send({ error: err instanceof Error ? err.message : 'Invalid filename.' });
         }
         if (!cleanFilename.toLowerCase().endsWith('.zip')) {
           drainStream();
@@ -457,17 +456,21 @@ export async function registerModsRoutes(app: FastifyInstance, ctx: ApiContext):
     }
   });
 
-  app.get('/api/curseforge/mods/:modId/files/:fileId/download-url', { preHandler: ctx.requireAuth }, async (req, reply) => {
-    const { modId, fileId } = req.params as { modId: string; fileId: string };
-    try {
-      const url = await ctx.curseforge.getServerPackDownloadUrl(
-        Number.parseInt(modId, 10),
-        Number.parseInt(fileId, 10),
-        ctx.getEffectiveCurseForgeKey()
-      );
-      return { url };
-    } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to resolve download URL' });
+  app.get(
+    '/api/curseforge/mods/:modId/files/:fileId/download-url',
+    { preHandler: ctx.requireAuth },
+    async (req, reply) => {
+      const { modId, fileId } = req.params as { modId: string; fileId: string };
+      try {
+        const url = await ctx.curseforge.getServerPackDownloadUrl(
+          Number.parseInt(modId, 10),
+          Number.parseInt(fileId, 10),
+          ctx.getEffectiveCurseForgeKey()
+        );
+        return { url };
+      } catch (err) {
+        return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to resolve download URL' });
+      }
     }
-  });
+  );
 }

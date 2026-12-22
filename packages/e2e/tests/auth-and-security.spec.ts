@@ -42,7 +42,10 @@ test.describe('Auth, Lockout, 2FA TOTP & Secret Masking E2E', () => {
     await setup2faBtn.click();
 
     // Extract Base32 secret displayed in the enrollment UI
-    const secretEl = page.locator('code').filter({ hasText: /^[A-Z2-7]{16,}$/ }).first();
+    const secretEl = page
+      .locator('code')
+      .filter({ hasText: /^[A-Z2-7]{16,}$/ })
+      .first();
     await expect(secretEl).toBeVisible();
     const secret = (await secretEl.innerText()).trim();
     expect(secret.length).toBeGreaterThanOrEqual(16);
@@ -53,7 +56,10 @@ test.describe('Auth, Lockout, 2FA TOTP & Secret Masking E2E', () => {
     await expect(page.locator('body')).toContainText(/Enabled \(\d+ recovery codes left\)/i);
 
     // 4. Logout via sidebar
-    await page.getByRole('button', { name: /Sign Out/i }).first().click();
+    await page
+      .getByRole('button', { name: /Sign Out/i })
+      .first()
+      .click();
     await expect(page.getByPlaceholder('Enter password')).toBeVisible();
 
     // 5. Brute-force lockout: 5 failed logins trigger lockout notice

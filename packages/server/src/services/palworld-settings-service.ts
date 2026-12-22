@@ -110,7 +110,9 @@ export interface ParsedPalworldIni {
  * Extracts the exact balanced inner content of `OptionSettings=(...)` respecting
  * double-quoted strings and nested parentheses (e.g., `CrossplayPlatforms=(Steam,Xbox)`).
  */
-export function findOptionSettingsSpan(content: string): { start: number; innerStart: number; innerEnd: number; end: number } | null {
+export function findOptionSettingsSpan(
+  content: string
+): { start: number; innerStart: number; innerEnd: number; end: number } | null {
   const match = /OptionSettings=\(/i.exec(content);
   if (!match || match.index === undefined) return null;
   const start = match.index;
@@ -297,7 +299,9 @@ function resolvePalworldIniPath(serverDir: string, platform: NodeJS.Platform = p
   return preferredPath;
 }
 
-export function formatPalworldSettingsUpdates(settings: PalworldSettingsData): Array<{ key: string; rawValue: string }> {
+export function formatPalworldSettingsUpdates(
+  settings: PalworldSettingsData
+): Array<{ key: string; rawValue: string }> {
   return [
     { key: 'ExpRate', rawValue: formatPalFloat(settings.ExpRate) },
     { key: 'PalCaptureRate', rawValue: formatPalFloat(settings.PalCaptureRate) },
@@ -317,7 +321,10 @@ export function formatPalworldSettingsUpdates(settings: PalworldSettingsData): A
     { key: 'BaseCampMaxNumInGuild', rawValue: String(settings.BaseCampMaxNumInGuild) },
     { key: 'BaseCampWorkerMaxNum', rawValue: String(settings.BaseCampWorkerMaxNum) },
     { key: 'PalEggDefaultHatchingTime', rawValue: formatPalFloat(settings.PalEggDefaultHatchingTime) },
-    { key: 'BuildObjectDeteriorationDamageRate', rawValue: formatPalFloat(settings.BuildObjectDeteriorationDamageRate) },
+    {
+      key: 'BuildObjectDeteriorationDamageRate',
+      rawValue: formatPalFloat(settings.BuildObjectDeteriorationDamageRate),
+    },
     { key: 'DropItemMaxNum', rawValue: String(settings.DropItemMaxNum) },
     { key: 'bEnableInvaderEnemy', rawValue: formatPalBool(settings.bEnableInvaderEnemy) },
     { key: 'bIsPvP', rawValue: formatPalBool(settings.bIsPvP) },
@@ -336,7 +343,10 @@ export class PalworldSettingsService {
     return resolvePalworldIniPath(serverDir, this.platform);
   }
 
-  private getBaseContent(serverDir: string, instance: ServerInstance): { exists: boolean; filePath: string; content: string } {
+  private getBaseContent(
+    serverDir: string,
+    instance: ServerInstance
+  ): { exists: boolean; filePath: string; content: string } {
     const filePath = this.getFilePath(serverDir);
     if (fs.existsSync(filePath)) {
       const existing = fs.readFileSync(filePath, 'utf8');
@@ -356,7 +366,9 @@ export class PalworldSettingsService {
       };
     }
 
-    const fallbackServerName = String(instance.config.SERVER_NAME ?? instance.name).replace(/["\r\n]/g, '').trim();
+    const fallbackServerName = String(instance.config.SERVER_NAME ?? instance.name)
+      .replace(/["\r\n]/g, '')
+      .trim();
     const fallback =
       '[/Script/Pal.PalGameWorldSettings]\n' +
       `OptionSettings=(ServerName="${fallbackServerName}",ServerDescription="${String(instance.config.SERVER_DESCRIPTION ?? 'Hosted on demand via ServerForge').replace(/["\r\n]/g, '')}",ServerPlayerMaxNum=${Number(instance.config.MAX_PLAYERS ?? 8)},PublicPort=${instance.ports.game ?? 8211},RCONEnabled=True,RCONPort=${instance.ports.rcon ?? 25575},RESTAPIEnabled=True,RESTAPIPort=${instance.ports.rest ?? 8212})\n`;

@@ -34,9 +34,7 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
       discordToken: '',
       fetchImpl,
       ...(overrides?.publicHost !== undefined ? { publicHost: overrides.publicHost } : {}),
-      ...(overrides?.detectDuckDnsDomainsImpl
-        ? { detectDuckDnsDomainsImpl: overrides.detectDuckDnsDomainsImpl }
-        : {}),
+      ...(overrides?.detectDuckDnsDomainsImpl ? { detectDuckDnsDomainsImpl: overrides.detectDuckDnsDomainsImpl } : {}),
     });
     sf.telemetry.setMemoryOverrideForTesting({ totalGb: 64, usedGb: 8, freeGb: 56 });
     cleanups.push(async () => {
@@ -70,10 +68,34 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
       startImmediately: false,
     });
 
-    const stranger = { userId: 'u-stranger', username: 'Stranger', roleIds: [], isGuildAdmin: false, channelId: 'ch-1' };
-    const friend = { userId: 'u-alex', username: 'Alex', roleIds: ['role-gamers'], isGuildAdmin: false, channelId: 'ch-1' };
-    const otherFriend = { userId: 'u-sam', username: 'Sam', roleIds: ['role-gamers'], isGuildAdmin: false, channelId: 'ch-1' };
-    const admin = { userId: 'u-admin', username: 'Owner', roleIds: ['role-admins'], isGuildAdmin: false, channelId: 'ch-1' };
+    const stranger = {
+      userId: 'u-stranger',
+      username: 'Stranger',
+      roleIds: [],
+      isGuildAdmin: false,
+      channelId: 'ch-1',
+    };
+    const friend = {
+      userId: 'u-alex',
+      username: 'Alex',
+      roleIds: ['role-gamers'],
+      isGuildAdmin: false,
+      channelId: 'ch-1',
+    };
+    const otherFriend = {
+      userId: 'u-sam',
+      username: 'Sam',
+      roleIds: ['role-gamers'],
+      isGuildAdmin: false,
+      channelId: 'ch-1',
+    };
+    const admin = {
+      userId: 'u-admin',
+      username: 'Owner',
+      roleIds: ['role-admins'],
+      isGuildAdmin: false,
+      channelId: 'ch-1',
+    };
 
     // Autocomplete finds Palworld Friends
     expect(sf.discord.handler.getAutocompleteChoices('pal')).toHaveLength(1);
@@ -125,8 +147,20 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
       startImmediately: false,
     });
 
-    const friend = { userId: 'u-alex', username: 'Alex', roleIds: ['role-gamers'], isGuildAdmin: false, channelId: 'ch-1' };
-    const admin = { userId: 'u-admin', username: 'Owner', roleIds: ['role-admins'], isGuildAdmin: false, channelId: 'ch-1' };
+    const friend = {
+      userId: 'u-alex',
+      username: 'Alex',
+      roleIds: ['role-gamers'],
+      isGuildAdmin: false,
+      channelId: 'ch-1',
+    };
+    const admin = {
+      userId: 'u-admin',
+      username: 'Owner',
+      roleIds: ['role-admins'],
+      isGuildAdmin: false,
+      channelId: 'ch-1',
+    };
 
     // Non-admin blocked from admin commands
     expect((await sf.discord.handler.handleBackup(friend, mc.slug)).ok).toBe(false);
@@ -246,9 +280,7 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
     expect(stdBits & PermissionFlagsBits.ReadMessageHistory).toBe(PermissionFlagsBits.ReadMessageHistory);
     expect(stdBits & PermissionFlagsBits.UseApplicationCommands).toBe(PermissionFlagsBits.UseApplicationCommands);
     expect(stdBits & PermissionFlagsBits.SendMessagesInThreads).toBe(PermissionFlagsBits.SendMessagesInThreads);
-    expect(buildBotInviteUrl('123456789012345678', DISCORD_BOT_ADMIN_PERMISSIONS_BITMASK)).toContain(
-      'permissions=8'
-    );
+    expect(buildBotInviteUrl('123456789012345678', DISCORD_BOT_ADMIN_PERMISSIONS_BITMASK)).toContain('permissions=8');
 
     const mockFetch = (async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
@@ -257,10 +289,13 @@ describe('Discord Integration: Setup, Role-Gating, Live Status Panel & Admin Com
         return new Response('Unauthorized', { status: 401 });
       }
       if (u.includes('/users/@me')) {
-        return new Response(JSON.stringify({ id: '999888777666555444', username: 'ServerForgeBot', discriminator: '0' }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
+        return new Response(
+          JSON.stringify({ id: '999888777666555444', username: 'ServerForgeBot', discriminator: '0' }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }
+        );
       }
       if (u.includes('/oauth2/applications/@me')) {
         return new Response(JSON.stringify({ id: '999888777666555444' }), {
@@ -659,7 +694,9 @@ maintenance:
   playerCount: unsupported
 `);
 
-      const longLines = Array.from({ length: 20 }, (_, i) => `  - "Step ${i + 1}: ${'x'.repeat(210)} {address}"`).join('\n');
+      const longLines = Array.from({ length: 20 }, (_, i) => `  - "Step ${i + 1}: ${'x'.repeat(210)} {address}"`).join(
+        '\n'
+      );
       sf.catalog.importCustomTemplate(`
 id: custom-huge-steps
 name: Huge Steps Game
@@ -687,12 +724,29 @@ maintenance:
   playerCount: unsupported
 `);
 
-      const hintInst = sf.orchestrator.createInstance({ name: 'Hint Realm', gameId: 'custom-hint-only', config: {}, discordEnabled: true });
-      const bareInst = sf.orchestrator.createInstance({ name: 'Bare Realm', gameId: 'custom-no-steps', config: {}, discordEnabled: true });
-      const hugeInst = sf.orchestrator.createInstance({ name: 'Huge Realm', gameId: 'custom-huge-steps', config: {}, discordEnabled: true });
+      const hintInst = sf.orchestrator.createInstance({
+        name: 'Hint Realm',
+        gameId: 'custom-hint-only',
+        config: {},
+        discordEnabled: true,
+      });
+      const bareInst = sf.orchestrator.createInstance({
+        name: 'Bare Realm',
+        gameId: 'custom-no-steps',
+        config: {},
+        discordEnabled: true,
+      });
+      const hugeInst = sf.orchestrator.createInstance({
+        name: 'Huge Realm',
+        gameId: 'custom-huge-steps',
+        config: {},
+        discordEnabled: true,
+      });
 
       const hintRes = await sf.discord.handler.handleGuide(hintInst.slug);
-      expect(hintRes.fields?.find((f) => f.name === 'How to Connect')?.value).toContain('Direct Connect -> play.example.com:4444');
+      expect(hintRes.fields?.find((f) => f.name === 'How to Connect')?.value).toContain(
+        'Direct Connect -> play.example.com:4444'
+      );
 
       const bareRes = await sf.discord.handler.handleGuide(bareInst.slug);
       const bareSteps = bareRes.fields?.find((f) => f.name === 'How to Connect')?.value ?? '';
@@ -720,12 +774,12 @@ maintenance:
         safeConfig: { SESSION_NAME: 'Dino Island' },
       };
 
-      expect(interpolateGuideText('open {{HOST}}:{{PORT_GAME}} (or search \'{{SESSION_NAME}}\')', ctx)).toBe(
+      expect(interpolateGuideText("open {{HOST}}:{{PORT_GAME}} (or search '{{SESSION_NAME}}')", ctx)).toBe(
         "open play.example.com:7777 (or search 'Dino Island')"
       );
-      expect(interpolateGuideText('Connect {address} on {host}:{port} (reliable {port_reliable} / {{PORT_RELIABLE}})', ctx)).toBe(
-        'Connect play.example.com:7777 on play.example.com:7777 (reliable 8888 / 8888)'
-      );
+      expect(
+        interpolateGuideText('Connect {address} on {host}:{port} (reliable {port_reliable} / {{PORT_RELIABLE}})', ctx)
+      ).toBe('Connect play.example.com:7777 on play.example.com:7777 (reliable 8888 / 8888)');
       // Internal/secret placeholders must resolve empty
       expect(interpolateGuideText('rcon={{PORT_RCON}} secret={{SERVER_PASSWORD}}', ctx)).toBe('rcon= secret=');
 
@@ -925,7 +979,10 @@ maintenance:
       expect(deferUpdate).not.toHaveBeenCalled();
       expect(reply).not.toHaveBeenCalled();
       expect(editReply).toHaveBeenCalledTimes(1);
-      const buttonPayload = editReply.mock.calls[0][0] as { embeds: Array<{ toJSON(): { title?: string } }>; components?: unknown };
+      const buttonPayload = editReply.mock.calls[0][0] as {
+        embeds: Array<{ toJSON(): { title?: string } }>;
+        components?: unknown;
+      };
       expect(buttonPayload.embeds).toHaveLength(1);
       expect(buttonPayload.embeds[0].toJSON().title).toContain('Weekend Minecraft');
       expect(buttonPayload.components).toBeUndefined();
@@ -949,7 +1006,10 @@ maintenance:
       await sf.discord.handleSlashCommand(mockSlashInteraction);
       expect(slashDefer).toHaveBeenCalledTimes(1);
       expect(slashEdit).toHaveBeenCalledTimes(1);
-      const slashPayload = slashEdit.mock.calls[0][0] as { embeds: Array<{ toJSON(): { title?: string } }>; components?: unknown };
+      const slashPayload = slashEdit.mock.calls[0][0] as {
+        embeds: Array<{ toJSON(): { title?: string } }>;
+        components?: unknown;
+      };
       expect(slashPayload.embeds[0].toJSON().title).toContain('Weekend Minecraft');
       expect(slashPayload.components).toBeUndefined();
 

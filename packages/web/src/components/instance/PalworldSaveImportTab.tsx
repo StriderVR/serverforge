@@ -102,11 +102,8 @@ export function PalworldSaveImportTab({
     setUploadPercent(0);
     setError(null);
     try {
-      const res = await api.importPalworldSaveZip(
-        instanceId,
-        file,
-        customServerName.trim() || undefined,
-        (pct) => setUploadPercent(pct)
+      const res = await api.importPalworldSaveZip(instanceId, file, customServerName.trim() || undefined, (pct) =>
+        setUploadPercent(pct)
       );
       setLastResult(res);
       onImported?.();
@@ -131,15 +128,18 @@ export function PalworldSaveImportTab({
       <div className="alert alert-info" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13 }}>
         <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
         <div>
-          <strong>Co-Op Host Player GUID Note:</strong> When migrating a single-player or 4-player co-op save onto a dedicated server, co-op guests keep their characters automatically, while the former host is saved under GUID{' '}
-          <code>00000000000000000000000000000001.sav</code>. To transfer the host&apos;s character &amp; guild ownership, have the host join once and run a community GUID transfer tool (such as <code>palworld-host-save-fix</code>).
+          <strong>Co-Op Host Player GUID Note:</strong> When migrating a single-player or 4-player co-op save onto a
+          dedicated server, co-op guests keep their characters automatically, while the former host is saved under GUID{' '}
+          <code>00000000000000000000000000000001.sav</code>. To transfer the host&apos;s character &amp; guild
+          ownership, have the host join once and run a community GUID transfer tool (such as{' '}
+          <code>palworld-host-save-fix</code>).
         </div>
       </div>
 
       {lastResult && (
         <div className="alert alert-success" style={{ fontSize: 13 }}>
-          <strong>Import complete!</strong> Copied {lastResult.copiedFiles} file(s) ({lastResult.playerFileCount}{' '}
-          player save(s)) to <code>SaveGames/0/{lastResult.dedicatedServerName}/</code> and updated{' '}
+          <strong>Import complete!</strong> Copied {lastResult.copiedFiles} file(s) ({lastResult.playerFileCount} player
+          save(s)) to <code>SaveGames/0/{lastResult.dedicatedServerName}/</code> and updated{' '}
           <code>DedicatedServerName={lastResult.dedicatedServerName}</code> in <code>GameUserSettings.ini</code>.
           {lastResult.backupDir && (
             <div style={{ marginTop: 4 }}>
@@ -157,7 +157,9 @@ export function PalworldSaveImportTab({
               <FolderInput size={16} /> Co-Op / Local Save Import Helper
             </h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Scans <code>{scan?.scannedRoot ?? '%LOCALAPPDATA%\\Pal\\Saved\\SaveGames'}</code> on the host PC, copies the selected world into <code>SaveGames/0/&lt;DedicatedServerName&gt;/</code>, and updates <code>GameUserSettings.ini</code> automatically.
+              Scans <code>{scan?.scannedRoot ?? '%LOCALAPPDATA%\\Pal\\Saved\\SaveGames'}</code> on the host PC, copies
+              the selected world into <code>SaveGames/0/&lt;DedicatedServerName&gt;/</code>, and updates{' '}
+              <code>GameUserSettings.ini</code> automatically.
             </p>
           </div>
           <button type="button" className="btn btn-sm" onClick={() => void loadLocalSaves()} disabled={loading}>
@@ -177,10 +179,14 @@ export function PalworldSaveImportTab({
         </div>
 
         {scan?.hostLockdownActive && (
-          <div className="alert alert-info" style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+          <div
+            className="alert alert-info"
+            style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}
+          >
             <ShieldAlert size={15} />
             <span>
-              Host Filesystem Lockdown is enabled — host folder scanning is disabled. Use the <strong>Upload Save ZIP</strong> option below to import your world safely.
+              Host Filesystem Lockdown is enabled — host folder scanning is disabled. Use the{' '}
+              <strong>Upload Save ZIP</strong> option below to import your world safely.
             </span>
           </div>
         )}
@@ -191,7 +197,8 @@ export function PalworldSaveImportTab({
               <p className="muted">Scanning local Palworld saves...</p>
             ) : (scan?.candidates.length ?? 0) === 0 ? (
               <p className="muted" style={{ fontSize: 13 }}>
-                No local co-op saves detected under <code>{scan?.scannedRoot}</code>. You can paste a folder path or upload a <code>.zip</code> below.
+                No local co-op saves detected under <code>{scan?.scannedRoot}</code>. You can paste a folder path or
+                upload a <code>.zip</code> below.
               </p>
             ) : (
               <div style={{ overflowX: 'auto' }}>
@@ -209,8 +216,12 @@ export function PalworldSaveImportTab({
                   <tbody>
                     {scan!.candidates.map((cand) => (
                       <tr key={cand.fullPath}>
-                        <td className="mono" style={{ fontSize: 12 }}>{cand.saveHash}</td>
-                        <td className="mono" style={{ fontSize: 12 }}>{cand.steamUserId}</td>
+                        <td className="mono" style={{ fontSize: 12 }}>
+                          {cand.saveHash}
+                        </td>
+                        <td className="mono" style={{ fontSize: 12 }}>
+                          {cand.steamUserId}
+                        </td>
                         <td className="tabular">{cand.playerFileCount}</td>
                         <td className="tabular">{formatBytes(cand.sizeBytes)}</td>
                         <td className="muted" style={{ fontSize: 12 }}>
@@ -274,7 +285,8 @@ export function PalworldSaveImportTab({
         <div className="card">
           <h4 style={{ margin: '0 0 8px' }}>Upload Zipped Save (.zip)</h4>
           <p className="muted" style={{ margin: '0 0 12px', fontSize: 12.5 }}>
-            Ideal when managing ServerForge from another PC on your home LAN (or when Host Lockdown is enabled). Zip the folder containing <code>Level.sav</code> and upload it here.
+            Ideal when managing ServerForge from another PC on your home LAN (or when Host Lockdown is enabled). Zip the
+            folder containing <code>Level.sav</code> and upload it here.
           </p>
           <input
             ref={zipInputRef}
@@ -289,7 +301,8 @@ export function PalworldSaveImportTab({
             disabled={importing}
             onClick={() => zipInputRef.current?.click()}
           >
-            <Upload size={14} /> {importing && uploadPercent > 0 ? `Uploading ${uploadPercent}%...` : 'Choose Save .zip'}
+            <Upload size={14} />{' '}
+            {importing && uploadPercent > 0 ? `Uploading ${uploadPercent}%...` : 'Choose Save .zip'}
           </button>
         </div>
       </div>

@@ -3,11 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
-import {
-  isPrivateLanIpv4,
-  parseIgdDeviceDescription,
-  parseUpnpSoapError,
-} from '../services/upnp-service.js';
+import { isPrivateLanIpv4, parseIgdDeviceDescription, parseUpnpSoapError } from '../services/upnp-service.js';
 
 function makeTempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'sf-upnp-'));
@@ -96,10 +92,7 @@ describe('Opt-In UPnP IGD / NAT-PMP Automatic Router Port Forwarding (Issue #52)
         const body = String(init?.body ?? '');
 
         if (soapAction.includes('#GetExternalIPAddress')) {
-          return new Response(
-            '<NewExternalIPAddress>86.169.37.0</NewExternalIPAddress>',
-            { status: 200 }
-          );
+          return new Response('<NewExternalIPAddress>86.169.37.0</NewExternalIPAddress>', { status: 200 });
         }
         if (soapAction.includes('#GetGenericPortMappingEntry')) {
           return new Response('<errorCode>713</errorCode>', { status: 500 });

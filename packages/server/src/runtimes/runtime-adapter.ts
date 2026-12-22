@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { GameTemplate, InstanceRuntimeStats, InstanceStatus, RuntimeKind, ServerInstance } from '@serverforge/shared';
+import type {
+  GameTemplate,
+  InstanceRuntimeStats,
+  InstanceStatus,
+  RuntimeKind,
+  ServerInstance,
+} from '@serverforge/shared';
 
 export type LogListener = (instanceId: string, line: string) => void;
 export type StatusListener = (instanceId: string, status: InstanceStatus, error?: string | null) => void;
@@ -89,7 +95,10 @@ export class ConsoleLogBuffer {
   private readonly maxFileBytes: number;
   private readonly maxRotations: number;
 
-  constructor(private readonly maxLines = 500, options: ConsoleLogBufferOptions = {}) {
+  constructor(
+    private readonly maxLines = 500,
+    options: ConsoleLogBufferOptions = {}
+  ) {
     this.persistDir = options.persistDir ? path.resolve(options.persistDir) : null;
     this.maxFileBytes = Math.max(4096, options.maxFileBytes ?? 2 * 1024 * 1024);
     this.maxRotations = Math.max(1, options.maxRotations ?? 2);

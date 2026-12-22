@@ -32,7 +32,10 @@ test.describe('Mobile Responsive Layout & Navigation Drawer (390x844)', () => {
     await expect(menuBtn).toBeVisible();
     await menuBtn.click();
 
-    await page.getByRole('button', { name: /Deploy|One-Click Deploy/i }).first().click();
+    await page
+      .getByRole('button', { name: /Deploy|One-Click Deploy/i })
+      .first()
+      .click();
     await expect(page.locator('section[aria-label="Game server templates"]')).toBeVisible();
     await assertNoHorizontalOverflow('#deploy');
 

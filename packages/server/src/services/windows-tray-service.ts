@@ -18,18 +18,12 @@ export interface WindowsTrayOptions {
   disableOsExec?: boolean;
 }
 
-export function parseTrayCliFlags(
-  argv: readonly string[],
-  env: NodeJS.ProcessEnv = process.env
-): TrayCliFlags {
+export function parseTrayCliFlags(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): TrayCliFlags {
   const flags = new Set(argv.map((a) => a.trim().toLowerCase()));
   return {
     noTray: flags.has('--no-tray') || env.SERVERFORGE_NO_TRAY === '1',
     showConsole: flags.has('--console') || env.SERVERFORGE_CONSOLE === '1',
-    noBrowser:
-      flags.has('--no-browser') ||
-      env.SERVERFORGE_NO_BROWSER === '1' ||
-      env.NO_OPEN_BROWSER === '1',
+    noBrowser: flags.has('--no-browser') || env.SERVERFORGE_NO_BROWSER === '1' || env.NO_OPEN_BROWSER === '1',
   };
 }
 
@@ -42,10 +36,7 @@ export function shouldStartWindowsTray(options: {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   return (
-    platform === 'win32' &&
-    !options.trayFlags.noTray &&
-    env.NO_OPEN_BROWSER !== '1' &&
-    options.runtimeMode !== 'mock'
+    platform === 'win32' && !options.trayFlags.noTray && env.NO_OPEN_BROWSER !== '1' && options.runtimeMode !== 'mock'
   );
 }
 

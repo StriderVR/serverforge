@@ -9,10 +9,7 @@ import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
 import { QueryService } from '../query/query-service.js';
 import { buildSteamCmdAppUpdateArgs } from '../runtimes/steamcmd-helper.js';
 import { generateSelfSignedCertificate } from '../security/tls-service.js';
-import {
-  SatisfactoryApiClient,
-  SatisfactoryCertMismatchError,
-} from '../services/satisfactory-api-client.js';
+import { SatisfactoryApiClient, SatisfactoryCertMismatchError } from '../services/satisfactory-api-client.js';
 import { SatisfactorySavesService } from '../services/satisfactory-saves-service.js';
 import { SatisfactorySettingsService } from '../services/satisfactory-settings-service.js';
 
@@ -80,7 +77,9 @@ async function startMockSatisfactoryHttpsServer(options?: {
         }
         const text = rawBody.toString('utf8');
         const jsonMatch = text.match(/name="data"[\s\S]*?\r\n\r\n(\{[\s\S]*?\})\r\n/);
-        const parsed = jsonMatch ? (JSON.parse(jsonMatch[1]) as { function: string; data?: { SaveName?: string } }) : { function: 'UploadSaveGame', data: {} };
+        const parsed = jsonMatch
+          ? (JSON.parse(jsonMatch[1]) as { function: string; data?: { SaveName?: string } })
+          : { function: 'UploadSaveGame', data: {} };
         const saveName = parsed.data?.SaveName || 'UploadedSave';
         calls.push({ fn: 'UploadSaveGame', data: parsed.data as Record<string, unknown>, auth });
         uploadedSaves.set(saveName, Buffer.from('UPLOADED_SAV_PAYLOAD'));

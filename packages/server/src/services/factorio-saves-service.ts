@@ -34,7 +34,10 @@ export type SpawnCreateMapFn = (
 export function sanitizeFactorioSaveFilename(raw: string): string {
   const base = path.basename(raw.trim());
   const withoutZip = base.replace(/\.zip$/i, '');
-  const cleaned = withoutZip.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 80);
+  const cleaned = withoutZip
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/^\.+/, '')
+    .slice(0, 80);
   if (!cleaned) {
     throw new Error('Save filename must contain letters or numbers.');
   }
@@ -44,7 +47,9 @@ export function sanitizeFactorioSaveFilename(raw: string): string {
 export function isValidZipBuffer(buf: Buffer): boolean {
   if (buf.length < 4) return false;
   // Standard ZIP local file header (PK\x03\x04) or empty archive EOCD (PK\x05\x06)
-  return buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05) && (buf[3] === 0x04 || buf[3] === 0x06);
+  return (
+    buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05) && (buf[3] === 0x04 || buf[3] === 0x06)
+  );
 }
 
 export interface BuildCreateMapArgsOptions {
@@ -146,7 +151,7 @@ export class FactorioSavesService {
       .sort((a, b) => b.mtimeMs - a.mtimeMs);
 
     const pinnedExists = pinnedSave ? entries.some((e) => e.filename === pinnedSave) : false;
-    const activeSave = pinnedExists ? pinnedSave : entries[0]?.filename ?? null;
+    const activeSave = pinnedExists ? pinnedSave : (entries[0]?.filename ?? null);
 
     const saves: FactorioSaveEntry[] = entries.map((e) => ({
       filename: e.filename,
@@ -209,7 +214,9 @@ export class FactorioSavesService {
     const { filename: safeFilename, fullPath } = this.resolveExistingSavePath(serverDir, filename);
     const listing = this.listSaves(serverDir, instance);
     if (instance.status === 'running' && listing.activeSave === safeFilename) {
-      throw new Error('Cannot delete the currently active save while the Factorio server is running. Stop the server first.');
+      throw new Error(
+        'Cannot delete the currently active save while the Factorio server is running. Stop the server first.'
+      );
     }
     fs.unlinkSync(fullPath);
   }

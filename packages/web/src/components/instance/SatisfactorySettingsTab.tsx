@@ -188,9 +188,7 @@ export function SatisfactorySettingsTab({
 
     const confirmed = onConfirm
       ? await onConfirm({
-          title: isDowngrade
-            ? 'Downgrade from Experimental to Stable?'
-            : 'Switch Satisfactory to Experimental Branch?',
+          title: isDowngrade ? 'Downgrade from Experimental to Stable?' : 'Switch Satisfactory to Experimental Branch?',
           message: isDowngrade
             ? 'WARNING: Saves played on the Experimental branch are often incompatible with Stable (public) until Stable catches up. ServerForge will automatically create a full pre-switch world backup before running SteamCMD.'
             : 'ServerForge will create a mandatory pre-switch world backup, then run SteamCMD with "-beta experimental" to install the Experimental dedicated server build.',
@@ -232,7 +230,9 @@ export function SatisfactorySettingsTab({
               <KeyRound size={16} /> Satisfactory 1.1+ HTTPS API Pairing
             </h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Connect directly to port <span className="mono">{status?.apiPort ?? 7777}</span> (HTTPS) for live session &amp; tick-rate telemetry, graceful SaveGame + Shutdown, and live save/settings controls. Tokens are encrypted in <code>SecretVault</code> with TOFU TLS certificate pinning.
+              Connect directly to port <span className="mono">{status?.apiPort ?? 7777}</span> (HTTPS) for live session
+              &amp; tick-rate telemetry, graceful SaveGame + Shutdown, and live save/settings controls. Tokens are
+              encrypted in <code>SecretVault</code> with TOFU TLS certificate pinning.
             </p>
           </div>
           <div className="btn-row">
@@ -254,11 +254,20 @@ export function SatisfactorySettingsTab({
 
         {status?.certMismatch && (
           <div className="alert alert-danger" style={{ marginBottom: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
               <div>
                 <strong>TLS Certificate Fingerprint Changed:</strong> Expected{' '}
                 <span className="mono">{status.certMismatch.expected.slice(0, 23)}...</span>, received{' '}
-                <span className="mono">{status.certMismatch.received.slice(0, 23)}...</span>. Re-pair below with &ldquo;Trust New Certificate&rdquo; if you reinstalled or regenerated the server cert.
+                <span className="mono">{status.certMismatch.received.slice(0, 23)}...</span>. Re-pair below with
+                &ldquo;Trust New Certificate&rdquo; if you reinstalled or regenerated the server cert.
               </div>
             </div>
           </div>
@@ -303,8 +312,7 @@ export function SatisfactorySettingsTab({
                 </strong>
               </span>
               <span>
-                Tick Rate:{' '}
-                <strong className="tabular">{status.liveState.averageTickRate.toFixed(1)} TPS</strong>
+                Tick Rate: <strong className="tabular">{status.liveState.averageTickRate.toFixed(1)} TPS</strong>
               </span>
               {status.liveState.gamePhase && (
                 <span>
@@ -364,10 +372,7 @@ export function SatisfactorySettingsTab({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={
-                pairing ||
-                (pairMode === 'password' ? !pairPassword.trim() : !pairToken.trim())
-              }
+              disabled={pairing || (pairMode === 'password' ? !pairPassword.trim() : !pairToken.trim())}
               onClick={() => void handlePair(true)}
             >
               <CheckCircle2 size={14} />{' '}
@@ -391,7 +396,9 @@ export function SatisfactorySettingsTab({
               <GitBranch size={16} /> Steam Release Branch
             </h3>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Switch between Satisfactory <strong>Stable (public)</strong> and <strong>Experimental (-beta experimental)</strong>. A full world backup is always created automatically before SteamCMD updates files.
+              Switch between Satisfactory <strong>Stable (public)</strong> and{' '}
+              <strong>Experimental (-beta experimental)</strong>. A full world backup is always created automatically
+              before SteamCMD updates files.
             </p>
           </div>
           <span className={`badge ${status?.branch === 'experimental' ? 'badge-starting' : 'badge-running'}`}>
@@ -416,14 +423,22 @@ export function SatisfactorySettingsTab({
           >
             Experimental (-beta experimental)
           </button>
-          {switchingBranch && <span className="muted" style={{ fontSize: 12.5 }}>Backing up world &amp; switching branch via SteamCMD...</span>}
+          {switchingBranch && (
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              Backing up world &amp; switching branch via SteamCMD...
+            </span>
+          )}
         </div>
 
         {status?.branch === 'experimental' && (
-          <div className="alert alert-info" style={{ marginTop: 12, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div
+            className="alert alert-info"
+            style={{ marginTop: 12, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8 }}
+          >
             <AlertTriangle size={14} />
             <span>
-              Downgrading from Experimental back to Stable requires confirmation and triggers an automatic safety backup because Experimental saves may not load on older Stable builds.
+              Downgrading from Experimental back to Stable requires confirmation and triggers an automatic safety backup
+              because Experimental saves may not load on older Stable builds.
             </span>
           </div>
         )}
@@ -493,7 +508,10 @@ export function SatisfactorySettingsTab({
                   max={32}
                   value={optionsDraft.maxPlayers}
                   onChange={(e) =>
-                    setOptionsDraft({ ...optionsDraft, maxPlayers: Math.max(1, Math.min(32, Number(e.target.value) || 4)) })
+                    setOptionsDraft({
+                      ...optionsDraft,
+                      maxPlayers: Math.max(1, Math.min(32, Number(e.target.value) || 4)),
+                    })
                   }
                 />
               </div>
@@ -541,9 +559,7 @@ export function SatisfactorySettingsTab({
                   id="sat-net-quality"
                   className="input"
                   value={optionsDraft.networkQuality}
-                  onChange={(e) =>
-                    setOptionsDraft({ ...optionsDraft, networkQuality: Number(e.target.value) })
-                  }
+                  onChange={(e) => setOptionsDraft({ ...optionsDraft, networkQuality: Number(e.target.value) })}
                 >
                   {Object.entries(NETWORK_QUALITY_LABELS).map(([val, label]) => (
                     <option key={val} value={val}>
@@ -562,7 +578,9 @@ export function SatisfactorySettingsTab({
                     id="sat-join-pass"
                     type="password"
                     className="input"
-                    placeholder={settingsData?.hasJoinPassword ? 'Leave blank to keep existing' : 'Optional player password'}
+                    placeholder={
+                      settingsData?.hasJoinPassword ? 'Leave blank to keep existing' : 'Optional player password'
+                    }
                     value={joinPasswordInput}
                     disabled={clearJoinPassword}
                     onChange={(e) => setJoinPasswordInput(e.target.value)}
@@ -618,17 +636,14 @@ export function SatisfactorySettingsTab({
                   <Sparkles size={15} />
                   <strong>Advanced Game Settings (AGS / Creative Rules)</strong>
                 </div>
-                <ToggleSwitch
-                  checked={agsEnabled}
-                  onChange={setAgsEnabled}
-                  label="Enable AGS Rules"
-                />
+                <ToggleSwitch checked={agsEnabled} onChange={setAgsEnabled} label="Enable AGS Rules" />
               </div>
 
               {agsEnabled && (
                 <div style={{ display: 'grid', gap: 12 }}>
                   <div className="alert alert-info" style={{ fontSize: 12 }}>
-                    Enabling Advanced Game Settings flags the active save as a Creative/AGS world (disabling Steam/Epic achievements on that save).
+                    Enabling Advanced Game Settings flags the active save as a Creative/AGS world (disabling Steam/Epic
+                    achievements on that save).
                   </div>
                   <div className="form-grid">
                     <div className="field">

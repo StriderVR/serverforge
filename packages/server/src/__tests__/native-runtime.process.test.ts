@@ -278,15 +278,10 @@ describe('NativeProcessRuntimeAdapter Real Child Process Lifecycle', () => {
       );
 
       const wrapperScript = path.join(serverDir, 'wrapper.sh');
-      fs.writeFileSync(
-        wrapperScript,
-        [
-          '#!/bin/sh',
-          `node ${JSON.stringify(grandchildScript)} &`,
-          'wait',
-        ].join('\n'),
-        { encoding: 'utf8', mode: 0o755 }
-      );
+      fs.writeFileSync(wrapperScript, ['#!/bin/sh', `node ${JSON.stringify(grandchildScript)} &`, 'wait'].join('\n'), {
+        encoding: 'utf8',
+        mode: 0o755,
+      });
 
       const adapter = new NativeProcessRuntimeAdapter(path.join(tmpDir, 'tools'), new QueryService());
       const instance = makeInstance('native-wrapper-pgid');
@@ -311,7 +306,13 @@ describe('NativeProcessRuntimeAdapter Real Child Process Lifecycle', () => {
       });
 
       const logs: string[] = [];
-      await adapter.start(instance, template, tmpDir, (l) => logs.push(l), () => {});
+      await adapter.start(
+        instance,
+        template,
+        tmpDir,
+        (l) => logs.push(l),
+        () => {}
+      );
       await waitFor(() => logs.some((l) => l.includes('GRANDCHILD_READY')) && fs.existsSync(grandchildPidFile), 8_000);
       const grandchildPid = Number.parseInt(fs.readFileSync(grandchildPidFile, 'utf8').trim(), 10);
       expect(grandchildPid).toBeGreaterThan(0);

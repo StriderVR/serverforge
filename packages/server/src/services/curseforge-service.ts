@@ -1,8 +1,4 @@
-import type {
-  ArkCurseForgeModSummary,
-  CurseForgeModpackFile,
-  CurseForgeModpackSummary,
-} from '@serverforge/shared';
+import type { ArkCurseForgeModSummary, CurseForgeModpackFile, CurseForgeModpackSummary } from '@serverforge/shared';
 
 const CURSEFORGE_API_BASE = 'https://api.curseforge.com/v1';
 const MINECRAFT_GAME_ID = 432;
@@ -20,10 +16,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  */
 export function normalizeCurseForgeApiKey(raw: string): string {
   let key = raw.trim();
-  if (
-    (key.startsWith('"') && key.endsWith('"')) ||
-    (key.startsWith("'") && key.endsWith("'"))
-  ) {
+  if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) {
     key = key.slice(1, -1).trim();
   }
   if (key.includes('\\$')) {
@@ -76,11 +69,7 @@ export function recommendJavaTag(gameVersions: string[]): JavaImageTag {
   if (mcVersions.length === 0) return 'java21';
 
   mcVersions.sort((a, b) =>
-    b.major !== a.major
-      ? b.major - a.major
-      : b.minor !== a.minor
-        ? b.minor - a.minor
-        : b.patch - a.patch
+    b.major !== a.major ? b.major - a.major : b.minor !== a.minor ? b.minor - a.minor : b.patch - a.patch
   );
   const latest = mcVersions[0];
 
@@ -101,9 +90,7 @@ export function recommendJavaTag(gameVersions: string[]): JavaImageTag {
  */
 export function parseCurseForgeUrl(rawUrl: string): { slug: string | null; fileId: string | null } {
   const trimmed = rawUrl.trim();
-  const match = trimmed.match(
-    /curseforge\.com\/minecraft\/modpacks\/([a-z0-9-]+)(?:\/(?:files|download)\/(\d+))?/i
-  );
+  const match = trimmed.match(/curseforge\.com\/minecraft\/modpacks\/([a-z0-9-]+)(?:\/(?:files|download)\/(\d+))?/i);
   if (!match) {
     return { slug: null, fileId: null };
   }
@@ -245,11 +232,7 @@ export class CurseForgeService {
     };
   }
 
-  async searchModpacks(
-    query: string,
-    rawKey: string,
-    pageSize = 12
-  ): Promise<CurseForgeModpackSummary[]> {
+  async searchModpacks(query: string, rawKey: string, pageSize = 12): Promise<CurseForgeModpackSummary[]> {
     const key = this.assertApiKey(rawKey);
     const params = new URLSearchParams({
       gameId: String(MINECRAFT_GAME_ID),
@@ -271,11 +254,7 @@ export class CurseForgeService {
     const payload = (await res.json()) as CfSearchResponse;
     return (payload.data ?? []).map((mod) => {
       const versions = Array.from(
-        new Set(
-          (mod.latestFilesIndexes ?? [])
-            .map((idx) => idx.gameVersion)
-            .filter((v): v is string => Boolean(v))
-        )
+        new Set((mod.latestFilesIndexes ?? []).map((idx) => idx.gameVersion).filter((v): v is string => Boolean(v)))
       ).slice(0, 5);
 
       return {
@@ -297,10 +276,7 @@ export class CurseForgeService {
    * parameter first (which handles hyphenated slugs like `all-the-mods-10` reliably),
    * falling back to `searchFilter` with exact slug matching.
    */
-  async findModpackBySlug(
-    rawSlug: string,
-    rawKey: string
-  ): Promise<CurseForgeModpackSummary | null> {
+  async findModpackBySlug(rawSlug: string, rawKey: string): Promise<CurseForgeModpackSummary | null> {
     const slug = rawSlug.trim().toLowerCase();
     if (!slug) return null;
     const key = this.assertApiKey(rawKey);
@@ -311,22 +287,13 @@ export class CurseForgeService {
       slug,
       pageSize: '5',
     });
-    const exactRes = await this.fetchWithRetry(
-      `${CURSEFORGE_API_BASE}/mods/search?${exactParams.toString()}`,
-      key
-    );
+    const exactRes = await this.fetchWithRetry(`${CURSEFORGE_API_BASE}/mods/search?${exactParams.toString()}`, key);
     if (exactRes.ok) {
       const payload = (await exactRes.json()) as CfSearchResponse;
-      const mod =
-        (payload.data ?? []).find((m) => m.slug.toLowerCase() === slug) ??
-        (payload.data ?? [])[0];
+      const mod = (payload.data ?? []).find((m) => m.slug.toLowerCase() === slug) ?? (payload.data ?? [])[0];
       if (mod) {
         const versions = Array.from(
-          new Set(
-            (mod.latestFilesIndexes ?? [])
-              .map((idx) => idx.gameVersion)
-              .filter((v): v is string => Boolean(v))
-          )
+          new Set((mod.latestFilesIndexes ?? []).map((idx) => idx.gameVersion).filter((v): v is string => Boolean(v)))
         ).slice(0, 5);
         return {
           id: mod.id,
@@ -430,8 +397,7 @@ export class CurseForgeService {
     }
     const modPayload = (await modRes.json()) as CfSearchResponse;
     let mod: NonNullable<CfSearchResponse['data']>[number] | undefined =
-      (modPayload.data ?? []).find((m) => m.slug.toLowerCase() === slug) ??
-      (modPayload.data ?? [])[0];
+      (modPayload.data ?? []).find((m) => m.slug.toLowerCase() === slug) ?? (modPayload.data ?? [])[0];
 
     if (!mod) {
       const fallbackParams = new URLSearchParams({
@@ -440,10 +406,7 @@ export class CurseForgeService {
         searchFilter: slug,
         pageSize: '10',
       });
-      const fbRes = await this.fetchWithRetry(
-        `${CURSEFORGE_API_BASE}/mods/search?${fallbackParams.toString()}`,
-        key
-      );
+      const fbRes = await this.fetchWithRetry(`${CURSEFORGE_API_BASE}/mods/search?${fallbackParams.toString()}`, key);
       if (fbRes.ok) {
         const fbPayload = (await fbRes.json()) as CfSearchResponse;
         mod = (fbPayload.data ?? []).find((m) => m.slug.toLowerCase() === slug);
@@ -497,10 +460,7 @@ export class CurseForgeService {
       if (Number.isFinite(requestedFileIdNum) && requestedFileIdNum > 0) {
         chosenFile = files.find((f) => f.id === requestedFileIdNum) ?? null;
       } else {
-        chosenFile =
-          files.find((f) => Boolean(f.serverPackFileId) || f.isServerPack) ??
-          files[0] ??
-          null;
+        chosenFile = files.find((f) => Boolean(f.serverPackFileId) || f.isServerPack) ?? files[0] ?? null;
       }
     }
 
@@ -561,11 +521,7 @@ export class CurseForgeService {
   /**
    * Searches CurseForge ARK: Survival Ascended crossplay mods (`gameId=83374`).
    */
-  async searchArkMods(
-    query: string,
-    rawKey: string,
-    pageSize = 15
-  ): Promise<ArkCurseForgeModSummary[]> {
+  async searchArkMods(query: string, rawKey: string, pageSize = 15): Promise<ArkCurseForgeModSummary[]> {
     const key = this.assertApiKey(rawKey);
     const params = new URLSearchParams({
       gameId: String(ARK_ASA_GAME_ID),
@@ -610,10 +566,7 @@ export class CurseForgeService {
   /**
    * Resolves metadata for a list of numeric ARK: ASA CurseForge mod IDs via `POST /v1/mods`.
    */
-  async getArkModsByIds(
-    modIds: number[],
-    rawKey: string
-  ): Promise<Map<number, ArkCurseForgeModSummary>> {
+  async getArkModsByIds(modIds: number[], rawKey: string): Promise<Map<number, ArkCurseForgeModSummary>> {
     const result = new Map<number, ArkCurseForgeModSummary>();
     const uniqueIds = Array.from(new Set(modIds.filter((n) => Number.isInteger(n) && n > 0)));
     if (uniqueIds.length === 0) return result;

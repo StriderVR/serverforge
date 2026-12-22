@@ -69,13 +69,7 @@ function downloadBlob(content: string, mimeType: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-export function SecurityTab({
-  settings,
-  onChange,
-  onSyncSavedSetting,
-  onConfirm,
-  onToast,
-}: SecurityTabProps) {
+export function SecurityTab({ settings, onChange, onSyncSavedSetting, onConfirm, onToast }: SecurityTabProps) {
   const [health, setHealth] = useState<SecurityHealthReport | null>(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
 
@@ -153,7 +147,10 @@ export function SecurityTab({
     try {
       const next = await api.regenerateTlsCert();
       setTlsStatus(next);
-      onToast('success', 'Regenerated local TLS certificate with current LAN IP & hostname. Restart ServerForge to apply.');
+      onToast(
+        'success',
+        'Regenerated local TLS certificate with current LAN IP & hostname. Restart ServerForge to apply.'
+      );
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to regenerate TLS certificate');
     } finally {
@@ -161,11 +158,7 @@ export function SecurityTab({
     }
   };
 
-  const loadAuditLogs = async (
-    nextOffset = auditOffset,
-    nextSource = auditSource,
-    nextSearch = auditSearch
-  ) => {
+  const loadAuditLogs = async (nextOffset = auditOffset, nextSource = auditSource, nextSearch = auditSearch) => {
     setLoadingAudit(true);
     try {
       const res = await api.queryAuditLogs({
@@ -388,12 +381,15 @@ export function SecurityTab({
           {health?.isElevatedAdmin && (
             <div className="alert alert-error" style={{ marginBottom: 4 }}>
               <strong>Elevated Privilege Warning:</strong> ServerForge is running with{' '}
-              {health.platform === 'win32' ? 'Windows Administrator' : 'root'} privileges. Prefer running under a standard user account to minimize host impact.
+              {health.platform === 'win32' ? 'Windows Administrator' : 'root'} privileges. Prefer running under a
+              standard user account to minimize host impact.
             </div>
           )}
 
           {!health ? (
-            <div className="muted" style={{ fontSize: 13 }}>Evaluating security posture...</div>
+            <div className="muted" style={{ fontSize: 13 }}>
+              Evaluating security posture...
+            </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
               {health.checks.map((item) => (
@@ -417,7 +413,9 @@ export function SecurityTab({
                     )}
                     <span>{item.title}</span>
                   </div>
-                  <div className="muted" style={{ fontSize: 12 }}>{item.detail}</div>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {item.detail}
+                  </div>
                   {item.recommendation && (
                     <div style={{ fontSize: 11, color: 'var(--accent-amber, #f59e0b)', marginTop: 2 }}>
                       Tip: {item.recommendation}
@@ -452,7 +450,8 @@ export function SecurityTab({
               <span>
                 <strong>Lock Host Filesystem Browsing</strong>
                 <div className="muted" style={{ fontSize: 12 }}>
-                  Disables <code>/api/import/browse</code>, folder picker, and <code>/api/import/inspect</code> outside ServerForge&apos;s data directory once your existing servers are imported.
+                  Disables <code>/api/import/browse</code>, folder picker, and <code>/api/import/inspect</code> outside
+                  ServerForge&apos;s data directory once your existing servers are imported.
                 </div>
               </span>
             </label>
@@ -467,7 +466,9 @@ export function SecurityTab({
               <span>
                 <strong>Block Executable &amp; Script Web Uploads</strong>
                 <div className="muted" style={{ fontSize: 12 }}>
-                  Rejects <code>.exe</code>, <code>.bat</code>, <code>.cmd</code>, <code>.ps1</code>, <code>.dll</code>, <code>.vbs</code>, <code>.msi</code>, and <code>.sh</code> uploads in the web File Manager (mods like <code>.jar</code> and configs remain allowed).
+                  Rejects <code>.exe</code>, <code>.bat</code>, <code>.cmd</code>, <code>.ps1</code>, <code>.dll</code>,{' '}
+                  <code>.vbs</code>, <code>.msi</code>, and <code>.sh</code> uploads in the web File Manager (mods like{' '}
+                  <code>.jar</code> and configs remain allowed).
                 </div>
               </span>
             </label>
@@ -532,7 +533,9 @@ export function SecurityTab({
             <span>
               <strong>Enable Built-In HTTPS / TLS</strong>
               <div className="muted" style={{ fontSize: 12 }}>
-                Encrypts dashboard sign-ins, session cookies (with <code>Secure</code> flag), and live console WebSockets (<code>wss://</code>) over Wi-Fi and LAN. Click <strong>Save Changes</strong> and restart ServerForge to apply.
+                Encrypts dashboard sign-ins, session cookies (with <code>Secure</code> flag), and live console
+                WebSockets (<code>wss://</code>) over Wi-Fi and LAN. Click <strong>Save Changes</strong> and restart
+                ServerForge to apply.
               </div>
             </span>
           </label>
@@ -599,10 +602,25 @@ export function SecurityTab({
           </div>
 
           {tlsStatus?.fingerprint256 && (
-            <div style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)', fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div><strong>SHA-256 Fingerprint:</strong> <code>{tlsStatus.fingerprint256}</code></div>
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-elevated)',
+                fontSize: 12,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
+              <div>
+                <strong>SHA-256 Fingerprint:</strong> <code>{tlsStatus.fingerprint256}</code>
+              </div>
               {tlsStatus.sans.length > 0 && (
-                <div><strong>Covered Hosts / IPs (SANs):</strong> <code>{tlsStatus.sans.join(', ')}</code></div>
+                <div>
+                  <strong>Covered Hosts / IPs (SANs):</strong> <code>{tlsStatus.sans.join(', ')}</code>
+                </div>
               )}
               {tlsStatus.validTo && (
                 <div className="muted">Valid until {new Date(tlsStatus.validTo).toLocaleDateString()}</div>
@@ -611,7 +629,10 @@ export function SecurityTab({
           )}
 
           <div className="muted" style={{ fontSize: 12 }}>
-            <strong>Optional browser trust tip:</strong> Download <code>serverforge-local.crt</code>, double-click it on Windows -&gt; <em>Install Certificate</em> -&gt; <em>Current User</em> -&gt; <em>Trusted Root Certification Authorities</em> (or install via iOS/Android profile) for a clean green lock with zero browser warnings.
+            <strong>Optional browser trust tip:</strong> Download <code>serverforge-local.crt</code>, double-click it on
+            Windows -&gt; <em>Install Certificate</em> -&gt; <em>Current User</em> -&gt;{' '}
+            <em>Trusted Root Certification Authorities</em> (or install via iOS/Android profile) for a clean green lock
+            with zero browser warnings.
           </div>
         </div>
       </section>
@@ -629,7 +650,12 @@ export function SecurityTab({
         <div className="panel-body">
           <form
             onSubmit={handleChangePassword}
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, alignItems: 'end' }}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              gap: 12,
+              alignItems: 'end',
+            }}
           >
             <div className="field">
               <label htmlFor="sec-cur-pass">Current Password</label>
@@ -694,31 +720,63 @@ export function SecurityTab({
         </div>
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            Protect your ServerForge admin account with an authenticator app (Google Authenticator, 1Password, Bitwarden, Authy) and 8 single-use recovery codes.
+            Protect your ServerForge admin account with an authenticator app (Google Authenticator, 1Password,
+            Bitwarden, Authy) and 8 single-use recovery codes.
           </p>
 
           {!totpStatus?.enabled && !enrollment && (
             <div>
-              <button type="button" className="btn btn-primary" disabled={busyTotp} onClick={() => void handleBeginTotp()}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busyTotp}
+                onClick={() => void handleBeginTotp()}
+              >
                 <KeyRound size={14} /> Set Up 2FA
               </button>
             </div>
           )}
 
           {enrollment && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 14, borderRadius: 10, border: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+                padding: 14,
+                borderRadius: 10,
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-elevated)',
+              }}
+            >
               <div>
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>
                   1. Add this account to your authenticator app
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                  <code style={{ padding: '6px 10px', borderRadius: 6, background: 'var(--bg-surface)', fontSize: 13, letterSpacing: '0.08em' }}>
+                  <code
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: 6,
+                      background: 'var(--bg-surface)',
+                      fontSize: 13,
+                      letterSpacing: '0.08em',
+                    }}
+                  >
                     {enrollment.secret}
                   </code>
-                  <button type="button" className="btn btn-sm" onClick={() => void copyText(enrollment.secret, 'Setup key')}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void copyText(enrollment.secret, 'Setup key')}
+                  >
                     <Copy size={13} /> Copy Secret
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => void copyText(enrollment.otpAuthUri, 'otpauth URI')}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void copyText(enrollment.otpAuthUri, 'otpauth URI')}
+                  >
                     <Copy size={13} /> Copy otpauth:// URI
                   </button>
                 </div>
@@ -728,9 +786,25 @@ export function SecurityTab({
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>
                   2. Save your 8 single-use recovery codes somewhere safe
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 6, marginBottom: 8 }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
+                    gap: 6,
+                    marginBottom: 8,
+                  }}
+                >
                   {enrollment.recoveryCodes.map((code) => (
-                    <code key={code} style={{ padding: '5px 8px', borderRadius: 6, background: 'var(--bg-surface)', textAlign: 'center', fontSize: 12 }}>
+                    <code
+                      key={code}
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 6,
+                        background: 'var(--bg-surface)',
+                        textAlign: 'center',
+                        fontSize: 12,
+                      }}
+                    >
                       {code}
                     </code>
                   ))}
@@ -744,7 +818,10 @@ export function SecurityTab({
                 </button>
               </div>
 
-              <form onSubmit={handleEnableTotp} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}>
+              <form
+                onSubmit={handleEnableTotp}
+                style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}
+              >
                 <div className="field" style={{ minWidth: 220 }}>
                   <label htmlFor="sec-totp-verify">3. Enter 6-digit code to activate</label>
                   <input
@@ -768,7 +845,10 @@ export function SecurityTab({
           )}
 
           {totpStatus?.enabled && (
-            <form onSubmit={handleDisableTotp} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}>
+            <form
+              onSubmit={handleDisableTotp}
+              style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}
+            >
               <div className="field" style={{ minWidth: 240 }}>
                 <label htmlFor="sec-totp-disable-pw">Current Password to Disable 2FA</label>
                 <input
@@ -796,7 +876,12 @@ export function SecurityTab({
             <Monitor size={15} /> Active Sessions ({sessions.length})
           </div>
           <div className="btn-row">
-            <button type="button" className="btn btn-sm" disabled={loadingSessions} onClick={() => void loadSecurityData()}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={loadingSessions}
+              onClick={() => void loadSecurityData()}
+            >
               <RefreshCw size={13} /> Refresh
             </button>
             {sessions.length > 1 && (
@@ -811,7 +896,9 @@ export function SecurityTab({
         </div>
         <div className="panel-body">
           {sessions.length === 0 ? (
-            <div className="muted" style={{ fontSize: 13 }}>No active sessions recorded.</div>
+            <div className="muted" style={{ fontSize: 13 }}>
+              No active sessions recorded.
+            </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {sessions.map((s) => (
@@ -836,14 +923,11 @@ export function SecurityTab({
                       {s.isCurrent && <span className="badge badge-running">Current</span>}
                     </div>
                     <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
-                      Signed in {new Date(s.createdAt).toLocaleString()} · Last active {new Date(s.lastSeenAt).toLocaleString()}
+                      Signed in {new Date(s.createdAt).toLocaleString()} · Last active{' '}
+                      {new Date(s.lastSeenAt).toLocaleString()}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-danger"
-                    onClick={() => void handleRevokeSession(s)}
-                  >
+                  <button type="button" className="btn btn-sm btn-danger" onClick={() => void handleRevokeSession(s)}>
                     <Trash2 size={13} /> Revoke
                   </button>
                 </div>
@@ -862,7 +946,8 @@ export function SecurityTab({
         </div>
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="muted" style={{ fontSize: 13 }}>
-            Login rate-limiting is always active: 5 failed attempts trigger a 60s lockout, 10 trigger 5 minutes, and 15+ trigger 15 minutes (returning HTTP 429).
+            Login rate-limiting is always active: 5 failed attempts trigger a 60s lockout, 10 trigger 5 minutes, and 15+
+            trigger 15 minutes (returning HTTP 429).
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 13 }}>
             <input
@@ -876,7 +961,8 @@ export function SecurityTab({
               }
             />
             <span>
-              <strong>Send Discord security alerts</strong> when repeated failed logins trigger a lockout, a new IP signs into the dashboard, or the admin password is changed (uses your optional Discord Admin Channel).
+              <strong>Send Discord security alerts</strong> when repeated failed logins trigger a lockout, a new IP
+              signs into the dashboard, or the admin password is changed (uses your optional Discord Admin Channel).
             </span>
           </label>
         </div>
@@ -941,7 +1027,9 @@ export function SecurityTab({
           </form>
 
           {auditItems.length === 0 ? (
-            <div className="muted" style={{ fontSize: 13 }}>No audit log entries match the current filter.</div>
+            <div className="muted" style={{ fontSize: 13 }}>
+              No audit log entries match the current filter.
+            </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table className="table" style={{ width: '100%', fontSize: 12 }}>
@@ -961,8 +1049,12 @@ export function SecurityTab({
                       <td>
                         <span className="badge badge-stopped">{entry.source}</span>
                       </td>
-                      <td><code>{entry.actor}</code></td>
-                      <td><code>{entry.action}</code></td>
+                      <td>
+                        <code>{entry.actor}</code>
+                      </td>
+                      <td>
+                        <code>{entry.action}</code>
+                      </td>
                       <td className="muted">{entry.details || '—'}</td>
                     </tr>
                   ))}
@@ -981,7 +1073,9 @@ export function SecurityTab({
                   type="button"
                   className="btn btn-sm"
                   disabled={loadingAudit || auditOffset === 0}
-                  onClick={() => void loadAuditLogs(Math.max(0, auditOffset - AUDIT_PAGE_SIZE), auditSource, auditSearch)}
+                  onClick={() =>
+                    void loadAuditLogs(Math.max(0, auditOffset - AUDIT_PAGE_SIZE), auditSource, auditSearch)
+                  }
                 >
                   Previous
                 </button>

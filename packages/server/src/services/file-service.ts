@@ -10,16 +10,7 @@ import type {
 export const MAX_EDITABLE_FILE_BYTES = 1024 * 1024; // 1 MB safeguard for inline config editing
 export const MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024; // 100 MB safeguard for mods/world uploads
 
-export const BLOCKED_EXECUTABLE_EXTENSIONS = new Set([
-  '.exe',
-  '.bat',
-  '.cmd',
-  '.ps1',
-  '.dll',
-  '.vbs',
-  '.msi',
-  '.sh',
-]);
+export const BLOCKED_EXECUTABLE_EXTENSIONS = new Set(['.exe', '.bat', '.cmd', '.ps1', '.dll', '.vbs', '.msi', '.sh']);
 
 export function isBlockedExecutableFilename(filename: string): boolean {
   const ext = path.extname(filename).toLowerCase();
@@ -209,8 +200,7 @@ export class FileService {
         const resolved = resolveSandboxedPath(rootDir, childRel);
         const st = fs.statSync(resolved.absPath);
         const isDirectory = st.isDirectory();
-        const editable =
-          !isDirectory && !isBinaryFileName(d.name) && st.size <= MAX_EDITABLE_FILE_BYTES;
+        const editable = !isDirectory && !isBinaryFileName(d.name) && st.size <= MAX_EDITABLE_FILE_BYTES;
         entries.push({
           name: d.name,
           path: resolved.relPosix,

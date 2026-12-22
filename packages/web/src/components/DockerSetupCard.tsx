@@ -53,10 +53,7 @@ export function DockerSetupCard({
   if (loading && !status) {
     if (mode === 'overview') return null;
     return (
-      <div
-        className="alert alert-info"
-        style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}
-      >
+      <div className="alert alert-info" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
         <Loader2 size={15} className="spin" />
         <span>Checking Docker Engine status...</span>
       </div>
@@ -114,9 +111,11 @@ export function DockerSetupCard({
                   Windows WSL2 Networking Conflict Blocking Docker Ports
                 </div>
                 <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                  Your <span className="mono">.wslconfig</span> uses <span className="mono">networkingMode=mirrored</span>,
-                  which conflicts with Docker Desktop port forwarding on Windows so players on your LAN and internet cannot reach Docker servers.
-                  Click below to switch WSL2 back to default NAT mode and restart Docker Desktop (running Docker servers will be stopped and restarted automatically).
+                  Your <span className="mono">.wslconfig</span> uses{' '}
+                  <span className="mono">networkingMode=mirrored</span>, which conflicts with Docker Desktop port
+                  forwarding on Windows so players on your LAN and internet cannot reach Docker servers. Click below to
+                  switch WSL2 back to default NAT mode and restart Docker Desktop (running Docker servers will be
+                  stopped and restarted automatically).
                 </p>
               </div>
             </div>
@@ -128,11 +127,7 @@ export function DockerSetupCard({
                 disabled={acting !== null || busy}
                 onClick={() => void handleFixDockerNetworking()}
               >
-                {acting === 'fix_networking' ? (
-                  <Loader2 size={14} className="spin" />
-                ) : (
-                  <RotateCw size={14} />
-                )}
+                {acting === 'fix_networking' ? <Loader2 size={14} className="spin" /> : <RotateCw size={14} />}
                 {acting === 'fix_networking'
                   ? 'Switching WSL2 to NAT & restarting Docker (~30–60s)...'
                   : 'Fix Docker Networking & Restart Docker'}
@@ -201,12 +196,7 @@ export function DockerSetupCard({
           <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
           <span style={{ wordBreak: 'break-word' }}>{status.summary}</span>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={loading || busy}
-          onClick={() => void onRefresh()}
-        >
+        <button type="button" className="btn btn-sm" disabled={loading || busy} onClick={() => void onRefresh()}>
           <RefreshCw size={12} className={loading ? 'spin' : ''} />
           Re-check
         </button>
@@ -335,18 +325,12 @@ export function DockerSetupCard({
               style={{
                 fontSize: 14,
                 fontWeight: 600,
-                color: needsReboot
-                  ? 'hsl(152, 74%, 72%)'
-                  : isStopped
-                    ? 'hsl(210, 90%, 76%)'
-                    : 'hsl(38, 95%, 74%)',
+                color: needsReboot ? 'hsl(152, 74%, 72%)' : isStopped ? 'hsl(210, 90%, 76%)' : 'hsl(38, 95%, 74%)',
               }}
             >
               {title}
             </div>
-            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              {status.summary}
-            </p>
+            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>{status.summary}</p>
             {isInstallable && status.platform === 'win32' && (
               <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
                 Downloads and installs Windows WSL2 + Docker Desktop silently (1 Windows Administrator UAC prompt; uses
@@ -391,23 +375,13 @@ export function DockerSetupCard({
             </button>
           ) : null}
 
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={loading || isWorking}
-            onClick={() => void onRefresh()}
-          >
+          <button type="button" className="btn btn-sm" disabled={loading || isWorking} onClick={() => void onRefresh()}>
             <RefreshCw size={12} className={loading ? 'spin' : ''} />
             Re-check
           </button>
 
           {onSwitchToNative && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={isWorking}
-              onClick={() => void onSwitchToNative()}
-            >
+            <button type="button" className="btn btn-sm" disabled={isWorking} onClick={() => void onSwitchToNative()}>
               Switch to Local Native
             </button>
           )}
@@ -489,7 +463,10 @@ export function DockerSetupCard({
                       border: '1px solid var(--border-subtle)',
                     }}
                   >
-                    <code className="mono" style={{ fontSize: 12, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                    <code
+                      className="mono"
+                      style={{ fontSize: 12, color: 'var(--text-primary)', wordBreak: 'break-all' }}
+                    >
                       {manualCmd}
                     </code>
                     <button type="button" className="btn btn-sm" onClick={() => void handleCopyCommand(manualCmd)}>
@@ -503,7 +480,14 @@ export function DockerSetupCard({
                     href={status.manualDownloadUrl}
                     target="_blank"
                     rel="noreferrer"
-                    style={{ fontSize: 12, color: 'var(--accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--accent)',
+                      textDecoration: 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
                   >
                     Download official Docker Desktop installer directly <ExternalLink size={11} />
                   </a>

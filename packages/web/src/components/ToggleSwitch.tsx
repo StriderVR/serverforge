@@ -23,11 +23,7 @@ export function ToggleSwitch({
   style,
 }: ToggleSwitchProps) {
   return (
-    <label
-      htmlFor={id}
-      className={`toggle-switch ${disabled ? 'toggle-switch-disabled' : ''}`}
-      style={style}
-    >
+    <label htmlFor={id} className={`toggle-switch ${disabled ? 'toggle-switch-disabled' : ''}`} style={style}>
       <span className="toggle-switch-control">
         <input
           id={id}

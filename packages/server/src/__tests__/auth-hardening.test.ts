@@ -242,7 +242,7 @@ describe('Auth Hardening — Rate Limiting, Sessions, Password Rotation & TOTP 2
       payload: { code: validCode },
     });
     expect(enableRes.statusCode).toBe(200);
-    expect((enableRes.json() as { enabled: boolean; recoveryCodesRemaining: number })).toEqual({
+    expect(enableRes.json() as { enabled: boolean; recoveryCodesRemaining: number }).toEqual({
       enabled: true,
       recoveryCodesRemaining: 8,
     });
@@ -281,7 +281,7 @@ describe('Auth Hardening — Rate Limiting, Sessions, Password Rotation & TOTP 2
       },
     });
     expect(rec1.statusCode).toBe(200);
-    expect((rec1.json() as { usedRecoveryCode: boolean; recoveryCodesRemaining: number })).toMatchObject({
+    expect(rec1.json() as { usedRecoveryCode: boolean; recoveryCodesRemaining: number }).toMatchObject({
       usedRecoveryCode: true,
       recoveryCodesRemaining: 7,
     });

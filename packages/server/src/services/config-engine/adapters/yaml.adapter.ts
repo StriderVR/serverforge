@@ -1,10 +1,6 @@
 import { parseDocument } from 'yaml';
 import type { ConfigFileField } from '@serverforge/shared';
-import {
-  coerceFieldValue,
-  type ConfigFormatAdapter,
-  type ParsedConfigValues,
-} from './format-adapter.js';
+import { coerceFieldValue, type ConfigFormatAdapter, type ParsedConfigValues } from './format-adapter.js';
 
 const UNSAFE_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 

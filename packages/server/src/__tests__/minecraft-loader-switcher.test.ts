@@ -3,10 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServerForgeApp } from '../api/server.js';
-import {
-  cleanStaleLoaderArtifacts,
-  MinecraftLoaderService,
-} from '../services/minecraft-loader-service.js';
+import { cleanStaleLoaderArtifacts, MinecraftLoaderService } from '../services/minecraft-loader-service.js';
 
 const tempDirs: string[] = [];
 
@@ -277,99 +274,98 @@ describe('Minecraft Server Loader Switcher (Issue #127)', () => {
     expect(fs.existsSync(path.join(dir, 'config', 'keep.toml'))).toBe(true);
   });
 
-  it(
-    'switches running Paper -> Fabric with pre-switch backup, downgrades to Vanilla 1.16.5 (java8), and exposes update-check',
-    { timeout: 30_000 },
-    async () => {
-      const tmpDir = makeTempDir('sf-m4-api-');
-      const sf = await createServerForgeApp({
-        dataDir: tmpDir,
-        runtimeMode: 'mock',
-        discordToken: '',
-        publicHost: 'localhost',
-        detectDuckDnsDomainsImpl: async () => [],
-        detectLanIpImpl: () => '192.168.1.50',
-        fetchImpl: createMockLoaderFetch(),
+  it('switches running Paper -> Fabric with pre-switch backup, downgrades to Vanilla 1.16.5 (java8), and exposes update-check', {
+    timeout: 30_000,
+  }, async () => {
+    const tmpDir = makeTempDir('sf-m4-api-');
+    const sf = await createServerForgeApp({
+      dataDir: tmpDir,
+      runtimeMode: 'mock',
+      discordToken: '',
+      publicHost: 'localhost',
+      detectDuckDnsDomainsImpl: async () => [],
+      detectLanIpImpl: () => '192.168.1.50',
+      fetchImpl: createMockLoaderFetch(),
+    });
+    sf.telemetry.setMemoryOverrideForTesting({ totalGb: 32, usedGb: 4, freeGb: 28 });
+
+    try {
+      const setup = await sf.app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: { username: 'admin', password: 'StrongPassword123!' },
       });
-      sf.telemetry.setMemoryOverrideForTesting({ totalGb: 32, usedGb: 4, freeGb: 28 });
+      const headers = { authorization: `Bearer ${(setup.json() as { token: string }).token}` };
 
-      try {
-        const setup = await sf.app.inject({
-          method: 'POST',
-          url: '/api/auth/setup',
-          payload: { username: 'admin', password: 'StrongPassword123!' },
-        });
-        const headers = { authorization: `Bearer ${(setup.json() as { token: string }).token}` };
+      const createRes = await sf.app.inject({
+        method: 'POST',
+        url: '/api/instances',
+        headers,
+        payload: {
+          name: 'Switcher MC',
+          gameId: 'minecraft',
+          runtime: 'native',
+          config: { SERVER_TYPE: 'PAPER', MC_VERSION: '1.21.4' },
+        },
+      });
+      const inst = createRes.json() as { id: string };
+      const serverDir = sf.orchestrator.getServerContentDir(sf.orchestrator.getInstance(inst.id)!);
+      fs.mkdirSync(path.join(serverDir, 'world'), { recursive: true });
+      fs.writeFileSync(path.join(serverDir, 'world', 'level.dat'), 'WORLD_BYTES');
 
-        const createRes = await sf.app.inject({
-          method: 'POST',
-          url: '/api/instances',
-          headers,
-          payload: {
-            name: 'Switcher MC',
-            gameId: 'minecraft',
-            runtime: 'native',
-            config: { SERVER_TYPE: 'PAPER', MC_VERSION: '1.21.4' },
-          },
-        });
-        const inst = createRes.json() as { id: string };
-        const serverDir = sf.orchestrator.getServerContentDir(sf.orchestrator.getInstance(inst.id)!);
-        fs.mkdirSync(path.join(serverDir, 'world'), { recursive: true });
-        fs.writeFileSync(path.join(serverDir, 'world', 'level.dat'), 'WORLD_BYTES');
+      // Start server first
+      await sf.app.inject({
+        method: 'POST',
+        url: `/api/instances/${inst.id}/start`,
+        headers,
+        payload: { temporary: false },
+      });
 
-        // Start server first
-        await sf.app.inject({
-          method: 'POST',
-          url: `/api/instances/${inst.id}/start`,
-          headers,
-          payload: { temporary: false },
-        });
+      // Switch Paper -> Fabric with backup
+      const swRes = await sf.app.inject({
+        method: 'POST',
+        url: `/api/instances/${inst.id}/minecraft/loader/switch`,
+        headers,
+        payload: { loader: 'FABRIC', mcVersion: '1.21.4', createBackup: true },
+      });
+      expect(swRes.statusCode).toBe(200);
+      expect(swRes.json()).toMatchObject({
+        ok: true,
+        loader: 'FABRIC',
+        mcVersion: '1.21.4',
+        requiredJavaMajor: 21,
+      });
+      expect(swRes.json().backupFilename).toBeTruthy();
+      expect(fs.existsSync(path.join(serverDir, 'server.jar'))).toBe(true);
+      expect(fs.readFileSync(path.join(serverDir, 'world', 'level.dat'), 'utf8')).toBe('WORLD_BYTES');
 
-        // Switch Paper -> Fabric with backup
-        const swRes = await sf.app.inject({
-          method: 'POST',
-          url: `/api/instances/${inst.id}/minecraft/loader/switch`,
-          headers,
-          payload: { loader: 'FABRIC', mcVersion: '1.21.4', createBackup: true },
-        });
-        expect(swRes.statusCode).toBe(200);
-        expect(swRes.json()).toMatchObject({
-          ok: true,
-          loader: 'FABRIC',
-          mcVersion: '1.21.4',
-          requiredJavaMajor: 21,
-        });
-        expect(swRes.json().backupFilename).toBeTruthy();
-        expect(fs.existsSync(path.join(serverDir, 'server.jar'))).toBe(true);
-        expect(fs.readFileSync(path.join(serverDir, 'world', 'level.dat'), 'utf8')).toBe('WORLD_BYTES');
+      // Downgrade to Vanilla 1.16.5 -> JAVA_IMAGE_TAG becomes java8
+      const downRes = await sf.app.inject({
+        method: 'POST',
+        url: `/api/instances/${inst.id}/minecraft/loader/switch`,
+        headers,
+        payload: { loader: 'VANILLA', mcVersion: '1.16.5', createBackup: false },
+      });
+      expect(downRes.statusCode).toBe(200);
+      const detail = (await sf.app.inject({ method: 'GET', url: `/api/instances/${inst.id}`, headers })).json() as {
+        status: string;
+        config: Record<string, string>;
+      };
+      expect(detail.status).toBe('stopped');
+      expect(detail.config.SERVER_TYPE).toBe('VANILLA');
+      expect(detail.config.MC_VERSION).toBe('1.16.5');
+      expect(detail.config.JAVA_IMAGE_TAG).toBe('java8');
 
-        // Downgrade to Vanilla 1.16.5 -> JAVA_IMAGE_TAG becomes java8
-        const downRes = await sf.app.inject({
-          method: 'POST',
-          url: `/api/instances/${inst.id}/minecraft/loader/switch`,
-          headers,
-          payload: { loader: 'VANILLA', mcVersion: '1.16.5', createBackup: false },
-        });
-        expect(downRes.statusCode).toBe(200);
-        const detail = (
-          await sf.app.inject({ method: 'GET', url: `/api/instances/${inst.id}`, headers })
-        ).json() as { status: string; config: Record<string, string> };
-        expect(detail.status).toBe('stopped');
-        expect(detail.config.SERVER_TYPE).toBe('VANILLA');
-        expect(detail.config.MC_VERSION).toBe('1.16.5');
-        expect(detail.config.JAVA_IMAGE_TAG).toBe('java8');
-
-        // Update-check returns supported=true
-        const updRes = await sf.app.inject({
-          method: 'GET',
-          url: `/api/instances/${inst.id}/update-check`,
-          headers,
-        });
-        expect(updRes.statusCode).toBe(200);
-        expect(updRes.json().supported).toBe(true);
-      } finally {
-        await sf.close();
-      }
+      // Update-check returns supported=true
+      const updRes = await sf.app.inject({
+        method: 'GET',
+        url: `/api/instances/${inst.id}/update-check`,
+        headers,
+      });
+      expect(updRes.statusCode).toBe(200);
+      expect(updRes.json().supported).toBe(true);
+    } finally {
+      await sf.close();
     }
-  );
+  });
 });

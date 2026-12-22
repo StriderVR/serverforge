@@ -88,12 +88,8 @@ describe('ARK: Survival Ascended Deep Integration (M21: #124, #125, #126)', () =
     expect(readInitial.preservedCustomSections).toEqual(['SuperStructures', 'AwesomeSpyGlass', 'AutomatedArk']);
 
     // Apply Friend Group 3x preset
-    const { response: afterPreset } = svc.write(
-      serverDir,
-      inst,
-      dataDir,
-      { preset: 'friend_group_3x' },
-      (nextInst) => buildArkAsaLaunchArgs(nextInst, { dataDir, createClusterDir: false })
+    const { response: afterPreset } = svc.write(serverDir, inst, dataDir, { preset: 'friend_group_3x' }, (nextInst) =>
+      buildArkAsaLaunchArgs(nextInst, { dataDir, createClusterDir: false })
     );
     expect(afterPreset.settings.HarvestAmountMultiplier).toBe(3.0);
     expect(afterPreset.settings.TamingSpeedMultiplier).toBe(3.0);
@@ -223,8 +219,20 @@ describe('ARK: Survival Ascended Deep Integration (M21: #124, #125, #126)', () =
         return new Response(
           JSON.stringify({
             data: [
-              { id: 928793, name: 'Super Spyglass Plus', slug: 'super-spyglass-plus', summary: 'Stats', downloadCount: 4_500_000 },
-              { id: 932975, name: 'Pelayori Cryo Storage', slug: 'pelayori-cryo-storage', summary: 'Cryo', downloadCount: 3_100_000 },
+              {
+                id: 928793,
+                name: 'Super Spyglass Plus',
+                slug: 'super-spyglass-plus',
+                summary: 'Stats',
+                downloadCount: 4_500_000,
+              },
+              {
+                id: 932975,
+                name: 'Pelayori Cryo Storage',
+                slug: 'pelayori-cryo-storage',
+                summary: 'Cryo',
+                downloadCount: 3_100_000,
+              },
             ],
           }),
           { status: 200 }

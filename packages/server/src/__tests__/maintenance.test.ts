@@ -43,7 +43,10 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
     expect(sanitizeBroadcastMessage('a'.repeat(250)).length).toBe(200);
 
     expect(
-      buildBroadcastCommand({ broadcastCommand: 'say {message}', playerCount: 'query' }, 'SERVER RESTART IN 5 MINUTE(S) at 06:00.')
+      buildBroadcastCommand(
+        { broadcastCommand: 'say {message}', playerCount: 'query' },
+        'SERVER RESTART IN 5 MINUTE(S) at 06:00.'
+      )
     ).toBe('say SERVER RESTART IN 5 MINUTE(S) at 06:00.');
 
     const tellrawCmd = buildBroadcastCommand(
@@ -62,9 +65,7 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
       )
     ).toBe('Broadcast RESTARTING_IN_1_MINUTE.');
 
-    expect(
-      buildBroadcastCommand({ broadcastCommand: 'unsupported', playerCount: 'unsupported' }, 'Hello')
-    ).toBeNull();
+    expect(buildBroadcastCommand({ broadcastCommand: 'unsupported', playerCount: 'unsupported' }, 'Hello')).toBeNull();
   });
 
   it('sends [15, 5, 1] countdown warnings in-game & to notices, never resets early, and resumes running servers by default', async () => {
@@ -123,9 +124,9 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
       kind: 'warning',
       message: 'SERVER RESTART IN 15 MINUTE(S) at 06:00.',
     });
-    expect(
-      mcLogs.some((l) => l.includes('> tellraw @a {"text":"SERVER RESTART IN 15 MINUTE(S) at 06:00."}'))
-    ).toBe(true);
+    expect(mcLogs.some((l) => l.includes('> tellraw @a {"text":"SERVER RESTART IN 15 MINUTE(S) at 06:00."}'))).toBe(
+      true
+    );
     // Satisfactory has broadcastCommand: unsupported -> no in-game console command sent
     expect(satLogs.some((l) => l.includes('SERVER RESTART'))).toBe(false);
 
@@ -315,7 +316,9 @@ describe('MaintenanceService — Managed Daily PC Reboots (#175) & Windows Start
     expect(legacyStatus.legacyAtStartupTaskDetected).toBe(true);
     expect(legacyStatus.autoLogonEnabled).toBe(true);
     // When OFF, note must say "Ready for unattended reboots once startup is enabled" (not "will launch")
-    expect(legacyStatus.notes.some((n) => n.includes('Ready for unattended reboots once startup is enabled'))).toBe(true);
+    expect(legacyStatus.notes.some((n) => n.includes('Ready for unattended reboots once startup is enabled'))).toBe(
+      true
+    );
 
     // 4. Enable -> writes Windows Startup folder shortcut & removes legacy task
     const enabled = await sf.maintenance.setWindowsAutostart(true, 'startup_shortcut', 'admin');

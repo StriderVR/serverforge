@@ -31,7 +31,7 @@ function ipv4ToUint32(ip: string): number | null {
   if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) {
     return null;
   }
-  return (((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0);
+  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
 }
 
 function uint32ToIpv4(num: number): string {
@@ -67,7 +67,7 @@ export function computeLanBroadcastAddresses(): string[] {
       const ipInt = ipv4ToUint32(entry.address);
       const maskInt = ipv4ToUint32(entry.netmask);
       if (ipInt === null || maskInt === null) continue;
-      const bcast = ((ipInt | (~maskInt >>> 0)) >>> 0);
+      const bcast = (ipInt | (~maskInt >>> 0)) >>> 0;
       targets.add(uint32ToIpv4(bcast));
     }
   }

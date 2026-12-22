@@ -10,12 +10,7 @@ import type {
 import { resolveSandboxedPath } from './file-service.js';
 import { parsePropertiesFile } from './import-service.js';
 
-export const MANAGED_MINECRAFT_PROPERTY_KEYS = [
-  'server-port',
-  'rcon.port',
-  'rcon.password',
-  'enable-rcon',
-] as const;
+export const MANAGED_MINECRAFT_PROPERTY_KEYS = ['server-port', 'rcon.port', 'rcon.password', 'enable-rcon'] as const;
 
 const MANAGED_KEY_SET = new Set<string>(MANAGED_MINECRAFT_PROPERTY_KEYS);
 
@@ -318,8 +313,7 @@ export function inspectMinecraftWorld(serverDir: string, instance: ServerInstanc
   // Sum overworld root plus separate Paper/Bukkit nether & end dirs to avoid double-counting DIM-1 / DIM1
   const paperNetherHit = inspectRelDir(`${worldName}_nether`);
   const paperEndHit = inspectRelDir(`${worldName}_the_end`);
-  const totalSizeBytes =
-    overworld.sizeBytes + (paperNetherHit?.sizeBytes ?? 0) + (paperEndHit?.sizeBytes ?? 0);
+  const totalSizeBytes = overworld.sizeBytes + (paperNetherHit?.sizeBytes ?? 0) + (paperEndHit?.sizeBytes ?? 0);
 
   return {
     worldName,
@@ -425,4 +419,3 @@ export function wipeMinecraftWorldFiles(
   }
   return { worldName, removedPaths, preservedDatapacks: false };
 }
-

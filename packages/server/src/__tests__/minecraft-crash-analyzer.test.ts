@@ -169,7 +169,9 @@ rcon.password=SecretRconValue99`,
       });
       expect(analysisRes.statusCode).toBe(200);
       expect(analysisRes.body).not.toContain('SecretRconValue99');
-      const onDemand = analysisRes.json() as { analysis: { category: string; missingDependencies: Array<{ modId: string }> } };
+      const onDemand = analysisRes.json() as {
+        analysis: { category: string; missingDependencies: Array<{ modId: string }> };
+      };
       expect(onDemand.analysis.category).toBe('missing_dependency');
       expect(onDemand.analysis.missingDependencies.some((d) => d.modId === 'flywheel')).toBe(true);
 

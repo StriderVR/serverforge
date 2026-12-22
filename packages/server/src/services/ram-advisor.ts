@@ -123,10 +123,7 @@ export function estimateServerRam(input: RamEstimatorInput): RamRecommendation {
     input.currentLimitMb > 0 ? Math.min(100, Math.round((peakMemMb / input.currentLimitMb) * 100)) : 0;
 
   // Never recommend more than total host RAM minus OS reserve (or at least currentLimitGb if already set)
-  const hostSafeGb = Math.max(
-    input.minRamGb,
-    Math.floor(Math.max(0, input.hostTotalGb - input.hostRamReserveGb))
-  );
+  const hostSafeGb = Math.max(input.minRamGb, Math.floor(Math.max(0, input.hostTotalGb - input.hostRamReserveGb)));
   const hostMaxSafeMb = Math.max(input.currentLimitMb, hostSafeGb * 1024);
 
   const reasons: string[] = [];
@@ -201,9 +198,7 @@ export function estimateServerRam(input: RamEstimatorInput): RamRecommendation {
   const clampedByHost = targetGb > hostSafeGb && hostSafeGb >= currentLimitGb;
   if (clampedByHost) {
     targetGb = Math.max(currentLimitGb, hostSafeGb);
-    reasons.push(
-      `Capped at ${targetGb} GB to preserve your ${input.hostRamReserveGb} GB Windows/host OS RAM reserve.`
-    );
+    reasons.push(`Capped at ${targetGb} GB to preserve your ${input.hostRamReserveGb} GB Windows/host OS RAM reserve.`);
   }
 
   const recommendedLimitMb = targetGb * 1024;
@@ -220,12 +215,14 @@ export function estimateServerRam(input: RamEstimatorInput): RamRecommendation {
 
   if (!needsIncrease && severity === 'ok' && !input.oomDetected && input.overloadWarningsRecent === 0) {
     const staticFloorGb = roundUpToEvenGb(Math.max(input.minRamGb, input.recommendedRamGb, baselineGb));
-    const peakFloorGb =
-      peakMemMb > 0 ? roundUpToEvenGb(Math.max(input.minRamGb, (peakMemMb / 1024) * 1.45)) : 0;
+    const peakFloorGb = peakMemMb > 0 ? roundUpToEvenGb(Math.max(input.minRamGb, (peakMemMb / 1024) * 1.45)) : 0;
     lowerTargetGb = Math.max(staticFloorGb, peakFloorGb);
     savingsGb = currentLimitGb - lowerTargetGb;
 
-    if ((peakMemMb > 0 && peakPercent < 70 && savingsGb >= 2) || (peakMemMb === 0 && input.isMinecraft && savingsGb >= 4)) {
+    if (
+      (peakMemMb > 0 && peakPercent < 70 && savingsGb >= 2) ||
+      (peakMemMb === 0 && input.isMinecraft && savingsGb >= 4)
+    ) {
       canLower = true;
       suggestedLowerLimitMb = lowerTargetGb * 1024;
     }
@@ -292,9 +289,7 @@ export function countInstalledMods(serverDir: string): number {
   const modsDir = path.join(serverDir, 'mods');
   try {
     if (!fs.existsSync(modsDir)) return 0;
-    return fs
-      .readdirSync(modsDir)
-      .filter((f) => f.toLowerCase().endsWith('.jar')).length;
+    return fs.readdirSync(modsDir).filter((f) => f.toLowerCase().endsWith('.jar')).length;
   } catch {
     return 0;
   }

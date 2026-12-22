@@ -86,7 +86,11 @@ export function CpuBudgetBar({
 
   return (
     <div className="cpu-budget-wrap">
-      <div className={`cpu-budget-bar ${compact ? 'compact' : ''}`} role="img" aria-label="CPU allocation across active Docker servers and OS reserve">
+      <div
+        className={`cpu-budget-bar ${compact ? 'compact' : ''}`}
+        role="img"
+        aria-label="CPU allocation across active Docker servers and OS reserve"
+      >
         {renderedSegments.map((seg, i) => (
           <div
             key={`${seg.label}-${i}`}
@@ -98,9 +102,7 @@ export function CpuBudgetBar({
             }}
             title={`${seg.label}: ${formatCpuCoresValue(seg.cores)} ${seg.cores === 1 ? 'core' : 'cores'}`}
           >
-            {!compact && seg.widthPct >= 14 && (
-              <span>{formatCpuCoresValue(seg.cores)}c</span>
-            )}
+            {!compact && seg.widthPct >= 14 && <span>{formatCpuCoresValue(seg.cores)}c</span>}
           </div>
         ))}
         {remainingBeforeReservePct > 0 && (
@@ -130,9 +132,7 @@ export function CpuBudgetBar({
               <span>{formatCpuCoresValue(seg.cores)}c</span>
             </span>
           ))}
-          {uncappedCount > 0 && (
-            <span className="cpu-budget-muted">• {uncappedCount} Unlimited</span>
-          )}
+          {uncappedCount > 0 && <span className="cpu-budget-muted">• {uncappedCount} Unlimited</span>}
           {reserve > 0 && (
             <span className="cpu-budget-legend-item">
               <span className="cpu-budget-dot reserve" />
@@ -140,11 +140,7 @@ export function CpuBudgetBar({
             </span>
           )}
         </div>
-        <span
-          className={`cpu-budget-summary ${
-            exceedsHost ? 'danger' : overcommitted ? 'warn' : ''
-          }`}
-        >
+        <span className={`cpu-budget-summary ${exceedsHost ? 'danger' : overcommitted ? 'warn' : ''}`}>
           {formatCpuCoresValue(committedTotal)} / {formatCpuCoresValue(usable)} usable cores capped
         </span>
       </div>

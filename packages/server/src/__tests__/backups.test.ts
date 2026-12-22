@@ -115,7 +115,11 @@ describe('Full Backup Lifecycle: Download, Restore, Delete, Schedule & Retention
     expect(listRes.json().backups).toHaveLength(2);
 
     // 4. Delete the safety backup and verify removed from disk and DB
-    const safetyPath = path.join(sf.config.backupsDir, inst.id, sf.db.getBackupById(restoreBody.safetyBackup.id)!.filename);
+    const safetyPath = path.join(
+      sf.config.backupsDir,
+      inst.id,
+      sf.db.getBackupById(restoreBody.safetyBackup.id)!.filename
+    );
     expect(fs.existsSync(safetyPath)).toBe(true);
 
     const delRes = await sf.app.inject({

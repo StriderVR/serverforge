@@ -24,12 +24,7 @@ import {
   type DiscordActorContext,
 } from '../discord/discord-handlers.js';
 
-function makeActor(
-  userId: string,
-  username: string,
-  roleIds: string[],
-  isGuildAdmin = false
-): DiscordActorContext {
+function makeActor(userId: string, username: string, roleIds: string[], isGuildAdmin = false): DiscordActorContext {
   return { userId, username, roleIds, isGuildAdmin, channelId: 'ch-app' };
 }
 
@@ -55,8 +50,7 @@ function makeMockDiscordHarness() {
     }>
   >();
 
-  const getActiveMessages = (channelId: string) =>
-    (channels.get(channelId) ?? []).filter((m) => !m.deleted);
+  const getActiveMessages = (channelId: string) => (channels.get(channelId) ?? []).filter((m) => !m.deleted);
 
   const makeChannelObj = (channelId: string) => ({
     id: channelId,
@@ -638,16 +632,14 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
     const sf = await makeApp();
 
     // Case 1: Legacy DB row with restricted discordAllowedRoleIds + discordAdminRoleIds keeps @everyone locked down
-    sf.db.db
-      .prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)')
-      .run(
-        'system',
-        JSON.stringify({
-          publicHost: 'play.example.com',
-          discordAllowedRoleIds: ['role-gamers'],
-          discordAdminRoleIds: ['role-admins'],
-        })
-      );
+    sf.db.db.prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)').run(
+      'system',
+      JSON.stringify({
+        publicHost: 'play.example.com',
+        discordAllowedRoleIds: ['role-gamers'],
+        discordAdminRoleIds: ['role-admins'],
+      })
+    );
 
     const migrated = sf.db.getSettings('play.example.com');
     expect(migrated.discordEveryonePermissions).toEqual(DEFAULT_DISCORD_EVERYONE_PERMISSIONS);
@@ -663,16 +655,14 @@ describe('Discord Role-Based Permissions Matrix & Read-Only Status Channel (#245
     ]);
 
     // Case 2: Legacy DB row with empty discordAllowedRoleIds keeps @everyone locked down (all false)
-    sf.db.db
-      .prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)')
-      .run(
-        'system',
-        JSON.stringify({
-          publicHost: 'play.example.com',
-          discordAllowedRoleIds: [],
-          discordAdminRoleIds: ['role-admins'],
-        })
-      );
+    sf.db.db.prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)').run(
+      'system',
+      JSON.stringify({
+        publicHost: 'play.example.com',
+        discordAllowedRoleIds: [],
+        discordAdminRoleIds: ['role-admins'],
+      })
+    );
 
     const migratedOpen = sf.db.getSettings('play.example.com');
     expect(migratedOpen.discordEveryonePermissions).toEqual(DEFAULT_DISCORD_EVERYONE_PERMISSIONS);

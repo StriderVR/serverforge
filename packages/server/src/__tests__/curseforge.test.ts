@@ -104,9 +104,7 @@ describe('CurseForge Modded Minecraft Integration', () => {
       slug: 'all-the-mods-10',
       fileId: null,
     });
-    expect(
-      parseCurseForgeUrl('https://www.curseforge.com/minecraft/modpacks/rlcraft/files/4612990')
-    ).toEqual({
+    expect(parseCurseForgeUrl('https://www.curseforge.com/minecraft/modpacks/rlcraft/files/4612990')).toEqual({
       slug: 'rlcraft',
       fileId: '4612990',
     });
@@ -193,10 +191,10 @@ describe('CurseForge Modded Minecraft Integration', () => {
         if (attempts === 1) {
           return new Response('Forbidden', { status: 403 });
         }
-        return new Response(
-          JSON.stringify({ data: [{ id: 1, name: 'RLCraft', slug: 'rlcraft' }] }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
-        );
+        return new Response(JSON.stringify({ data: [{ id: 1, name: 'RLCraft', slug: 'rlcraft' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       }) as unknown as typeof fetch,
       10
     );

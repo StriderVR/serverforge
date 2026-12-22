@@ -139,7 +139,10 @@ export function GeneralGuardrailsTab({
                   value={cpuReserve}
                   onChange={(e) =>
                     onChange({
-                      hostCpuReserveCores: Math.max(0, Math.min(Math.max(0, effectiveCores - 1), Number(e.target.value) || 0)),
+                      hostCpuReserveCores: Math.max(
+                        0,
+                        Math.min(Math.max(0, effectiveCores - 1), Number(e.target.value) || 0)
+                      ),
                     })
                   }
                 />
@@ -207,7 +210,8 @@ export function GeneralGuardrailsTab({
                   />
                 </div>
                 <span className="field-hint">
-                  Leave blank for Unlimited (best burst speed) or set a default per-server CFS core cap. Can be tuned live later without restarting.
+                  Leave blank for Unlimited (best burst speed) or set a default per-server CFS core cap. Can be tuned
+                  live later without restarting.
                 </span>
               </div>
 
@@ -254,7 +258,8 @@ export function GeneralGuardrailsTab({
                   </div>
                 </div>
                 <span className="field-hint">
-                  Streamed directly to disk (100 MB – 16 GB). Default 2048 MB (2 GB) comfortably covers heavy packs like All The Mods; raise it if a friend&apos;s private pack is larger.
+                  Streamed directly to disk (100 MB – 16 GB). Default 2048 MB (2 GB) comfortably covers heavy packs like
+                  All The Mods; raise it if a friend&apos;s private pack is larger.
                 </span>
               </div>
 
@@ -282,9 +287,9 @@ export function GeneralGuardrailsTab({
           </div>
           <div className="panel-body">
             <p className="settings-card-desc">
-              Temp-booted servers stay online indefinitely while players are connected (never hard-kicked) and save &amp;
-              shut down automatically after remaining empty for the grace window below. Games without live player counts
-              clean up at the scheduled nightly reboot.
+              Temp-booted servers stay online indefinitely while players are connected (never hard-kicked) and save
+              &amp; shut down automatically after remaining empty for the grace window below. Games without live player
+              counts clean up at the scheduled nightly reboot.
             </p>
             <div className="form-grid">
               <div className="field">
@@ -385,7 +390,8 @@ export function GeneralGuardrailsTab({
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <p className="settings-card-desc" style={{ marginBottom: 0 }}>
-              Opt-in native Windows 11 desktop notifications for critical host events without needing the browser tab open.
+              Opt-in native Windows 11 desktop notifications for critical host events without needing the browser tab
+              open.
             </p>
             <ToggleSwitch
               id="set-win-toast-master"
@@ -463,8 +469,8 @@ export function GeneralGuardrailsTab({
         </div>
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p className="settings-card-desc" style={{ marginBottom: 0 }}>
-            Choose the default runtime used when deploying new game servers. Existing servers keep their current runtime,
-            and Windrose always uses Native Windows until a Linux container image exists.
+            Choose the default runtime used when deploying new game servers. Existing servers keep their current
+            runtime, and Windrose always uses Native Windows until a Linux container image exists.
           </p>
           <div className="field" style={{ maxWidth: 420 }}>
             <label htmlFor="set-default-runtime">Default Runtime for New Deployments</label>

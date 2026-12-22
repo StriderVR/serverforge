@@ -92,9 +92,7 @@ describe('Queued RAM Change ("Apply on Next Restart")', () => {
     await expect(sf.orchestrator.queuePendingRam(inst.id, 1024, 'admin')).rejects.toThrow(/minimum required/i);
 
     // Reject above host safe ceiling (32 GB - 4 GB reserve = 28 GB)
-    await expect(sf.orchestrator.queuePendingRam(inst.id, 30 * 1024, 'admin')).rejects.toBeInstanceOf(
-      GuardrailError
-    );
+    await expect(sf.orchestrator.queuePendingRam(inst.id, 30 * 1024, 'admin')).rejects.toBeInstanceOf(GuardrailError);
 
     // Queue lowering to 12 GB without stopping the running server
     const queued = await sf.orchestrator.queuePendingRam(inst.id, 12288, 'admin');

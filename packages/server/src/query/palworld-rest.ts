@@ -137,11 +137,7 @@ export async function banPalworldRest(
 }
 
 export async function savePalworldRest(options: PalworldRestAuthOptions): Promise<void> {
-  await palworldRestFetch(
-    { ...options, timeoutMs: options.timeoutMs ?? 10_000 },
-    '/v1/api/save',
-    { method: 'POST' }
-  );
+  await palworldRestFetch({ ...options, timeoutMs: options.timeoutMs ?? 10_000 }, '/v1/api/save', { method: 'POST' });
 }
 
 export async function shutdownPalworldRest(
@@ -149,17 +145,13 @@ export async function shutdownPalworldRest(
   waittimeSeconds = 10,
   message = 'ServerForge is saving and shutting down the server.'
 ): Promise<void> {
-  await palworldRestFetch(
-    { ...options, timeoutMs: options.timeoutMs ?? 10_000 },
-    '/v1/api/shutdown',
-    {
-      method: 'POST',
-      body: {
-        waittime: Math.max(1, Math.min(300, Math.round(waittimeSeconds))),
-        message,
-      },
-    }
-  );
+  await palworldRestFetch({ ...options, timeoutMs: options.timeoutMs ?? 10_000 }, '/v1/api/shutdown', {
+    method: 'POST',
+    body: {
+      waittime: Math.max(1, Math.min(300, Math.round(waittimeSeconds))),
+      message,
+    },
+  });
 }
 
 export async function saveAndShutdownPalworldRest(

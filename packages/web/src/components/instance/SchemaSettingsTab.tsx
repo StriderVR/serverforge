@@ -19,13 +19,7 @@ interface SchemaSettingsTabProps {
   onToast?: PushToastFn;
 }
 
-export function SchemaSettingsTab({
-  instanceId,
-  configFiles,
-  isRunning,
-  onSaved,
-  onToast,
-}: SchemaSettingsTabProps) {
+export function SchemaSettingsTab({ instanceId, configFiles, isRunning, onSaved, onToast }: SchemaSettingsTabProps) {
   const [selectedFileId, setSelectedFileId] = useState<string>(configFiles[0]?.id ?? '');
   const [data, setData] = useState<SchemaConfigReadResponse | null>(null);
   const [draft, setDraft] = useState<Record<string, ConfigFileFieldValue | null>>({});
@@ -137,9 +131,7 @@ export function SchemaSettingsTab({
       setRawMode(false);
       return;
     }
-    const hasUnrevealedSecret = Object.values(data?.secretState ?? {}).some(
-      (s) => s.hasValue && !s.revealed
-    );
+    const hasUnrevealedSecret = Object.values(data?.secretState ?? {}).some((s) => s.hasValue && !s.revealed);
     if (hasUnrevealedSecret && selectedFileId) {
       await loadConfig(selectedFileId, true);
     }
@@ -204,8 +196,8 @@ export function SchemaSettingsTab({
           <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
             {data ? (
               <>
-                Schema-driven editor for <code>{data.path}</code> ({data.format}). Unknown keys and
-                comments are preserved.
+                Schema-driven editor for <code>{data.path}</code> ({data.format}). Unknown keys and comments are
+                preserved.
               </>
             ) : (
               'Loading configuration schema...'
@@ -257,10 +249,7 @@ export function SchemaSettingsTab({
       )}
 
       {isDirty && data?.restartRequired && (
-        <div
-          className="alert alert-warn"
-          style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}
-        >
+        <div className="alert alert-warn" style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
           <AlertTriangle size={16} />
           <span>
             {isRunning
@@ -272,8 +261,8 @@ export function SchemaSettingsTab({
 
       {data && !data.exists && !loading && (
         <div className="alert" style={{ marginBottom: 14, fontSize: 13 }}>
-          <code>{data.path}</code> has not been created yet. Showing schema defaults — saving will
-          create the file automatically.
+          <code>{data.path}</code> has not been created yet. Showing schema defaults — saving will create the file
+          automatically.
         </div>
       )}
 
@@ -287,12 +276,9 @@ export function SchemaSettingsTab({
         <p className="muted">Loading configuration...</p>
       ) : rawMode ? (
         <div>
-          {Object.keys(data?.lockedFields ?? {}).some(
-            (k) => data?.lockedFields[k]?.reason === 'bindSystem'
-          ) && (
+          {Object.keys(data?.lockedFields ?? {}).some((k) => data?.lockedFields[k]?.reason === 'bindSystem') && (
             <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
-              System-managed fields (such as allocated ports) are automatically enforced by
-              ServerForge on save.
+              System-managed fields (such as allocated ports) are automatically enforced by ServerForge on save.
             </p>
           )}
           <textarea

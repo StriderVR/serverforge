@@ -35,7 +35,9 @@ describe('v1.3.2 — File Manager (#12), Minecraft Properties (#36), Modrinth (#
     }
   });
 
-  async function bootApp(fetchImpl?: typeof fetch): Promise<{ sf: ServerForgeApp; authHeaders: Record<string, string> }> {
+  async function bootApp(
+    fetchImpl?: typeof fetch
+  ): Promise<{ sf: ServerForgeApp; authHeaders: Record<string, string> }> {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v132-'));
     tempDirs.push(dataDir);
     const sf = await createServerForgeApp({
@@ -278,7 +280,9 @@ describe('v1.3.2 — File Manager (#12), Minecraft Properties (#36), Modrinth (#
               date_published: '2026-01-01T00:00:00Z',
               game_versions: ['1.21.1'],
               loaders: ['fabric'],
-              files: [{ url: 'https://cdn.modrinth.test/lithium.jar', filename: 'lithium.jar', primary: true, size: 12 }],
+              files: [
+                { url: 'https://cdn.modrinth.test/lithium.jar', filename: 'lithium.jar', primary: true, size: 12 },
+              ],
               dependencies: [{ project_id: 'proj-fabric-api', dependency_type: 'required' }],
             },
           ]),
@@ -296,7 +300,14 @@ describe('v1.3.2 — File Manager (#12), Minecraft Properties (#36), Modrinth (#
               date_published: '2026-01-01T00:00:00Z',
               game_versions: ['1.21.1'],
               loaders: ['fabric'],
-              files: [{ url: 'https://cdn.modrinth.test/fabric-api.jar', filename: 'fabric-api.jar', primary: true, size: 12 }],
+              files: [
+                {
+                  url: 'https://cdn.modrinth.test/fabric-api.jar',
+                  filename: 'fabric-api.jar',
+                  primary: true,
+                  size: 12,
+                },
+              ],
               dependencies: [],
             },
           ]),
@@ -314,7 +325,14 @@ describe('v1.3.2 — File Manager (#12), Minecraft Properties (#36), Modrinth (#
               date_published: '2026-01-01T00:00:00Z',
               game_versions: ['1.21.1'],
               loaders: ['fabric'],
-              files: [{ url: 'https://cdn.modrinth.test/mock-pack.mrpack', filename: 'mock-pack.mrpack', primary: true, size: mrpackZip.length }],
+              files: [
+                {
+                  url: 'https://cdn.modrinth.test/mock-pack.mrpack',
+                  filename: 'mock-pack.mrpack',
+                  primary: true,
+                  size: mrpackZip.length,
+                },
+              ],
               dependencies: [],
             },
           ]),

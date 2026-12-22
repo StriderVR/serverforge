@@ -23,13 +23,7 @@ export interface ResolvedLoaderDownload {
 
 export function parseMinecraftLoaderKind(raw: string | undefined | null): MinecraftLoaderKind | null {
   const upper = (raw ?? '').trim().toUpperCase();
-  if (
-    upper === 'VANILLA' ||
-    upper === 'PAPER' ||
-    upper === 'FABRIC' ||
-    upper === 'FORGE' ||
-    upper === 'NEOFORGE'
-  ) {
+  if (upper === 'VANILLA' || upper === 'PAPER' || upper === 'FABRIC' || upper === 'FORGE' || upper === 'NEOFORGE') {
     return upper;
   }
   return null;
@@ -57,8 +51,14 @@ function splitBaseAndPre(v: string): { baseNums: number[]; preNums: number[]; is
   const dashIdx = v.search(/-(?:rc|pre|snapshot|alpha|beta)/i);
   const baseStr = dashIdx === -1 ? v : v.slice(0, dashIdx);
   const preStr = dashIdx === -1 ? '' : v.slice(dashIdx + 1);
-  const baseNums = baseStr.split(/[^0-9]+/).filter(Boolean).map((n) => Number.parseInt(n, 10));
-  const preNums = preStr.split(/[^0-9]+/).filter(Boolean).map((n) => Number.parseInt(n, 10));
+  const baseNums = baseStr
+    .split(/[^0-9]+/)
+    .filter(Boolean)
+    .map((n) => Number.parseInt(n, 10));
+  const preNums = preStr
+    .split(/[^0-9]+/)
+    .filter(Boolean)
+    .map((n) => Number.parseInt(n, 10));
   return { baseNums, preNums, isPre: dashIdx !== -1 };
 }
 
@@ -82,17 +82,15 @@ function compareSemverDesc(a: string, b: string): number {
 }
 
 function extractPaperVersions(proj: PaperFillProjectResponse, includePrereleases = false): string[] {
-  const rawList = Array.isArray(proj.versions)
-    ? proj.versions
-    : Object.values(proj.versions ?? {}).flat();
+  const rawList = Array.isArray(proj.versions) ? proj.versions : Object.values(proj.versions ?? {}).flat();
   const unique = Array.from(new Set(rawList.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)));
   const filtered = includePrereleases ? unique : unique.filter((v) => !isPrereleaseVersion(v));
   return (filtered.length > 0 ? filtered : unique).sort(compareSemverDesc);
 }
 
-function normalizePaperBuilds(raw: PaperFillBuildEntry[] | { builds?: PaperFillBuildEntry[] }): Array<
-  PaperFillBuildEntry & { resolvedId: number }
-> {
+function normalizePaperBuilds(
+  raw: PaperFillBuildEntry[] | { builds?: PaperFillBuildEntry[] }
+): Array<PaperFillBuildEntry & { resolvedId: number }> {
   const list = Array.isArray(raw) ? raw : (raw.builds ?? []);
   return list
     .map((b) => ({ ...b, resolvedId: typeof b.id === 'number' ? b.id : b.build }))
@@ -246,9 +244,7 @@ export class MinecraftLoaderService {
         const manifest = await this.fetchJson<{
           versions?: Array<{ id: string; type?: string }>;
         }>('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json', 'Mojang');
-        const releases = (manifest.versions ?? [])
-          .filter((v) => !v.type || v.type === 'release')
-          .map((v) => v.id);
+        const releases = (manifest.versions ?? []).filter((v) => !v.type || v.type === 'release').map((v) => v.id);
         return releases.sort(compareSemverDesc);
       }
       case 'PAPER': {
@@ -309,7 +305,13 @@ export class MinecraftLoaderService {
         if (!res.ok) throw new Error(`PaperMC builds API error (HTTP ${res.status})`);
         const raw = (await res.json()) as PaperFillBuildEntry[] | { builds?: PaperFillBuildEntry[] };
         return normalizePaperBuilds(raw)
-          .filter((b) => Boolean(b.downloads?.['server:default']?.url || b.downloads?.['server:default']?.name || b.downloads?.application?.name))
+          .filter((b) =>
+            Boolean(
+              b.downloads?.['server:default']?.url ||
+                b.downloads?.['server:default']?.name ||
+                b.downloads?.application?.name
+            )
+          )
           .map((b) => String(b.resolvedId));
       }
       case 'FABRIC': {
@@ -362,10 +364,7 @@ export class MinecraftLoaderService {
     }
   }
 
-  async getLoaderVersions(
-    loader: MinecraftLoaderKind,
-    mcVersion?: string
-  ): Promise<MinecraftLoaderVersionsResponse> {
+  async getLoaderVersions(loader: MinecraftLoaderKind, mcVersion?: string): Promise<MinecraftLoaderVersionsResponse> {
     const mcVersions = await this.listMinecraftVersions(loader);
     const trimmed = mcVersion?.trim() ?? '';
     const resolvedMc = trimmed && trimmed.toUpperCase() !== 'LATEST' ? trimmed : (mcVersions[0] ?? null);
@@ -405,8 +404,7 @@ export class MinecraftLoaderService {
         }>(entry.url, 'Mojang version metadata');
         const serverUrl = verMeta.downloads?.server?.url;
         if (!serverUrl) throw new Error(`No server JAR download available for Vanilla ${entry.id}.`);
-        const requiredJavaMajor =
-          verMeta.javaVersion?.majorVersion ?? recommendJavaMajorForMcVersion(entry.id);
+        const requiredJavaMajor = verMeta.javaVersion?.majorVersion ?? recommendJavaMajorForMcVersion(entry.id);
 
         return {
           loader: 'VANILLA',
@@ -434,7 +432,11 @@ export class MinecraftLoaderService {
             'PaperMC builds'
           );
           return normalizePaperBuilds(buildsRaw).filter((b) =>
-            Boolean(b.downloads?.['server:default']?.url || b.downloads?.['server:default']?.name || b.downloads?.application?.name)
+            Boolean(
+              b.downloads?.['server:default']?.url ||
+                b.downloads?.['server:default']?.name ||
+                b.downloads?.application?.name
+            )
           );
         };
 
@@ -443,7 +445,8 @@ export class MinecraftLoaderService {
 
         if (isLatest) {
           const candidates = (releaseVersions.length > 0 ? releaseVersions : allVersions).slice(0, 5);
-          let fallbackCandidate: { ver: string; builds: Array<PaperFillBuildEntry & { resolvedId: number }> } | null = null;
+          let fallbackCandidate: { ver: string; builds: Array<PaperFillBuildEntry & { resolvedId: number }> } | null =
+            null;
           for (const candidateVer of candidates) {
             const candidateBuilds = await fetchBuildsForVersion(candidateVer).catch(() => []);
             if (candidateBuilds.length === 0) continue;
@@ -510,11 +513,8 @@ export class MinecraftLoaderService {
           ),
         ]);
         const targetMc =
-          rawMc.toUpperCase() === 'LATEST'
-            ? (games.find((g) => g.stable)?.version ?? games[0]?.version)
-            : rawMc;
-        const targetLoader =
-          requestedLoader ?? loaders.find((l) => l.stable)?.version ?? loaders[0]?.version;
+          rawMc.toUpperCase() === 'LATEST' ? (games.find((g) => g.stable)?.version ?? games[0]?.version) : rawMc;
+        const targetLoader = requestedLoader ?? loaders.find((l) => l.stable)?.version ?? loaders[0]?.version;
         const targetInstaller = installers.find((i) => i.stable)?.version ?? installers[0]?.version;
 
         if (!targetMc || !targetLoader || !targetInstaller) {

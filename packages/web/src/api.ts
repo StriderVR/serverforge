@@ -158,7 +158,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const parsed = data as { error?: string; message?: string; issues?: Array<{ path?: (string | number)[]; message?: string }> };
+    const parsed = data as {
+      error?: string;
+      message?: string;
+      issues?: Array<{ path?: (string | number)[]; message?: string }>;
+    };
     let msg = parsed.error || parsed.message || `Request failed (${res.status})`;
     if (Array.isArray(parsed.issues) && parsed.issues.length > 0 && !msg.includes(':')) {
       const details = parsed.issues
@@ -174,7 +178,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getHealth: () => request<{ status: string; version: string; runtimeMode: string; needsSetup: boolean }>('/api/health'),
+  getHealth: () =>
+    request<{ status: string; version: string; runtimeMode: string; needsSetup: boolean }>('/api/health'),
   getAuthMe: () => request<AuthState>('/api/auth/me'),
   setupAdmin: (username: string, password: string) =>
     request<{ user: { id: string; username: string } }>('/api/auth/setup', {
@@ -229,19 +234,13 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(patch),
     }),
-  getNetworkStatus: (refresh = false) =>
-    request<NetworkStatus>(`/api/network/status${refresh ? '?refresh=1' : ''}`),
+  getNetworkStatus: (refresh = false) => request<NetworkStatus>(`/api/network/status${refresh ? '?refresh=1' : ''}`),
   detectNetwork: () =>
     request<NetworkStatus>('/api/network/detect', {
       method: 'POST',
       body: '{}',
     }),
-  updateDuckDns: (payload: {
-    domain?: string;
-    token?: string;
-    saveOnSuccess?: boolean;
-    autoUpdate?: boolean;
-  } = {}) =>
+  updateDuckDns: (payload: { domain?: string; token?: string; saveOnSuccess?: boolean; autoUpdate?: boolean } = {}) =>
     request<{
       ok: boolean;
       saved: boolean;
@@ -254,14 +253,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getAuditLogs: (limit = 60) => request<AuditLogEntry[]>(`/api/audit?limit=${limit}`),
-  queryAuditLogs: (params: {
-    action?: string;
-    actor?: string;
-    source?: 'web' | 'discord' | 'system' | '';
-    q?: string;
-    limit?: number;
-    offset?: number;
-  } = {}) => {
+  queryAuditLogs: (
+    params: {
+      action?: string;
+      actor?: string;
+      source?: 'web' | 'discord' | 'system' | '';
+      q?: string;
+      limit?: number;
+      offset?: number;
+    } = {}
+  ) => {
     const qs = new URLSearchParams();
     if (params.action) qs.set('action', params.action);
     if (params.actor) qs.set('actor', params.actor);
@@ -290,8 +291,7 @@ export const api = {
     }),
 
   // Updater
-  getUpdaterStatus: (refresh = false) =>
-    request<UpdaterStatus>(`/api/updater/status${refresh ? '?refresh=1' : ''}`),
+  getUpdaterStatus: (refresh = false) => request<UpdaterStatus>(`/api/updater/status${refresh ? '?refresh=1' : ''}`),
   getUpdaterReleases: (refresh = false) =>
     request<UpdaterReleaseOption[]>(`/api/updater/releases${refresh ? '?refresh=1' : ''}`),
   getUpdaterLog: () => request<{ log: string | null }>('/api/updater/log'),
@@ -312,8 +312,7 @@ export const api = {
         ...(targetTag ? { targetTag } : {}),
       }),
     }),
-  getUpdateCountdowns: () =>
-    request<{ countdowns: PendingUpdateCountdown[] }>('/api/updates/countdowns'),
+  getUpdateCountdowns: () => request<{ countdowns: PendingUpdateCountdown[] }>('/api/updates/countdowns'),
   cancelUpdateCountdown: (id: string) =>
     request<{ ok: boolean; countdown: PendingUpdateCountdown }>(
       `/api/updates/countdowns/${encodeURIComponent(id)}/cancel`,
@@ -361,14 +360,16 @@ export const api = {
   // CurseForge
   getCurseForgeStatus: () => request<{ configured: boolean }>('/api/curseforge/status'),
   testCurseForgeKey: (apiKey?: string) =>
-    request<{ ok: boolean; saved?: boolean; message: string; normalizedKey: string; keyPreview?: string }>('/api/curseforge/test', {
-      method: 'POST',
-      body: JSON.stringify(apiKey !== undefined ? { apiKey, saveOnSuccess: true } : { saveOnSuccess: true }),
-    }),
+    request<{ ok: boolean; saved?: boolean; message: string; normalizedKey: string; keyPreview?: string }>(
+      '/api/curseforge/test',
+      {
+        method: 'POST',
+        body: JSON.stringify(apiKey !== undefined ? { apiKey, saveOnSuccess: true } : { saveOnSuccess: true }),
+      }
+    ),
   searchCurseForge: (q: string) =>
     request<CurseForgeModpackSummary[]>(`/api/curseforge/search?q=${encodeURIComponent(q)}`),
-  getCurseForgeFiles: (modId: number) =>
-    request<CurseForgeModpackFile[]>(`/api/curseforge/mods/${modId}/files`),
+  getCurseForgeFiles: (modId: number) => request<CurseForgeModpackFile[]>(`/api/curseforge/mods/${modId}/files`),
   getCurseForgeServerPackUrl: (modId: number, fileId: number) =>
     request<{ url: string | null }>(`/api/curseforge/mods/${modId}/files/${fileId}/download-url`),
 
@@ -417,13 +418,10 @@ export const api = {
       totalInstances: number;
       cleanedLegacyCount?: number;
       errors: string[];
-    }>(
-      '/api/discord/admin-log-cards',
-      {
-        method: 'POST',
-        body: JSON.stringify({ ...(channelId ? { channelId } : {}), repost }),
-      }
-    ),
+    }>('/api/discord/admin-log-cards', {
+      method: 'POST',
+      body: JSON.stringify({ ...(channelId ? { channelId } : {}), repost }),
+    }),
   listDiscordRequests: (status?: 'pending' | 'approved' | 'denied') =>
     request<{ requests: DiscordCreateRequest[] }>(
       `/api/discord/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`
@@ -434,10 +432,10 @@ export const api = {
       { method: 'POST', body: '{}' }
     ),
   denyDiscordRequest: (id: string, reason?: string) =>
-    request<{ ok: boolean; request: DiscordCreateRequest }>(
-      `/api/discord/requests/${encodeURIComponent(id)}/deny`,
-      { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }
-    ),
+    request<{ ok: boolean; request: DiscordCreateRequest }>(`/api/discord/requests/${encodeURIComponent(id)}/deny`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    }),
 
   // Smart Server Import
   discoverRunningServers: () => request<DiscoveredProcess[]>('/api/import/discover'),
@@ -471,8 +469,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ yaml }),
     }),
-  deleteCustomTemplate: (id: string) =>
-    request<{ ok: boolean }>(`/api/catalog/${id}`, { method: 'DELETE' }),
+  deleteCustomTemplate: (id: string) => request<{ ok: boolean }>(`/api/catalog/${id}`, { method: 'DELETE' }),
 
   getInstances: () => request<InstanceWithJoin[]>('/api/instances'),
   getInstance: (id: string) => request<InstanceDetail>(`/api/instances/${id}`),
@@ -493,10 +490,8 @@ export const api = {
     }),
   getConsolidatedPortMap: () =>
     request<{ lanIp: string | null; entries: ConsolidatedPortMapEntry[] }>('/api/network/port-map'),
-  getInstanceNetworkGuide: (id: string) =>
-    request<InstanceNetworkGuide>(`/api/instances/${id}/network-guide`),
-  getInstanceFirewall: (id: string) =>
-    request<FirewallStatus>(`/api/instances/${id}/firewall`),
+  getInstanceNetworkGuide: (id: string) => request<InstanceNetworkGuide>(`/api/instances/${id}/network-guide`),
+  getInstanceFirewall: (id: string) => request<FirewallStatus>(`/api/instances/${id}/firewall`),
   applyInstanceFirewall: (id: string, switchProfileToPrivate = false, suppressFirewallPopups = true) =>
     request<FirewallApplyResult>(`/api/instances/${id}/firewall/apply`, {
       method: 'POST',
@@ -558,8 +553,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
-  stopInstance: (id: string) =>
-    request<InstanceWithJoin>(`/api/instances/${id}/stop`, { method: 'POST', body: '{}' }),
+  stopInstance: (id: string) => request<InstanceWithJoin>(`/api/instances/${id}/stop`, { method: 'POST', body: '{}' }),
   restartInstance: (id: string) =>
     request<InstanceWithJoin>(`/api/instances/${id}/restart`, { method: 'POST', body: '{}' }),
   unflagInstance: (id: string) =>
@@ -571,10 +565,10 @@ export const api = {
       files: Array<{ relativePath: string; sizeBytes: number; category: string }>;
     }>(`/api/instances/${id}/cleanup`),
   runCleanup: (id: string) =>
-    request<{ removedCount: number; reclaimedBytes: number; removedFiles: string[] }>(
-      `/api/instances/${id}/cleanup`,
-      { method: 'POST', body: '{}' }
-    ),
+    request<{ removedCount: number; reclaimedBytes: number; removedFiles: string[] }>(`/api/instances/${id}/cleanup`, {
+      method: 'POST',
+      body: '{}',
+    }),
   sendCommand: (id: string, command: string) =>
     request<{ ok: boolean; response: string | null }>(`/api/instances/${id}/command`, {
       method: 'POST',
@@ -627,9 +621,7 @@ export const api = {
 
   // In-Browser File Manager (#12)
   listInstanceFiles: (id: string, dirPath = '') =>
-    request<InstanceFileListing>(
-      `/api/instances/${encodeURIComponent(id)}/files?path=${encodeURIComponent(dirPath)}`
-    ),
+    request<InstanceFileListing>(`/api/instances/${encodeURIComponent(id)}/files?path=${encodeURIComponent(dirPath)}`),
   readInstanceFile: (id: string, relPath: string) =>
     request<InstanceFileContent>(
       `/api/instances/${encodeURIComponent(id)}/files/content?path=${encodeURIComponent(relPath)}`
@@ -719,13 +711,10 @@ export const api = {
       autoStart?: boolean;
     }
   ) =>
-    request<RegenerateMinecraftWorldResponse>(
-      `/api/instances/${encodeURIComponent(id)}/minecraft/world/regenerate`,
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }
-    ),
+    request<RegenerateMinecraftWorldResponse>(`/api/instances/${encodeURIComponent(id)}/minecraft/world/regenerate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Modrinth & Mods/Plugins/Datapacks Manager (#14, #128)
   searchModrinth: (opts: {
@@ -785,15 +774,12 @@ export const api = {
     ),
   uploadInstanceDatapack: async (id: string, file: File): Promise<InstanceFileEntry> => {
     const params = new URLSearchParams({ filename: file.name });
-    const res = await fetch(
-      `/api/instances/${encodeURIComponent(id)}/addons/datapacks/upload?${params.toString()}`,
-      {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: file,
-      }
-    );
+    const res = await fetch(`/api/instances/${encodeURIComponent(id)}/addons/datapacks/upload?${params.toString()}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error((data as { error?: string }).error || `Upload failed (${res.status})`);
@@ -1171,13 +1157,10 @@ export const api = {
     }),
 
   shutdownPalworld: (id: string, waittimeSeconds: number, message?: string) =>
-    request<{ ok: boolean; waittimeSeconds: number }>(
-      `/api/instances/${encodeURIComponent(id)}/palworld/shutdown`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ waittimeSeconds, message }),
-      }
-    ),
+    request<{ ok: boolean; waittimeSeconds: number }>(`/api/instances/${encodeURIComponent(id)}/palworld/shutdown`, {
+      method: 'POST',
+      body: JSON.stringify({ waittimeSeconds, message }),
+    }),
 
   getPalworldLocalSaves: (id: string) =>
     request<PalworldLocalSavesResponse>(`/api/instances/${encodeURIComponent(id)}/palworld/saves/local`),
@@ -1225,8 +1208,7 @@ export const api = {
     }),
 
   // ARK: Survival Ascended Deep Integration (v1.8.2: #124, #125, #126)
-  getArkSettings: (id: string) =>
-    request<ArkSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/settings`),
+  getArkSettings: (id: string) => request<ArkSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/settings`),
 
   saveArkSettings: (id: string, payload: ArkSettingsUpdateInput) =>
     request<ArkSettingsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/settings`, {
@@ -1237,8 +1219,7 @@ export const api = {
   getArkClusters: (id: string) =>
     request<{ clusters: ArkClusterSummary[] }>(`/api/instances/${encodeURIComponent(id)}/ark/clusters`),
 
-  getArkMods: (id: string) =>
-    request<ArkModsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/mods`),
+  getArkMods: (id: string) => request<ArkModsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/mods`),
 
   saveArkMods: (id: string, payload: ArkModsUpdateInput) =>
     request<ArkModsResponse>(`/api/instances/${encodeURIComponent(id)}/ark/mods`, {
@@ -1257,8 +1238,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ input }),
     }),
-  getZomboidMods: (id: string) =>
-    request<ZomboidModsResponse>(`/api/instances/${encodeURIComponent(id)}/zomboid/mods`),
+  getZomboidMods: (id: string) => request<ZomboidModsResponse>(`/api/instances/${encodeURIComponent(id)}/zomboid/mods`),
   resolveZomboidWorkshop: (id: string, input: string) =>
     request<ZomboidResolveWorkshopResponse>(`/api/instances/${encodeURIComponent(id)}/zomboid/mods/resolve`, {
       method: 'POST',
@@ -1301,32 +1281,20 @@ export const api = {
       body: JSON.stringify({}),
     }),
 
-  getInstanceSchemaConfig: (
-    id: string,
-    fileId: string,
-    options?: { revealSecrets?: boolean }
-  ) => {
+  getInstanceSchemaConfig: (id: string, fileId: string, options?: { revealSecrets?: boolean }) => {
     const query = options?.revealSecrets ? '?revealSecrets=true' : '';
     return request<SchemaConfigReadResponse>(
       `/api/instances/${encodeURIComponent(id)}/config/${encodeURIComponent(fileId)}${query}`
     );
   },
 
-  updateInstanceSchemaConfig: (
-    id: string,
-    fileId: string,
-    payload: SchemaConfigUpdateInput
-  ) =>
-    request<SchemaConfigReadResponse>(
-      `/api/instances/${encodeURIComponent(id)}/config/${encodeURIComponent(fileId)}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      }
-    ),
+  updateInstanceSchemaConfig: (id: string, fileId: string, payload: SchemaConfigUpdateInput) =>
+    request<SchemaConfigReadResponse>(`/api/instances/${encodeURIComponent(id)}/config/${encodeURIComponent(fileId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
-  deleteInstance: (id: string) =>
-    request<{ ok: boolean }>(`/api/instances/${id}`, { method: 'DELETE' }),
+  deleteInstance: (id: string) => request<{ ok: boolean }>(`/api/instances/${id}`, { method: 'DELETE' }),
 };
 
 export function formatRemaining(isoDate: string): string {

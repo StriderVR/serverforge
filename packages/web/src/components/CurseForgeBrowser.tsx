@@ -42,9 +42,7 @@ export function CurseForgeBrowser({ onSelectPack, onGoToSettings }: CurseForgeBr
   const handleApplyPastedUrl = () => {
     setUrlNotice(null);
     const trimmed = urlInput.trim();
-    const match = trimmed.match(
-      /curseforge\.com\/minecraft\/modpacks\/([a-z0-9-]+)(?:\/(?:files|download)\/(\d+))?/i
-    );
+    const match = trimmed.match(/curseforge\.com\/minecraft\/modpacks\/([a-z0-9-]+)(?:\/(?:files|download)\/(\d+))?/i);
     if (!match) {
       setUrlNotice('Paste a CurseForge modpack URL like https://www.curseforge.com/minecraft/modpacks/all-the-mods-10');
       return;
@@ -173,7 +171,10 @@ export function CurseForgeBrowser({ onSelectPack, onGoToSettings }: CurseForgeBr
 
   if (configured === false) {
     return (
-      <div className="alert alert-info" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+      <div
+        className="alert alert-info"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
+      >
         <div>
           <strong>Live CurseForge Modpack Browser</strong> — Add your free CurseForge API key (from{' '}
           <a
@@ -184,7 +185,8 @@ export function CurseForgeBrowser({ onSelectPack, onGoToSettings }: CurseForgeBr
           >
             console.curseforge.com
           </a>
-          ) in Settings and click <strong>Verify &amp; Save Key</strong> to search modpacks here and enable Docker auto-downloads.
+          ) in Settings and click <strong>Verify &amp; Save Key</strong> to search modpacks here and enable Docker
+          auto-downloads.
         </div>
         <button type="button" className="btn btn-sm" onClick={onGoToSettings}>
           Open Settings
@@ -203,7 +205,16 @@ export function CurseForgeBrowser({ onSelectPack, onGoToSettings }: CurseForgeBr
         border: '1px solid var(--border-subtle)',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          marginBottom: 12,
+          flexWrap: 'wrap',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
           <Package size={16} color="var(--accent)" />
           Browse CurseForge Modpacks
@@ -229,7 +240,10 @@ export function CurseForgeBrowser({ onSelectPack, onGoToSettings }: CurseForgeBr
       </div>
 
       {error && (
-        <div className="alert alert-error" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <div
+          className="alert alert-error"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}
+        >
           <span>{error}</span>
           <div className="btn-row">
             <button type="button" className="btn btn-sm" onClick={() => void runSearch(query)}>
@@ -254,9 +268,7 @@ export function CurseForgeBrowser({ onSelectPack, onGoToSettings }: CurseForgeBr
           Use URL
         </button>
       </div>
-      {urlNotice && (
-        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10 }}>{urlNotice}</div>
-      )}
+      {urlNotice && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10 }}>{urlNotice}</div>}
 
       <div
         style={{
@@ -376,8 +388,7 @@ export function CurseForgeBrowser({ onSelectPack, onGoToSettings }: CurseForgeBr
               <option value="">Latest Release (Automatic)</option>
               {files.map((f) => (
                 <option key={f.id} value={String(f.id)}>
-                  {f.displayName} ({f.gameVersions.slice(0, 2).join(', ')})
-                  {f.serverPackFileId ? ' [Server Pack]' : ''}
+                  {f.displayName} ({f.gameVersions.slice(0, 2).join(', ')}){f.serverPackFileId ? ' [Server Pack]' : ''}
                 </option>
               ))}
             </select>

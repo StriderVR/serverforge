@@ -78,15 +78,12 @@ export function UpdatesMaintenanceTab({
     }
   }, [settings.dailyRebootMaxGraceMinutes]);
 
-  const gracePeriodEnabled =
-    settings.dailyRebootDelayIfPlayersOnline && settings.dailyRebootMaxGraceMinutes > 0;
+  const gracePeriodEnabled = settings.dailyRebootDelayIfPlayersOnline && settings.dailyRebootMaxGraceMinutes > 0;
 
   const handleToggleGracePeriod = (enabled: boolean) => {
     if (enabled) {
       const restored =
-        settings.dailyRebootMaxGraceMinutes > 0
-          ? settings.dailyRebootMaxGraceMinutes
-          : lastNonZeroGraceMinutes || 60;
+        settings.dailyRebootMaxGraceMinutes > 0 ? settings.dailyRebootMaxGraceMinutes : lastNonZeroGraceMinutes || 60;
       onChange({
         dailyRebootDelayIfPlayersOnline: true,
         dailyRebootMaxGraceMinutes: restored,
@@ -183,9 +180,7 @@ export function UpdatesMaintenanceTab({
   };
 
   const handleApplyUpdate = async (explicitTag?: string) => {
-    const targetRelease = explicitTag
-      ? releases.find((r) => r.tag === explicitTag)
-      : null;
+    const targetRelease = explicitTag ? releases.find((r) => r.tag === explicitTag) : null;
     const targetVer = targetRelease?.version ?? updaterStatus?.latestVersion;
     if (!targetVer) return;
 
@@ -223,10 +218,7 @@ export function UpdatesMaintenanceTab({
         setApplyingUpdate(false);
         return;
       }
-      onStartReconnecting(
-        `Switching to ServerForge v${res.targetVersion} and restarting...`,
-        res.targetVersion
-      );
+      onStartReconnecting(`Switching to ServerForge v${res.targetVersion} and restarting...`, res.targetVersion);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Update failed');
       setApplyingUpdate(false);
@@ -310,7 +302,8 @@ export function UpdatesMaintenanceTab({
           {updaterStatus?.error && <div className="alert alert-error">{updaterStatus.error}</div>}
           {updaterStatus?.pendingExeBuild && updaterStatus.pendingVersion && (
             <div className="alert alert-info" style={{ marginBottom: 12 }}>
-              <strong>Release v{updaterStatus.pendingVersion} is still building:</strong> Windows CI has not finished attaching <code>ServerForge.exe</code> yet. Check again in ~2 minutes.
+              <strong>Release v{updaterStatus.pendingVersion} is still building:</strong> Windows CI has not finished
+              attaching <code>ServerForge.exe</code> yet. Check again in ~2 minutes.
             </div>
           )}
 
@@ -388,11 +381,7 @@ export function UpdatesMaintenanceTab({
               )}
 
               <label className="checkbox-row" style={{ paddingTop: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={resumeOnUpdate}
-                  onChange={(e) => setResumeOnUpdate(e.target.checked)}
-                />
+                <input type="checkbox" checked={resumeOnUpdate} onChange={(e) => setResumeOnUpdate(e.target.checked)} />
                 <span>
                   Save &amp; stop running servers before updating, then automatically reboot them afterward
                   {updaterStatus.runningServers.length > 0
@@ -462,7 +451,8 @@ export function UpdatesMaintenanceTab({
                   const currentTag = rel.isCurrent ? ' (Installed)' : '';
                   return (
                     <option key={rel.tag} value={rel.tag}>
-                      {rel.tag} [{tagLabel}]{currentTag}{sizeMb}
+                      {rel.tag} [{tagLabel}]{currentTag}
+                      {sizeMb}
                     </option>
                   );
                 })}
@@ -473,12 +463,12 @@ export function UpdatesMaintenanceTab({
                 disabled={!selectedRelease || selectedRelease.isCurrent || applyingUpdate}
                 onClick={() => selectedRelease && void handleApplyUpdate(selectedRelease.tag)}
               >
-                <Download size={13} />{' '}
-                {selectedRelease?.isCurrent ? 'Already Installed' : 'Install Selected Version'}
+                <Download size={13} /> {selectedRelease?.isCurrent ? 'Already Installed' : 'Install Selected Version'}
               </button>
             </div>
             <span className="field-hint">
-              Only releases with a compiled <code>ServerForge.exe</code> attached are listed. Make a manual backup of <code>data/</code> before rolling back across major versions.
+              Only releases with a compiled <code>ServerForge.exe</code> attached are listed. Make a manual backup of{' '}
+              <code>data/</code> before rolling back across major versions.
             </span>
           </div>
 
@@ -754,7 +744,8 @@ export function UpdatesMaintenanceTab({
                       }}
                     />
                     <span className="field-hint">
-                      After this cap (default 60m), a final 1-min warning is sent and the reset proceeds. Set to 0 to turn off.
+                      After this cap (default 60m), a final 1-min warning is sent and the reset proceeds. Set to 0 to
+                      turn off.
                     </span>
                   </div>
                 )}
@@ -887,7 +878,10 @@ export function UpdatesMaintenanceTab({
             </>
           )}
 
-          <div className="btn-row" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+          <div
+            className="btn-row"
+            style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}
+          >
             <button
               id="scan-reboots-btn"
               type="button"
@@ -946,7 +940,10 @@ export function UpdatesMaintenanceTab({
                           {task.taskPath}
                           {task.taskName}
                         </div>
-                        <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                        <div
+                          className="mono"
+                          style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}
+                        >
                           {task.command}
                         </div>
                       </div>

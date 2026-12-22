@@ -8,10 +8,7 @@ import {
 } from '@serverforge/shared';
 import type { FastifyInstance } from 'fastify';
 import { resolveSatisfactoryBranch } from '../../../runtimes/steamcmd-helper.js';
-import {
-  SatisfactoryApiClient,
-  SatisfactoryCertMismatchError,
-} from '../../../services/satisfactory-api-client.js';
+import { SatisfactoryApiClient, SatisfactoryCertMismatchError } from '../../../services/satisfactory-api-client.js';
 import { maskSecretPreview } from '../../../services/secret-vault.js';
 import type { ApiContext } from '../../context.js';
 
@@ -23,7 +20,9 @@ export function registerSatisfactoryRoutes(app: FastifyInstance, ctx: ApiContext
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'satisfactory') {
-      return reply.status(400).send({ error: 'Satisfactory API controls are only available for Satisfactory instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'Satisfactory API controls are only available for Satisfactory instances.' });
     }
 
     const token = String(inst.config.SATISFACTORY_API_TOKEN ?? '').trim();
@@ -93,7 +92,9 @@ export function registerSatisfactoryRoutes(app: FastifyInstance, ctx: ApiContext
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'satisfactory') {
-      return reply.status(400).send({ error: 'Satisfactory API pairing is only available for Satisfactory instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'Satisfactory API pairing is only available for Satisfactory instances.' });
     }
     const parsed = SatisfactoryPairInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -184,7 +185,9 @@ export function registerSatisfactoryRoutes(app: FastifyInstance, ctx: ApiContext
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'satisfactory') {
-      return reply.status(400).send({ error: 'Satisfactory API pairing is only available for Satisfactory instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'Satisfactory API pairing is only available for Satisfactory instances.' });
     }
     const nextConfig = { ...inst.config };
     delete nextConfig.SATISFACTORY_API_TOKEN;
@@ -245,7 +248,9 @@ export function registerSatisfactoryRoutes(app: FastifyInstance, ctx: ApiContext
       }
       return { ...response, restarted: false };
     } catch (err) {
-      return reply.status(400).send({ error: err instanceof Error ? err.message : 'Failed to save Satisfactory settings.' });
+      return reply
+        .status(400)
+        .send({ error: err instanceof Error ? err.message : 'Failed to save Satisfactory settings.' });
     }
   });
 
@@ -254,7 +259,9 @@ export function registerSatisfactoryRoutes(app: FastifyInstance, ctx: ApiContext
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'satisfactory') {
-      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
     }
     const serverDir = ctx.orchestrator.getServerContentDir(inst);
     return ctx.satisfactorySaves.listSaves(serverDir, inst);
@@ -265,7 +272,9 @@ export function registerSatisfactoryRoutes(app: FastifyInstance, ctx: ApiContext
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'satisfactory') {
-      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
     }
     const q = (req.query ?? {}) as { filename?: string; loadImmediately?: string; enableAgs?: string };
     const filename = String(q.filename ?? '').trim();
@@ -296,30 +305,38 @@ export function registerSatisfactoryRoutes(app: FastifyInstance, ctx: ApiContext
     }
   });
 
-  app.get('/api/instances/:id/satisfactory/saves/:name/download', { preHandler: ctx.requireAuth }, async (req, reply) => {
-    const { id, name } = req.params as { id: string; name: string };
-    const inst = ctx.orchestrator.getInstance(id);
-    if (!inst) return reply.status(404).send({ error: 'Instance not found' });
-    if (inst.gameId !== 'satisfactory') {
-      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+  app.get(
+    '/api/instances/:id/satisfactory/saves/:name/download',
+    { preHandler: ctx.requireAuth },
+    async (req, reply) => {
+      const { id, name } = req.params as { id: string; name: string };
+      const inst = ctx.orchestrator.getInstance(id);
+      if (!inst) return reply.status(404).send({ error: 'Instance not found' });
+      if (inst.gameId !== 'satisfactory') {
+        return reply
+          .status(400)
+          .send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+      }
+      try {
+        const serverDir = ctx.orchestrator.getServerContentDir(inst);
+        const { filename, buffer } = await ctx.satisfactorySaves.downloadSave(serverDir, inst, name);
+        reply.header('Content-Type', 'application/octet-stream');
+        reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+        return reply.send(buffer);
+      } catch (err) {
+        return reply.status(404).send({ error: err instanceof Error ? err.message : 'Save not found' });
+      }
     }
-    try {
-      const serverDir = ctx.orchestrator.getServerContentDir(inst);
-      const { filename, buffer } = await ctx.satisfactorySaves.downloadSave(serverDir, inst, name);
-      reply.header('Content-Type', 'application/octet-stream');
-      reply.header('Content-Disposition', `attachment; filename="${filename}"`);
-      return reply.send(buffer);
-    } catch (err) {
-      return reply.status(404).send({ error: err instanceof Error ? err.message : 'Save not found' });
-    }
-  });
+  );
 
   app.post('/api/instances/:id/satisfactory/saves/create', { preHandler: ctx.requireAuth }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'satisfactory') {
-      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
     }
     const parsed = SatisfactoryCreateSaveInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -347,7 +364,9 @@ export function registerSatisfactoryRoutes(app: FastifyInstance, ctx: ApiContext
     const inst = ctx.orchestrator.getInstance(id);
     if (!inst) return reply.status(404).send({ error: 'Instance not found' });
     if (inst.gameId !== 'satisfactory') {
-      return reply.status(400).send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
+      return reply
+        .status(400)
+        .send({ error: 'Satisfactory save manager is only available for Satisfactory instances.' });
     }
     const parsed = SatisfactoryLoadSaveInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) {

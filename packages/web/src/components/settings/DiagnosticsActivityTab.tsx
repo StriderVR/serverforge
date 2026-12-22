@@ -93,7 +93,9 @@ export function DiagnosticsActivityTab({
         </div>
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-            Reporting bugs works out-of-the-box with zero tokens via 1-click pre-filled GitHub Issue links. Optionally paste a fine-grained GitHub Personal Access Token (<code>Issues: Read and write</code> on <code>{settings.githubRepo}</code>) to enable 1-click direct submission right from the modal.
+            Reporting bugs works out-of-the-box with zero tokens via 1-click pre-filled GitHub Issue links. Optionally
+            paste a fine-grained GitHub Personal Access Token (<code>Issues: Read and write</code> on{' '}
+            <code>{settings.githubRepo}</code>) to enable 1-click direct submission right from the modal.
           </p>
           <div className="field">
             <label
@@ -191,19 +193,10 @@ export function DiagnosticsActivityTab({
             >
               Warnings
             </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={loadingDiag}
-              onClick={onRefreshDiagnostics}
-            >
+            <button type="button" className="btn btn-sm" disabled={loadingDiag} onClick={onRefreshDiagnostics}>
               <RefreshCw size={13} className={loadingDiag ? 'spin' : ''} /> Refresh
             </button>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => void handleCopySystemReport()}
-            >
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleCopySystemReport()}>
               {copiedDiagReport ? <Check size={13} /> : <Copy size={13} />}
               {copiedDiagReport ? 'Copied Report!' : 'Copy System Diagnostics'}
             </button>
@@ -226,68 +219,72 @@ export function DiagnosticsActivityTab({
           ) : (
             <div className="table-scroll">
               <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Level</th>
-                  <th>Source</th>
-                  <th>Details</th>
-                  <th style={{ width: 64 }} />
-                </tr>
-              </thead>
-              <tbody>
-                {diagLogs.map((ev) => (
-                  <tr key={ev.id}>
-                    <td className="mono tabular" style={{ whiteSpace: 'nowrap', fontSize: 11.5 }}>
-                      {new Date(ev.timestamp).toLocaleTimeString()}
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          ev.level === 'error'
-                            ? 'badge-error'
-                            : ev.level === 'warn'
-                              ? 'badge-starting'
-                              : 'badge-stopped'
-                        }`}
-                      >
-                        {ev.level === 'error' && <AlertTriangle size={10} />}
-                        {ev.level.toUpperCase()}
-                      </span>
-                    </td>
-                    <td className="mono" style={{ fontSize: 12 }}>
-                      {ev.source}
-                      {ev.statusCode ? ` (${ev.statusCode})` : ''}
-                    </td>
-                    <td style={{ fontSize: 12.5 }}>
-                      <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{ev.message}</div>
-                      {(ev.method || ev.path) && (
-                        <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          {ev.method} {ev.path}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        title="Copy error entry"
-                        onClick={async () => {
-                          const text =
-                            `[${ev.timestamp}] [${ev.level.toUpperCase()}] [${ev.source}] ${ev.method ?? ''} ${ev.path ?? ''} ${ev.statusCode ?? ''} ${ev.message}${ev.details ? `\n${ev.details}` : ''}`.trim();
-                          const ok = await copyTextToClipboard(text);
-                          if (ok) {
-                            setCopiedDiagId(ev.id);
-                            setTimeout(() => setCopiedDiagId((cur) => (cur === ev.id ? null : cur)), 1800);
-                          }
-                        }}
-                      >
-                        {copiedDiagId === ev.id ? <Check size={12} color="var(--status-online)" /> : <Copy size={12} />}
-                      </button>
-                    </td>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Level</th>
+                    <th>Source</th>
+                    <th>Details</th>
+                    <th style={{ width: 64 }} />
                   </tr>
-                ))}
-              </tbody>
+                </thead>
+                <tbody>
+                  {diagLogs.map((ev) => (
+                    <tr key={ev.id}>
+                      <td className="mono tabular" style={{ whiteSpace: 'nowrap', fontSize: 11.5 }}>
+                        {new Date(ev.timestamp).toLocaleTimeString()}
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            ev.level === 'error'
+                              ? 'badge-error'
+                              : ev.level === 'warn'
+                                ? 'badge-starting'
+                                : 'badge-stopped'
+                          }`}
+                        >
+                          {ev.level === 'error' && <AlertTriangle size={10} />}
+                          {ev.level.toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="mono" style={{ fontSize: 12 }}>
+                        {ev.source}
+                        {ev.statusCode ? ` (${ev.statusCode})` : ''}
+                      </td>
+                      <td style={{ fontSize: 12.5 }}>
+                        <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{ev.message}</div>
+                        {(ev.method || ev.path) && (
+                          <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {ev.method} {ev.path}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          title="Copy error entry"
+                          onClick={async () => {
+                            const text =
+                              `[${ev.timestamp}] [${ev.level.toUpperCase()}] [${ev.source}] ${ev.method ?? ''} ${ev.path ?? ''} ${ev.statusCode ?? ''} ${ev.message}${ev.details ? `\n${ev.details}` : ''}`.trim();
+                            const ok = await copyTextToClipboard(text);
+                            if (ok) {
+                              setCopiedDiagId(ev.id);
+                              setTimeout(() => setCopiedDiagId((cur) => (cur === ev.id ? null : cur)), 1800);
+                            }
+                          }}
+                        >
+                          {copiedDiagId === ev.id ? (
+                            <Check size={12} color="var(--status-online)" />
+                          ) : (
+                            <Copy size={12} />
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
           )}
@@ -306,18 +303,18 @@ export function DiagnosticsActivityTab({
           ) : (
             <div className="table-scroll">
               <table className="data-table">
-              <tbody>
-                {auditLogs.map((log) => (
-                  <tr key={log.id}>
-                    <td>
-                      <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{log.details || log.action}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {log.actor} ({log.source}) • {new Date(log.timestamp).toLocaleString()}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+                <tbody>
+                  {auditLogs.map((log) => (
+                    <tr key={log.id}>
+                      <td>
+                        <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{log.details || log.action}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {log.actor} ({log.source}) • {new Date(log.timestamp).toLocaleString()}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
           )}

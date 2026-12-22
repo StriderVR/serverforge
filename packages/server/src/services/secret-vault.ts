@@ -13,12 +13,7 @@ export const ENC_PREFIX = 'enc:v1:';
 export const SENSITIVE_CONFIG_KEY_RE =
   /(password|passwd|secret|token|api[_-]?key|auth|cookie|credential|private[_-]?key)/i;
 
-const SETTINGS_SECRET_FIELDS = [
-  'discordBotToken',
-  'duckdnsToken',
-  'curseforgeApiKey',
-  'githubIssueToken',
-] as const;
+const SETTINGS_SECRET_FIELDS = ['discordBotToken', 'duckdnsToken', 'curseforgeApiKey', 'githubIssueToken'] as const;
 type SettingsSecretField = (typeof SETTINGS_SECRET_FIELDS)[number];
 
 export function isSensitiveConfigKey(key: string): boolean {
@@ -46,39 +41,31 @@ export interface SecretVaultOptions {
 
 function defaultDpapiProtect(plainKeyBase64: string): string {
   const script =
-    "Add-Type -AssemblyName System.Security; " +
-    "$bytes = [Convert]::FromBase64String($env:SF_VAULT_PAYLOAD); " +
-    "$prot = [Security.Cryptography.ProtectedData]::Protect($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser); " +
-    "[Console]::Out.Write([Convert]::ToBase64String($prot))";
-  const out = execFileSync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    {
-      env: { ...process.env, SF_VAULT_PAYLOAD: plainKeyBase64 },
-      encoding: 'utf8',
-      timeout: 10_000,
-      windowsHide: true,
-    }
-  );
+    'Add-Type -AssemblyName System.Security; ' +
+    '$bytes = [Convert]::FromBase64String($env:SF_VAULT_PAYLOAD); ' +
+    '$prot = [Security.Cryptography.ProtectedData]::Protect($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser); ' +
+    '[Console]::Out.Write([Convert]::ToBase64String($prot))';
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    env: { ...process.env, SF_VAULT_PAYLOAD: plainKeyBase64 },
+    encoding: 'utf8',
+    timeout: 10_000,
+    windowsHide: true,
+  });
   return out.trim();
 }
 
 function defaultDpapiUnprotect(protectedBase64: string): string {
   const script =
-    "Add-Type -AssemblyName System.Security; " +
-    "$bytes = [Convert]::FromBase64String($env:SF_VAULT_PAYLOAD); " +
-    "$plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser); " +
-    "[Console]::Out.Write([Convert]::ToBase64String($plain))";
-  const out = execFileSync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    {
-      env: { ...process.env, SF_VAULT_PAYLOAD: protectedBase64 },
-      encoding: 'utf8',
-      timeout: 10_000,
-      windowsHide: true,
-    }
-  );
+    'Add-Type -AssemblyName System.Security; ' +
+    '$bytes = [Convert]::FromBase64String($env:SF_VAULT_PAYLOAD); ' +
+    '$plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser); ' +
+    '[Console]::Out.Write([Convert]::ToBase64String($plain))';
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    env: { ...process.env, SF_VAULT_PAYLOAD: protectedBase64 },
+    encoding: 'utf8',
+    timeout: 10_000,
+    windowsHide: true,
+  });
   return out.trim();
 }
 

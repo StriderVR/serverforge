@@ -220,11 +220,7 @@ export class AuthService {
     };
   }
 
-  login(
-    username: string,
-    password: string,
-    meta?: AuthRequestMeta
-  ): { user: UserRecord; token: string } | null {
+  login(username: string, password: string, meta?: AuthRequestMeta): { user: UserRecord; token: string } | null {
     const res = this.authenticate(username, password, meta);
     if (!res.ok) return null;
     return { user: res.user, token: res.token };
@@ -352,10 +348,7 @@ export class AuthService {
       exp: now + TOKEN_TTL_SECONDS,
     };
     const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    const signature = crypto
-      .createHmac('sha256', this.jwtSecret)
-      .update(`${header}.${body}`)
-      .digest('base64url');
+    const signature = crypto.createHmac('sha256', this.jwtSecret).update(`${header}.${body}`).digest('base64url');
     return `${header}.${body}.${signature}`;
   }
 
@@ -363,10 +356,7 @@ export class AuthService {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const [header, body, sig] = parts;
-    const expected = crypto
-      .createHmac('sha256', this.jwtSecret)
-      .update(`${header}.${body}`)
-      .digest('base64url');
+    const expected = crypto.createHmac('sha256', this.jwtSecret).update(`${header}.${body}`).digest('base64url');
 
     const sigBuf = Buffer.from(sig);
     const expectedBuf = Buffer.from(expected);

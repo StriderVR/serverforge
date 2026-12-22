@@ -21,11 +21,7 @@ export interface FirewallExecResult {
   exitCode: number;
 }
 
-export type FirewallExecFn = (
-  file: string,
-  args: string[],
-  timeoutMs?: number
-) => Promise<FirewallExecResult>;
+export type FirewallExecFn = (file: string, args: string[], timeoutMs?: number) => Promise<FirewallExecResult>;
 
 export interface FirewallServiceOptions {
   platform?: NodeJS.Platform;
@@ -57,12 +53,18 @@ export function getInstanceConnectionMode(
   _template?: GameTemplate | null
 ): ConnectionModeKind {
   if (instance.gameId === 'windrose') {
-    const raw = String(instance.config.CONNECTION_MODE ?? 'invite').trim().toLowerCase();
+    const raw = String(instance.config.CONNECTION_MODE ?? 'invite')
+      .trim()
+      .toLowerCase();
     return raw === 'direct' ? 'direct' : 'invite_code';
   }
   if (instance.gameId === 'valheim') {
     const raw = instance.config.CROSSPLAY;
-    const enabled = raw === true || String(raw ?? '').trim().toLowerCase() === 'true';
+    const enabled =
+      raw === true ||
+      String(raw ?? '')
+        .trim()
+        .toLowerCase() === 'true';
     return enabled ? 'crossplay' : 'direct';
   }
   return 'direct';
@@ -101,10 +103,7 @@ export function buildManagedRulePrefix(slug: string): string {
 /**
  * Resolves all configured ports for an instance using its game template metadata.
  */
-export function resolveInstancePorts(
-  instance: ServerInstance,
-  template: GameTemplate | null
-): ResolvedInstancePort[] {
+export function resolveInstancePorts(instance: ServerInstance, template: GameTemplate | null): ResolvedInstancePort[] {
   const resolved: ResolvedInstancePort[] = [];
   const seen = new Set<string>();
   const connectionMode = getInstanceConnectionMode(instance, template);
@@ -156,10 +155,7 @@ export function resolveInstancePorts(
  * Internal management ports (RCON, Palworld REST, etc.) are strictly excluded so
  * ServerForge never opens them in Windows Firewall or router forwarding guides.
  */
-export function getExternalPortSpecs(
-  instance: ServerInstance,
-  template: GameTemplate | null
-): ResolvedInstancePort[] {
+export function getExternalPortSpecs(instance: ServerInstance, template: GameTemplate | null): ResolvedInstancePort[] {
   return resolveInstancePorts(instance, template).filter((p) => !p.internalOnly);
 }
 
@@ -187,10 +183,7 @@ export function getActiveExternalPortSpecs(
 /**
  * Returns ONLY internal management ports (internalOnly === true, such as RCON or REST API).
  */
-export function getInternalPortSpecs(
-  instance: ServerInstance,
-  template: GameTemplate | null
-): ResolvedInstancePort[] {
+export function getInternalPortSpecs(instance: ServerInstance, template: GameTemplate | null): ResolvedInstancePort[] {
   return resolveInstancePorts(instance, template).filter((p) => p.internalOnly);
 }
 
@@ -248,10 +241,7 @@ export function resolveInstanceExecutablePath(
   } else if (instance.gameId === 'v-rising') {
     candidates.push(path.join(serverDir, 'VRisingServer.exe'));
   } else if (instance.gameId === 'project-zomboid') {
-    candidates.push(
-      path.join(serverDir, 'jre64', 'bin', 'java.exe'),
-      path.join(serverDir, 'ProjectZomboid64.exe')
-    );
+    candidates.push(path.join(serverDir, 'jre64', 'bin', 'java.exe'), path.join(serverDir, 'ProjectZomboid64.exe'));
   } else if (instance.gameId === 'factorio') {
     candidates.push(path.join(serverDir, 'bin', 'x64', 'factorio.exe'));
     if (fs.existsSync(path.join(serverDir, 'bin', 'x64', 'factorio'))) {
@@ -428,10 +418,7 @@ export function buildWindowsFirewallScript(
  * Generates copyable least-privilege Linux UFW commands for external game ports only,
  * plus explicit UFW deny rules for internal management ports.
  */
-export function buildLinuxUfwScript(
-  instance: ServerInstance,
-  template: GameTemplate | null
-): string {
+export function buildLinuxUfwScript(instance: ServerInstance, template: GameTemplate | null): string {
   const externalPorts = getActiveExternalPortSpecs(instance, template, { includeOptional: true });
   const internalPorts = getInternalPortSpecs(instance, template);
   const lines: string[] = [
@@ -542,8 +529,7 @@ export function ruleAppliesToInstanceProgram(
   if (expectedProgramPath) {
     const expectedNorm = expectedProgramPath.replace(/\//g, '\\').toLowerCase();
     return (
-      norm === expectedNorm ||
-      (norm.includes('%') && path.win32.basename(norm) === path.win32.basename(expectedNorm))
+      norm === expectedNorm || (norm.includes('%') && path.win32.basename(norm) === path.win32.basename(expectedNorm))
     );
   }
 
@@ -637,11 +623,7 @@ export function parseWindowsFirewallProbeOutput(stdout: string): ParsedWindowsFi
       : [];
   const otherPublicAdapters = rawOtherPublic.map((s) => String(s ?? '').trim()).filter(Boolean);
 
-  const rawAllow = Array.isArray(parsed.allowRules)
-    ? parsed.allowRules
-    : parsed.allowRules
-      ? [parsed.allowRules]
-      : [];
+  const rawAllow = Array.isArray(parsed.allowRules) ? parsed.allowRules : parsed.allowRules ? [parsed.allowRules] : [];
 
   const allowRules = rawAllow.map((r) => {
     const ports = Array.isArray(r.localPort)
@@ -714,11 +696,12 @@ function defaultExec(file: string, args: string[], timeoutMs = 12_000): Promise<
       args,
       { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout, stderr) => {
-        const code = err && typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === 'number'
-          ? Number((err as NodeJS.ErrnoException & { code?: unknown }).code)
-          : err
-            ? 1
-            : 0;
+        const code =
+          err && typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === 'number'
+            ? Number((err as NodeJS.ErrnoException & { code?: unknown }).code)
+            : err
+              ? 1
+              : 0;
         resolve({
           stdout: String(stdout ?? ''),
           stderr: String(stderr ?? ''),
@@ -751,12 +734,8 @@ export class FirewallService {
   private buildWindowsInspectScript(ports: ResolvedInstancePort[], exeHints: string[]): string {
     const portNums = ports.map((p) => validatePortNumber(p.port));
     const portListLiteral = portNums.length > 0 ? portNums.join(',') : '0';
-    const cleanHints = exeHints
-      .map((h) => h.replace(/[^a-zA-Z0-9 _().-]/g, '').trim())
-      .filter(Boolean);
-    const exeHintListLiteral = cleanHints
-      .map((h) => `'${escapePsSingleQuoted(h)}'`)
-      .join(',');
+    const cleanHints = exeHints.map((h) => h.replace(/[^a-zA-Z0-9 _().-]/g, '').trim()).filter(Boolean);
+    const exeHintListLiteral = cleanHints.map((h) => `'${escapePsSingleQuoted(h)}'`).join(',');
 
     return `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -1000,16 +979,14 @@ $allowInboundRules = if ($privFw -and $null -ne $privFw.AllowInboundRules) { [st
         return false;
       }
       if (instance.runtime === 'docker') {
-        return (
-          ruleAppliesToProfile(r.profile, parsed.networkProfile) ||
-          ruleAppliesToProfile(r.profile, 'Public')
-        );
+        return ruleAppliesToProfile(r.profile, parsed.networkProfile) || ruleAppliesToProfile(r.profile, 'Public');
       }
       return ruleAppliesToProfile(r.profile, parsed.networkProfile);
     });
     const hasAppBlock = activeAppBlocks.length > 0;
     const appBlockWarnings = activeAppBlocks.map(
-      (r) => `Windows Firewall has an active Inbound BLOCK rule "${r.displayName}" (${r.profile}) that overrides Allow rules.`
+      (r) =>
+        `Windows Firewall has an active Inbound BLOCK rule "${r.displayName}" (${r.profile}) that overrides Allow rules.`
     );
 
     const policyWarnings: string[] = [];
@@ -1146,7 +1123,8 @@ $allowInboundRules = if ($privFw -and $null -ne $privFw.AllowInboundRules) { [st
       return {
         ok: false,
         method: 'manual',
-        message: 'Automatic Windows Firewall configuration is only available on Windows. Use the generated UFW commands on Linux.',
+        message:
+          'Automatic Windows Firewall configuration is only available on Windows. Use the generated UFW commands on Linux.',
         status: before,
       };
     }
@@ -1197,10 +1175,7 @@ $allowInboundRules = if ($privFw -and $null -ne $privFw.AllowInboundRules) { [st
 
     // Non-Admin: write temp .ps1 and trigger UAC elevation prompt via Start-Process -Verb RunAs
     fs.mkdirSync(this.tmpDir, { recursive: true });
-    const tempScriptPath = path.join(
-      this.tmpDir,
-      `sf-fw-${sanitizeFirewallLabel(instance.slug)}-${Date.now()}.ps1`
-    );
+    const tempScriptPath = path.join(this.tmpDir, `sf-fw-${sanitizeFirewallLabel(instance.slug)}-${Date.now()}.ps1`);
     try {
       fs.writeFileSync(tempScriptPath, script, 'utf8');
       const launcherScript = `
@@ -1443,7 +1418,7 @@ Write-Output $count
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+        '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
       ],
       6000
     );
@@ -1478,16 +1453,12 @@ Write-Output $count
       return {
         ok: false,
         removedCount: 0,
-        message:
-          'Skipped automatic firewall rule removal because ServerForge is not running as Administrator.',
+        message: 'Skipped automatic firewall rule removal because ServerForge is not running as Administrator.',
       };
     }
 
     fs.mkdirSync(this.tmpDir, { recursive: true });
-    const tempScriptPath = path.join(
-      this.tmpDir,
-      `sf-fw-rm-${sanitizeFirewallLabel(instance.slug)}-${Date.now()}.ps1`
-    );
+    const tempScriptPath = path.join(this.tmpDir, `sf-fw-rm-${sanitizeFirewallLabel(instance.slug)}-${Date.now()}.ps1`);
     try {
       fs.writeFileSync(tempScriptPath, removeScript, 'utf8');
       const launcherScript = `

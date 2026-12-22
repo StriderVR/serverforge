@@ -35,8 +35,7 @@ describe("What's New Splash Changelog & Seen-Version Persistence (v1.3.3)", () =
       expect(entry.version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(entry.title.trim().length).toBeGreaterThan(2);
       expect(entry.summary.trim().length).toBeGreaterThan(10);
-      const totalBullets =
-        (entry.added?.length ?? 0) + (entry.changed?.length ?? 0) + (entry.removed?.length ?? 0);
+      const totalBullets = (entry.added?.length ?? 0) + (entry.changed?.length ?? 0) + (entry.removed?.length ?? 0);
       expect(totalBullets).toBeGreaterThan(0);
     }
   });

@@ -52,7 +52,8 @@ describe('SteamMetadataService — Dynamic Steam Store Genres & Artwork Cache (v
           '252490': {
             success: true,
             data: {
-              header_image: 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/252490/header.jpg?t=123',
+              header_image:
+                'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/252490/header.jpg?t=123',
               genres: [
                 { id: '1', description: 'Action' },
                 { id: '25', description: 'Adventure' },

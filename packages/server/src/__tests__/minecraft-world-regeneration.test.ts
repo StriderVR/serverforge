@@ -3,10 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServerForgeApp, type ServerForgeApp } from '../api/server.js';
-import {
-  inspectMinecraftWorld,
-  resolveSafeMinecraftLevelName,
-} from '../services/minecraft-properties-service.js';
+import { inspectMinecraftWorld, resolveSafeMinecraftLevelName } from '../services/minecraft-properties-service.js';
 
 function writeFileEnsure(filePath: string, content: string | Buffer): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -77,7 +74,7 @@ describe('Minecraft World & Dimension Regeneration', () => {
 
     writeFileEnsure(
       path.join(contentDir, 'server.properties'),
-      'motd=ATM10\nlevel-name=world\nlevel-seed=atm10-seed\n',
+      'motd=ATM10\nlevel-name=world\nlevel-seed=atm10-seed\n'
     );
     writeFileEnsure(path.join(contentDir, 'world', 'level.dat'), Buffer.alloc(100));
     writeFileEnsure(path.join(contentDir, 'world', 'region', 'r.0.0.mca'), Buffer.alloc(200));

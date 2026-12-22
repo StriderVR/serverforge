@@ -13,11 +13,7 @@ import {
   type ServerInstance,
 } from '@serverforge/shared';
 import type { CatalogService } from '../../catalog/catalog-service.js';
-import {
-  FileSecurityError,
-  MAX_EDITABLE_FILE_BYTES,
-  resolveSandboxedPath,
-} from '../file-service.js';
+import { FileSecurityError, MAX_EDITABLE_FILE_BYTES, resolveSandboxedPath } from '../file-service.js';
 import type { ConfigFormatAdapter, ParsedConfigValues } from './adapters/format-adapter.js';
 import { IniConfigAdapter } from './adapters/ini.adapter.js';
 import { JsonConfigAdapter } from './adapters/json.adapter.js';

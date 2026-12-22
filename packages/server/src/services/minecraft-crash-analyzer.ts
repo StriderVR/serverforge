@@ -108,11 +108,7 @@ export function findNewestCrashReport(serverDir: string): { fullPath: string; re
       const fullPath = path.join(crashDir, entry.name);
       try {
         const stat = fs.statSync(fullPath);
-        if (
-          !best ||
-          stat.mtimeMs > best.mtimeMs ||
-          (stat.mtimeMs === best.mtimeMs && entry.name > best.name)
-        ) {
+        if (!best || stat.mtimeMs > best.mtimeMs || (stat.mtimeMs === best.mtimeMs && entry.name > best.name)) {
           best = {
             fullPath,
             relativePath: `crash-reports/${entry.name}`,
@@ -270,10 +266,7 @@ function analyzeSingleSource(text: string, crashReportFile: string | null): Mine
 
   // 1. Java version mismatch
   const requiredJavaMajor = parseRequiredJavaFromCrashLogs(lines);
-  if (
-    requiredJavaMajor !== null ||
-    /UnsupportedClassVersionError|class file version \d+\.\d+/i.test(text)
-  ) {
+  if (requiredJavaMajor !== null || /UnsupportedClassVersionError|class file version \d+\.\d+/i.test(text)) {
     const evidenceLines = pickEvidenceLines(lines, [
       /UnsupportedClassVersionError/i,
       /class file version/i,
@@ -335,9 +328,7 @@ function analyzeSingleSource(text: string, crashReportFile: string | null): Mine
   const missingDependencies: MinecraftCrashMissingDependency[] = [];
 
   // Forge / NeoForge: "Mod create requires flywheel 0.6.10 or above" + "Currently, flywheel is not installed"
-  for (const match of text.matchAll(
-    /Mod\s+([a-zA-Z0-9_.-]+)\s+requires\s+([a-zA-Z0-9_.-]+)(?:\s+([^\r\n]+))?/gi
-  )) {
+  for (const match of text.matchAll(/Mod\s+([a-zA-Z0-9_.-]+)\s+requires\s+([a-zA-Z0-9_.-]+)(?:\s+([^\r\n]+))?/gi)) {
     const requiredBy = match[1].trim();
     const depId = match[2].trim();
     const versionRange = match[3]?.trim();
@@ -467,8 +458,7 @@ function analyzeSingleSource(text: string, crashReportFile: string | null): Mine
     suspectedPlugins.length > 0 ||
     /org\.bukkit\.plugin\.InvalidPluginException|Error occurred while enabling /i.test(text)
   ) {
-    const pluginLabel =
-      suspectedPlugins[0]?.modName ?? suspectedPlugins[0]?.jarFile ?? 'a server plugin';
+    const pluginLabel = suspectedPlugins[0]?.modName ?? suspectedPlugins[0]?.jarFile ?? 'a server plugin';
     const evidenceLines = pickEvidenceLines(lines, [
       /Error occurred while enabling/i,
       /Could not load 'plugins\//i,
@@ -490,12 +480,8 @@ function analyzeSingleSource(text: string, crashReportFile: string | null): Mine
   }
 
   // 7. Generic mod error
-  if (
-    suspectedMods.length > 0 ||
-    /ModLoadingException|MixinApplyError|Incompatible mods found/i.test(text)
-  ) {
-    const modLabel =
-      suspectedMods[0]?.modName ?? suspectedMods[0]?.jarFile ?? suspectedMods[0]?.modId ?? 'a mod';
+  if (suspectedMods.length > 0 || /ModLoadingException|MixinApplyError|Incompatible mods found/i.test(text)) {
+    const modLabel = suspectedMods[0]?.modName ?? suspectedMods[0]?.jarFile ?? suspectedMods[0]?.modId ?? 'a mod';
     const evidenceLines = pickEvidenceLines(lines, [
       /ModLoadingException/i,
       /MixinApplyError/i,
@@ -522,11 +508,7 @@ function analyzeSingleSource(text: string, crashReportFile: string | null): Mine
     /---- Minecraft Crash Report ----|Encountered an unexpected exception|\bFATAL\b|Exception:|Error:/i.test(text);
   if (!hasErrorSignal) return null;
 
-  const evidenceLines = pickEvidenceLines(lines, [
-    /Description:/i,
-    /Caused by:/i,
-    /Exception|Error|\bFATAL\b/i,
-  ]);
+  const evidenceLines = pickEvidenceLines(lines, [/Description:/i, /Caused by:/i, /Exception|Error|\bFATAL\b/i]);
   return {
     category: 'unknown',
     headline: 'Unexpected Minecraft server crash',
@@ -571,9 +553,7 @@ export function redactCrashAnalysis(
  * Pure text analyzer: prioritizes dedicated crash report text first, then logs/latest.log,
  * then console tail. Always redacts known secrets and sensitive tokens from outputs.
  */
-export function analyzeMinecraftCrashText(
-  input: AnalyzeMinecraftCrashTextInput
-): MinecraftCrashAnalysis | null {
+export function analyzeMinecraftCrashText(input: AnalyzeMinecraftCrashTextInput): MinecraftCrashAnalysis | null {
   const extraSecrets = input.extraSecrets ?? [];
   const crashReportFile = input.crashReportFile ?? null;
 

@@ -24,10 +24,7 @@ import { DiagnosticsService } from '../services/diagnostics-service.js';
 import { FactorioModsService } from '../services/factorio-mods-service.js';
 import { FactorioSavesService } from '../services/factorio-saves-service.js';
 import { FactorioSettingsService } from '../services/factorio-settings-service.js';
-import {
-  FileService,
-  MAX_UPLOAD_FILE_BYTES,
-} from '../services/file-service.js';
+import { FileService, MAX_UPLOAD_FILE_BYTES } from '../services/file-service.js';
 import { FirewallService } from '../services/firewall-service.js';
 import { SmartImportService } from '../services/import-service.js';
 import { LeaseReaper } from '../services/lease-reaper.js';
