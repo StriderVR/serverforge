@@ -1,0 +1,309 @@
+id: vintage-story
+name: "Vintage Story"
+shortName: "Vintage Story"
+category: survival
+genres:
+  - "Survival"
+  - "Sandbox"
+  - "Crafting"
+  - "Co-op"
+description: "Uncompromising wilderness survival sandbox dedicated server with built-in server-to-client ModDB mod syncing."
+accentColor: "#b45309"
+boxArtUrl: "https://i.ytimg.com/vi/NJjifFq1NGY/maxresdefault.jpg"
+joinHint: "Multiplayer -> Add new server -> {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Vintage Story (make sure your client version matches the server version)."
+  - "Open Multiplayer -> Add new server and enter {address} as the Host / IP address."
+  - "Since Vintage Story 1.20, dedicated servers are whitelisted by default — run /whitelist add <Username> (or /op <Username>) in the Live Console, or set Whitelist Mode to 1 (Off) in Game Settings."
+  - "Enter the join password if configured, then click Join — server mods in Mods/ are automatically offered to clients on join."
+networkNotes:
+  - "Vintage Story 1.20+ uses port 42420 over BOTH TCP and UDP — create separate TCP and UDP port-forwarding rules on your router for WAN players."
+  - "Keep Upnp disabled in serverconfig.json so ServerForge manages router port forwarding cleanly."
+  - "Dedicated servers are private/whitelisted by default (WhitelistMode: 0, AdvertiseServer: false)."
+resources:
+  minRamGb: 2
+  recommendedRamGb: 4
+  minDiskGb: 4
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 42420
+    protocol: both
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 42430
+    notes: "Primary Vintage Story TCP + UDP multiplayer port (forward both protocols separately for WAN)."
+runtimes:
+  preferred: docker
+  docker:
+    image: "devidian/vintagestory:latest"
+    stopSignal: "SIGINT"
+    volumes:
+      - hostSubdir: "data"
+        containerPath: "/gamedata"
+    envTemplate:
+      VS_DATA_PATH: "/gamedata"
+  native:
+    installer: download
+    executableWindows: "bin/VintagestoryServer.exe"
+    executableLinux: "bin/VintagestoryServer"
+    argsTemplate: ""
+    saveSubdir: "Saves"
+    envTemplate: {}
+query:
+  protocol: none
+playerEvents:
+  joinRegex: "Player\\s+(.+?)\\s+(?:joins|joined)\\b"
+  leaveRegex: "Player\\s+(.+?)\\s+(?:left|disconnected)\\b"
+lifecycle:
+  bootGraceSeconds: 90
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: stdin
+  saveCommand: "/autosavenow"
+  stopCommand: "/stop"
+maintenance:
+  broadcastCommand: "/announce {message}"
+  playerCount: query
+configFields:
+  - key: VS_CHANNEL
+    label: "Release Channel"
+    description: "Follow official Vintage Story stable releases or unstable preview builds."
+    type: select
+    default: "stable"
+    options:
+      - "stable"
+      - "unstable"
+  - key: VS_VERSION
+    label: "Pinned Version (optional)"
+    description: "Leave blank to follow the latest release on the selected channel, or pin an exact version (e.g. 1.22.7)."
+    type: string
+    default: ""
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Vintage Story"
+    required: true
+  - key: SERVER_DESCRIPTION
+    label: "Server Description"
+    type: string
+    default: "Hosted on demand via ServerForge"
+  - key: WELCOME_MESSAGE
+    label: "Welcome Message"
+    description: "Shown when a player joins ({0} is replaced with their username)."
+    type: string
+    default: "Welcome {0}! Survive and build together."
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 16
+    min: 1
+    max: 100
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    description: "Optional server join password (no spaces). Leave blank for no password."
+    type: secret
+    default: ""
+  - key: WHITELIST_MODE
+    label: "Whitelist Mode"
+    description: "0 = Default (whitelisted on dedicated servers), 1 = Off, 2 = Always On."
+    type: select
+    default: "0"
+    options:
+      - "0"
+      - "1"
+      - "2"
+  - key: ADVERTISE_SERVER
+    label: "List on Public Server Browser"
+    description: "Disabled by default for private home hosting."
+    type: boolean
+    default: false
+  - key: WORLD_NAME
+    label: "World Name"
+    description: "Used when generating a new world."
+    type: string
+    default: "Vintage World"
+  - key: WORLD_SEED
+    label: "World Seed (optional)"
+    description: "Leave blank for a random seed (applies to new worlds only)."
+    type: string
+    default: ""
+  - key: PLAY_STYLE
+    label: "Play Style"
+    description: "World preset used when generating a new world."
+    type: select
+    default: "surviveandbuild"
+    options:
+      - "surviveandbuild"
+      - "exploration"
+      - "wildernesssurvival"
+      - "homosapiens"
+      - "creativebuilding"
+configFiles:
+  - id: server-config
+    label: "Server Config"
+    path: "serverconfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: ServerName
+        label: "Server Name"
+        category: "General"
+        type: string
+        default: "ServerForge Vintage Story"
+      - key: ServerDescription
+        label: "Server Description"
+        category: "General"
+        type: string
+        default: "Hosted on demand via ServerForge"
+      - key: WelcomeMessage
+        label: "Welcome Message"
+        description: "Shown to joining players ({0} becomes the player name). Leave empty string to disable."
+        category: "General"
+        type: string
+        default: "Welcome {0}! Survive and build together."
+      - key: MaxClients
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 16
+        min: 1
+        max: 100
+        step: 1
+      - key: Port
+        label: "Game Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.game"
+      - key: AdvertiseServer
+        label: "Advertise on Public Server List"
+        category: "Network"
+        type: boolean
+        default: false
+      - key: Upnp
+        label: "Enable UPnP"
+        description: "Keep off so ServerForge manages router port forwarding cleanly."
+        category: "Network"
+        type: boolean
+        default: false
+      - key: MaxChunkRadius
+        label: "Max View Distance (Chunks)"
+        category: "Network"
+        type: number
+        default: 12
+        min: 4
+        max: 64
+        step: 1
+      - key: Password
+        label: "Join Password"
+        description: "Optional server join password (no spaces)."
+        category: "Security & Admin"
+        type: secret
+        default: ""
+      - key: WhitelistMode
+        label: "Whitelist Mode"
+        description: "0 = Default (whitelisted), 1 = Off, 2 = Always On."
+        category: "Security & Admin"
+        type: number
+        default: 0
+        min: 0
+        max: 2
+        step: 1
+      - key: VerifyPlayerAuth
+        label: "Verify Official Vintage Story Accounts"
+        category: "Security & Admin"
+        type: boolean
+        default: true
+      - key: DefaultRoleCode
+        label: "Default Player Role"
+        category: "Security & Admin"
+        type: select
+        default: "suplayer"
+        options:
+          - value: "suplayer"
+            label: "Survival Player (suplayer)"
+          - value: "suvisitor"
+            label: "Survival Visitor (suvisitor)"
+          - value: "limitedsuplayer"
+            label: "Limited Survival Player (limitedsuplayer)"
+          - value: "crplayer"
+            label: "Creative Player (crplayer)"
+          - value: "sumod"
+            label: "Survival Moderator (sumod)"
+          - value: "admin"
+            label: "Administrator (admin)"
+      - key: StartupCommands
+        label: "Startup Console Commands"
+        description: "Optional slash commands executed on every boot (e.g. /op YourName)."
+        category: "Security & Admin"
+        type: string
+        default: ""
+      - key: AllowPvP
+        label: "Allow PvP"
+        category: "Gameplay"
+        type: boolean
+        default: true
+      - key: AllowFireSpread
+        label: "Allow Fire Spread"
+        category: "Gameplay"
+        type: boolean
+        default: true
+      - key: AllowFallingBlocks
+        label: "Allow Falling Blocks"
+        category: "Gameplay"
+        type: boolean
+        default: true
+      - key: PassTimeWhenEmpty
+        label: "Pass Time When Server Is Empty"
+        category: "Gameplay"
+        type: boolean
+        default: false
+      - key: AllowCreativeMode
+        label: "Allow Creative Mode"
+        category: "Gameplay"
+        type: boolean
+        default: true
+      - key: WorldConfig.WorldName
+        label: "World Name"
+        description: "Applied when creating a new world."
+        category: "World"
+        type: string
+        default: "Vintage World"
+      - key: WorldConfig.Seed
+        label: "World Seed"
+        description: "Applied when creating a new world."
+        category: "World"
+        type: string
+        default: ""
+      - key: WorldConfig.PlayStyle
+        label: "Play Style"
+        description: "Applied when creating a new world."
+        category: "World"
+        type: select
+        default: "surviveandbuild"
+        options:
+          - value: "surviveandbuild"
+            label: "Standard (Survive & Build)"
+          - value: "exploration"
+            label: "Exploration"
+          - value: "wildernesssurvival"
+            label: "Wilderness Survival"
+          - value: "homosapiens"
+            label: "Homo Sapiens"
+          - value: "creativebuilding"
+            label: "Creative Building"
+      - key: WorldConfig.WorldType
+        label: "World Type"
+        description: "Applied when creating a new world."
+        category: "World"
+        type: select
+        default: "standard"
+        options:
+          - value: "standard"
+            label: "Standard"
+          - value: "superflat"
+            label: "Superflat"
+      - key: WorldConfig.SaveFileLocation
+        label: "Save File Location"
+        category: "World"
+        type: string
+        readOnly: true

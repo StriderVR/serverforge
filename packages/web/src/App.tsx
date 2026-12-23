@@ -67,6 +67,7 @@ const VALID_INSTANCE_TABS = new Set<InstanceTabId>([
   'ark-settings',
   'ark-mods',
   'rimworld-mods',
+  'vintagestory-mods',
   'zomboid-mods',
   'schema-settings',
   'backups',

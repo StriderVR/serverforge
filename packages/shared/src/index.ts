@@ -5,4 +5,5 @@ export * from './schemas/game-template.js';
 export * from './schemas/instance.js';
 export * from './schemas/network-diagnostics.js';
 export * from './schemas/rimworld-mods.js';
+export * from './schemas/vintage-story-mods.js';
 export * from './schemas/zomboid-mods.js';

@@ -67,8 +67,10 @@ import { registerMinecraftRoutes } from './routes/games/minecraft.routes.js';
 import { registerPalworldRoutes } from './routes/games/palworld.routes.js';
 import { registerRimWorldRoutes } from './routes/games/rimworld.routes.js';
 import { registerSatisfactoryRoutes } from './routes/games/satisfactory.routes.js';
+import { registerVintageStoryRoutes } from './routes/games/vintage-story.routes.js';
 import { registerZomboidRoutes } from './routes/games/zomboid.routes.js';
 import { RimWorldWorkshopService } from '../services/rimworld-workshop-service.js';
+import { VintageStoryModsService } from '../services/vintage-story-mods-service.js';
 import { createLiveStream } from './ws/live-stream.js';
 
 export type { CreateAppOptions, ServerForgeApp } from './context.js';
@@ -94,6 +96,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     windowsToastExecImpl,
     palworldLocalAppDataOverride,
     rimworldSteamCmdRunner,
+    vintageStoryModDbBaseUrl,
     zomboidSteamCmdRunner,
     dockerSetupOptions,
     ...configOverrides
@@ -142,6 +145,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   const palworldSettings = new PalworldSettingsService(platformOverride);
   const palworldSaves = new PalworldSavesService(platformOverride);
   const arkSettings = new ArkSettingsService(platformOverride);
+  const vintageStoryMods = new VintageStoryModsService(fetchImpl, vintageStoryModDbBaseUrl);
   const runtimeManager = new RuntimeManager(
     config.runtimeMode,
     config.toolsDir,
@@ -343,6 +347,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     palworldSaves,
     arkSettings,
     rimworldWorkshop,
+    vintageStoryMods,
     zomboidWorkshop,
     smartImport,
     updater,
@@ -385,6 +390,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   registerPalworldRoutes(app, ctx);
   registerArkRoutes(app, ctx);
   registerRimWorldRoutes(app, ctx);
+  registerVintageStoryRoutes(app, ctx);
   registerZomboidRoutes(app, ctx);
   await registerModsRoutes(app, ctx);
 
@@ -493,6 +499,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     updateCountdowns,
     sleepGuard,
     windowsToast,
+    vintageStoryMods,
     close,
   };
 }

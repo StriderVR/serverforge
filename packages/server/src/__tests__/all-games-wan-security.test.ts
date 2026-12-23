@@ -36,6 +36,7 @@ const ALL_13_GAME_IDS = [
   'satisfactory',
   'v-rising',
   'valheim',
+  'vintage-story',
   'windrose',
 ] as const;
 
@@ -293,7 +294,7 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
     const adapter = new DockerRuntimeAdapter(new QueryService(), () => ({}));
 
     const dockerTemplates = catalog.listTemplates().filter((t) => Boolean(t.runtimes.docker));
-    expect(dockerTemplates).toHaveLength(13);
+    expect(dockerTemplates).toHaveLength(14);
 
     for (const tpl of dockerTemplates) {
       const ports: Record<string, number> = {};

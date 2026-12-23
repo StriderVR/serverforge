@@ -45,12 +45,13 @@ describe('CatalogService & Built-in Game Templates', () => {
       'satisfactory',
       'v-rising',
       'valheim',
+      'vintage-story',
       'windrose',
     ]);
 
     const allTemplates = catalog.listTemplates();
     const dockerPreferred = allTemplates.filter((t) => Boolean(t.runtimes.docker));
-    expect(dockerPreferred).toHaveLength(13);
+    expect(dockerPreferred).toHaveLength(14);
     for (const tpl of dockerPreferred) {
       expect(tpl.runtimes.preferred).toBe('docker');
     }
@@ -103,6 +104,20 @@ describe('CatalogService & Built-in Game Templates', () => {
     expect(rimworld.lifecycle).toMatchObject({ saveMethod: 'stdin', saveCommand: 'backup', stopCommand: 'quit' });
     expect(rimworld.maintenance).toMatchObject({ broadcastCommand: 'broadcast {message}', playerCount: 'unsupported' });
     expect(rimworld.configFiles).toHaveLength(8);
+
+    const vintageStory = catalog.getTemplate('vintage-story')!;
+    expect(vintageStory.runtimes.preferred).toBe('docker');
+    expect(vintageStory.runtimes.docker?.image).toBe('devidian/vintagestory:latest');
+    expect(vintageStory.runtimes.native?.installer).toBe('download');
+    expect(vintageStory.ports).toHaveLength(1);
+    expect(vintageStory.ports[0]).toMatchObject({ key: 'game', defaultPort: 42420, protocol: 'both', primary: true });
+    expect(vintageStory.lifecycle).toMatchObject({
+      saveMethod: 'stdin',
+      saveCommand: '/autosavenow',
+      stopCommand: '/stop',
+    });
+    expect(vintageStory.maintenance).toMatchObject({ broadcastCommand: '/announce {message}', playerCount: 'query' });
+    expect(vintageStory.configFiles).toHaveLength(1);
   });
 
   it('unifies minecraft, minecraft-curseforge, minecraft-modrinth, and minecraft-custom into a single deploy tile (Issues #14, #37)', () => {
@@ -112,7 +127,7 @@ describe('CatalogService & Built-in Game Templates', () => {
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
     const tiles = groupCatalogTemplates(catalog.listTemplates());
 
-    // 14 templates collapse cleanly into 11 deploy tiles
+    // 15 templates collapse cleanly into 12 deploy tiles
     expect(tiles.map((t) => t.key)).toEqual([
       'ark-survival-ascended',
       'factorio',
@@ -124,6 +139,7 @@ describe('CatalogService & Built-in Game Templates', () => {
       'satisfactory',
       'v-rising',
       'valheim',
+      'vintage-story',
       'windrose',
     ]);
 
@@ -577,7 +593,14 @@ maintenance:
         `${id} should receive default steamStoreAppId`
       ).toBeGreaterThan(0);
     }
-    for (const id of ['minecraft', 'minecraft-curseforge', 'minecraft-modrinth', 'minecraft-custom', 'windrose']) {
+    for (const id of [
+      'minecraft',
+      'minecraft-curseforge',
+      'minecraft-modrinth',
+      'minecraft-custom',
+      'vintage-story',
+      'windrose',
+    ]) {
       expect(legacyCatalog.getTemplate(id)?.boxArtUrl, `${id} should receive default boxArtUrl`).toMatch(/^https:\/\//);
     }
   });

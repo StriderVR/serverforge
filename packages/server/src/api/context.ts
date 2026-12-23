@@ -41,6 +41,7 @@ import type { UpdaterService } from '../services/updater-service.js';
 import type { UpnpService } from '../services/upnp-service.js';
 import type { WindowsToastExecFn, WindowsToastService } from '../services/windows-toast-service.js';
 import type { RimWorldSteamCmdRunner, RimWorldWorkshopService } from '../services/rimworld-workshop-service.js';
+import type { VintageStoryModsService } from '../services/vintage-story-mods-service.js';
 import type { ZomboidSteamCmdRunner, ZomboidWorkshopService } from '../services/zomboid-workshop-service.js';
 
 declare module 'fastify' {
@@ -72,6 +73,7 @@ export interface CreateAppOptions extends Partial<AppConfig> {
   windowsToastExecImpl?: WindowsToastExecFn;
   palworldLocalAppDataOverride?: string;
   rimworldSteamCmdRunner?: RimWorldSteamCmdRunner;
+  vintageStoryModDbBaseUrl?: string;
   zomboidSteamCmdRunner?: ZomboidSteamCmdRunner;
   dockerSetupOptions?: DockerSetupOptions;
 }
@@ -107,6 +109,7 @@ export interface ServerForgeApp {
   updateCountdowns: UpdateCountdownService;
   sleepGuard: SleepGuardService;
   windowsToast: WindowsToastService;
+  vintageStoryMods: VintageStoryModsService;
   close: () => Promise<void>;
 }
 
@@ -159,6 +162,7 @@ export interface ApiContext {
   palworldSaves: PalworldSavesService;
   arkSettings: ArkSettingsService;
   rimworldWorkshop: RimWorldWorkshopService;
+  vintageStoryMods: VintageStoryModsService;
   zomboidWorkshop: ZomboidWorkshopService;
   smartImport: SmartImportService;
   updater: UpdaterService;

@@ -834,4 +834,92 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
       await daemon.close();
     }
   });
+
+  it('resolves Vintage Story Docker image tags and syncs serverconfig.json before container boot', async () => {
+    const state: FakeDockerState = {
+      imagePresent: true,
+      existingContainerPresent: false,
+      existingContainerRunning: false,
+      createdPayload: null,
+      pulledImages: [],
+      startedIds: [],
+      stoppedIds: [],
+      removedIds: [],
+      running: true,
+      waitResolver: null,
+      logChunks: [],
+      attachedStdinWrites: [],
+    };
+    const daemon = await startFakeDockerDaemon(state);
+    try {
+      const adapter = new DockerRuntimeAdapter(new QueryService(), () => ({}), {
+        host: '127.0.0.1',
+        port: daemon.port,
+      });
+      const vsTemplate = GameTemplateSchema.parse({
+        ...makeDockerTemplate(),
+        id: 'vintage-story',
+        name: 'Vintage Story',
+        ports: [{ key: 'game', label: 'Game Port', defaultPort: 42420, protocol: 'both', primary: true }],
+        runtimes: {
+          preferred: 'docker',
+          docker: {
+            image: 'devidian/vintagestory:latest',
+            stopSignal: 'SIGINT',
+            volumes: [{ hostSubdir: 'data', containerPath: '/gamedata' }],
+            envTemplate: { VS_DATA_PATH: '/gamedata' },
+          },
+        },
+        lifecycle: {
+          bootGraceSeconds: 90,
+          gracefulStopTimeoutSeconds: 45,
+          saveMethod: 'stdin',
+          saveCommand: '/autosavenow',
+          stopCommand: '/stop',
+        },
+        maintenance: { broadcastCommand: '/announce {message}', playerCount: 'query' },
+      });
+
+      expect(
+        adapter.resolveImage(makeInstance({ gameId: 'vintage-story', config: { VS_CHANNEL: 'stable' } }), vsTemplate)
+      ).toBe('devidian/vintagestory:latest');
+      expect(
+        adapter.resolveImage(makeInstance({ gameId: 'vintage-story', config: { VS_CHANNEL: 'unstable' } }), vsTemplate)
+      ).toBe('devidian/vintagestory:unstable');
+      expect(
+        adapter.resolveImage(makeInstance({ gameId: 'vintage-story', config: { VS_VERSION: '1.22.7' } }), vsTemplate)
+      ).toBe('devidian/vintagestory:1.22.7');
+
+      const instanceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-vs-docker-'));
+      try {
+        const inst = makeInstance({
+          gameId: 'vintage-story',
+          containerId: 'fedcba0987654321abcdef',
+          ports: { game: 42430 },
+          config: { SERVER_NAME: 'Docker Vintage', WELCOME_MESSAGE: '', WHITELIST_MODE: '1' },
+        });
+        const logs: string[] = [];
+        prepareDockerContainerFiles(inst, vsTemplate, instanceDir, (l) => logs.push(l));
+
+        const cfg = JSON.parse(fs.readFileSync(path.join(instanceDir, 'data', 'serverconfig.json'), 'utf8'));
+        expect(cfg.ServerName).toBe('Docker Vintage');
+        expect(cfg.WelcomeMessage).toBe('');
+        expect(cfg.Port).toBe(42430);
+        expect(cfg.WhitelistMode).toBe(1);
+        expect(cfg.ModPaths).toContain('Mods');
+
+        state.createdPayload = { Image: 'devidian/vintagestory:latest' };
+        const reply = await adapter.sendCommand(inst, vsTemplate, '/announce Server restarting');
+        expect(reply).toBe('Command written to container stdin.');
+        await adapter.stop(inst, vsTemplate, (l) => logs.push(l));
+        const combined = (state.attachedStdinWrites ?? []).join('');
+        expect(combined).toContain('/announce Server restarting\n');
+        expect(combined).toContain('/stop\n');
+      } finally {
+        fs.rmSync(instanceDir, { recursive: true, force: true });
+      }
+    } finally {
+      await daemon.close();
+    }
+  });
 });

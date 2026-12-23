@@ -508,4 +508,62 @@ describe('ConfigEngineService security & validation', () => {
       fs.rmSync(customDir, { recursive: true, force: true });
     }
   });
+
+  it('reads and writes Vintage Story serverconfig.json while enforcing bindSystem Port and preserving Roles', async () => {
+    const { CatalogService } = await import('../catalog/catalog-service.js');
+    const { WORKSPACE_ROOT } = await import('../config.js');
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-vs-cat-'));
+    try {
+      const realCatalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
+      const realEngine = new ConfigEngineService(realCatalog);
+      const vsInst = makeMockInstance({
+        gameId: 'vintage-story',
+        ports: { game: 42430 },
+      });
+
+      fs.writeFileSync(
+        path.join(serverDir, 'serverconfig.json'),
+        JSON.stringify(
+          {
+            ServerName: 'Old VS',
+            Port: 42420,
+            Roles: [{ Code: 'suplayer', PrivilegeLevel: 0 }],
+            WorldConfig: {
+              WorldName: 'OldWorld',
+              PlayStyle: 'surviveandbuild',
+              SaveFileLocation: 'Saves/default.vcdbs',
+            },
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+
+      expect(() =>
+        realEngine.writeConfig(serverDir, vsInst, 'server-config', { values: { Port: 9999 }, createIfMissing: true })
+      ).toThrowError(ConfigValidationError);
+
+      realEngine.writeConfig(serverDir, vsInst, 'server-config', {
+        values: {
+          ServerName: 'New Homestead',
+          WelcomeMessage: 'Welcome {0}!',
+          WhitelistMode: 1,
+          'WorldConfig.WorldName': 'NewValley',
+        },
+        createIfMissing: true,
+      });
+
+      const readBack = realEngine.readConfig(serverDir, vsInst, 'server-config');
+      expect(readBack.values.ServerName).toBe('New Homestead');
+      expect(readBack.values.Port).toBe(42430);
+      expect(readBack.values.WhitelistMode).toBe(1);
+      expect(readBack.values['WorldConfig.WorldName']).toBe('NewValley');
+
+      const raw = JSON.parse(fs.readFileSync(path.join(serverDir, 'serverconfig.json'), 'utf8'));
+      expect(raw.Roles).toEqual([{ Code: 'suplayer', PrivilegeLevel: 0 }]);
+    } finally {
+      fs.rmSync(customDir, { recursive: true, force: true });
+    }
+  });
 });

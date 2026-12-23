@@ -54,6 +54,13 @@ import {
   writeRimWorldTogetherMetadata,
 } from '../runtimes/rimworld-together-helper.js';
 import { readWindroseServerDescription, validateValheimPassword } from '../runtimes/steamcmd-helper.js';
+import {
+  checkVintageStoryUpdate,
+  installVintageStoryNative,
+  resolveVintageStoryReleaseSpec,
+  syncVintageStoryServerConfig,
+  writeVintageStoryMetadata,
+} from '../runtimes/vintage-story-helper.js';
 import { extractZipSafely } from './backup-scheduler.js';
 import {
   cleanInstanceGarbage,
@@ -2968,10 +2975,15 @@ export class ServerOrchestrator extends EventEmitter {
       return checkRimWorldTogetherUpdate(instance, this.getServerContentDir(instance));
     }
 
+    // 6. Vintage Story (Official CDN Releases)
+    if (instance.gameId === 'vintage-story') {
+      return checkVintageStoryUpdate(instance, this.getServerContentDir(instance));
+    }
+
     return {
       supported: false,
       kind: 'unsupported',
-      message: `Automated updates are supported for SteamCMD games, Minecraft Java loaders, CurseForge modpacks, Modrinth modpacks, and RimWorld Together.`,
+      message: `Automated updates are supported for SteamCMD games, Minecraft Java loaders, CurseForge modpacks, Modrinth modpacks, RimWorld Together, and Vintage Story.`,
       updateAvailable: false,
       currentVersionId: null,
       latestVersionId: null,
@@ -3287,8 +3299,9 @@ export class ServerOrchestrator extends EventEmitter {
     const isModrinth = instance.gameId === 'minecraft-modrinth';
     const isStandardMinecraft = instance.gameId === 'minecraft';
     const isRimWorldTogether = instance.gameId === 'rimworld-together';
+    const isVintageStory = instance.gameId === 'vintage-story';
 
-    if (!isSteamCmd && !isCurseForge && !isModrinth && !isStandardMinecraft && !isRimWorldTogether) {
+    if (!isSteamCmd && !isCurseForge && !isModrinth && !isStandardMinecraft && !isRimWorldTogether && !isVintageStory) {
       throw new Error(`One-click update is not supported for "${template.name}".`);
     }
 
@@ -3361,11 +3374,58 @@ export class ServerOrchestrator extends EventEmitter {
     const onLog = (line: string) => this.appendLog(instance.id, line);
 
     try {
-      let kind: 'steamcmd' | 'curseforge' | 'modrinth' | 'github_release';
+      let kind: 'steamcmd' | 'curseforge' | 'modrinth' | 'github_release' | 'vintagestory_cdn';
       let summary = '';
       let newVersionId: string | null = null;
 
-      if (isRimWorldTogether) {
+      if (isVintageStory) {
+        kind = 'vintagestory_cdn';
+        const requestedVersion = options.targetVersionId?.trim() || undefined;
+        const nextConfig: Record<string, string | number | boolean> = { ...installing.config };
+        if (requestedVersion) {
+          nextConfig.VS_VERSION = requestedVersion.toLowerCase() === 'latest' ? '' : requestedVersion;
+        }
+        const release = resolveVintageStoryReleaseSpec(nextConfig);
+        const targetInstance = this.db.updateInstance(instance.id, { config: nextConfig }) ?? {
+          ...installing,
+          config: nextConfig,
+        };
+
+        if (this.runtimeManager.mode === 'mock') {
+          const installedVersion = release.requestedVersion ?? '1.22.7';
+          onLog(`[Vintage Story] (Mock) Updated server to v${installedVersion} (${release.channel}).`);
+          writeVintageStoryMetadata(serverDir, {
+            installedVersion,
+            installedAt: new Date().toISOString(),
+            channel: release.channel,
+            assetName: 'mock',
+          });
+          newVersionId = installedVersion;
+          summary = `Updated Vintage Story to v${installedVersion} (mock mode).`;
+        } else if (targetInstance.runtime === 'docker') {
+          const pulledImage = await this.runtimeManager.docker.pullImageForUpdate(targetInstance, template, onLog);
+          const installedVersion = release.requestedVersion ?? release.dockerTag;
+          if (/^[0-9]+\.[0-9]+\.[0-9]+/.test(installedVersion)) {
+            writeVintageStoryMetadata(serverDir, {
+              installedVersion,
+              installedAt: new Date().toISOString(),
+              channel: release.channel,
+              assetName: pulledImage,
+            });
+          }
+          newVersionId = installedVersion;
+          summary = `Pulled Vintage Story Docker image ${pulledImage} (saves, configs & mods preserved).`;
+        } else {
+          const res = await installVintageStoryNative(targetInstance, serverDir, {
+            forceUpdate: true,
+            overrideVersion: requestedVersion,
+            onLog,
+          });
+          syncVintageStoryServerConfig(serverDir, targetInstance, { isDocker: false });
+          newVersionId = res.installedVersion;
+          summary = `Updated Vintage Story native server to v${res.installedVersion} (saves, configs & mods preserved).`;
+        }
+      } else if (isRimWorldTogether) {
         kind = 'github_release';
         const requestedTag = options.targetVersionId?.trim() || undefined;
         const nextConfig: Record<string, string | number | boolean> = { ...installing.config };

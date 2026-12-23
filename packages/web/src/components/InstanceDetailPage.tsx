@@ -77,6 +77,7 @@ import { RimWorldModsTab } from './instance/RimWorldModsTab';
 import { SatisfactorySavesTab } from './instance/SatisfactorySavesTab';
 import { SatisfactorySettingsTab } from './instance/SatisfactorySettingsTab';
 import { SchemaSettingsTab } from './instance/SchemaSettingsTab';
+import { VintageStoryModsTab } from './instance/VintageStoryModsTab';
 import type { PushToastFn } from './ToastStack';
 
 export type InstanceTabId =
@@ -99,6 +100,7 @@ export type InstanceTabId =
   | 'ark-settings'
   | 'ark-mods'
   | 'rimworld-mods'
+  | 'vintagestory-mods'
   | 'zomboid-mods'
   | 'schema-settings'
   | 'backups';
@@ -1315,7 +1317,9 @@ export function InstanceDetailPage({
                     ? 'Update Minecraft Loader / Version'
                     : updateCheck.kind === 'github_release'
                       ? 'Update Server from GitHub Releases'
-                      : 'Upgrade Modrinth Modpack'}
+                      : updateCheck.kind === 'vintagestory_cdn'
+                        ? 'Update Vintage Story from Official CDN'
+                        : 'Upgrade Modrinth Modpack'}
             </h2>
             <button type="button" className="btn btn-sm" onClick={() => setShowUpdatePanel(false)}>
               Close
@@ -2410,6 +2414,14 @@ export function InstanceDetailPage({
             Workshop Mods
           </button>
         )}
+        {detail.gameId === 'vintage-story' && (
+          <button
+            className={`tab-btn ${tab === 'vintagestory-mods' ? 'active' : ''}`}
+            onClick={() => setTab('vintagestory-mods')}
+          >
+            Mods &amp; ModDB
+          </button>
+        )}
         {detail.gameId === 'project-zomboid' && (
           <button
             className={`tab-btn ${tab === 'zomboid-mods' ? 'active' : ''}`}
@@ -3262,6 +3274,18 @@ export function InstanceDetailPage({
 
       {tab === 'rimworld-mods' && detail.gameId === 'rimworld-together' && (
         <RimWorldModsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(true);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'vintagestory-mods' && detail.gameId === 'vintage-story' && (
+        <VintageStoryModsTab
           instanceId={detail.id}
           isRunning={detail.status === 'running'}
           onChanged={() => {

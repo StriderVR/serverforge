@@ -28,6 +28,7 @@ import {
 import type { RuntimeAdapter, RuntimeStartResult } from './runtime-adapter.js';
 import { resolveRimWorldTogetherRelease, syncRimWorldTogetherConfigs } from './rimworld-together-helper.js';
 import { validateValheimPassword, writeVRisingSettingsJson } from './steamcmd-helper.js';
+import { resolveVintageStoryReleaseSpec, syncVintageStoryServerConfig } from './vintage-story-helper.js';
 
 export { computeDockerMinecraftHeapMb };
 
@@ -155,6 +156,12 @@ export function prepareDockerContainerFiles(
   if (template.id === 'rimworld-together') {
     syncRimWorldTogetherConfigs(path.join(instanceDir, 'data'), instance);
     onLog('[RimWorld Together] Synced Configs/ServerConfig.json & Configs/PasswordConfig.json for Docker.');
+    return;
+  }
+
+  if (template.id === 'vintage-story') {
+    syncVintageStoryServerConfig(path.join(instanceDir, 'data'), instance, { isDocker: true });
+    onLog('[Vintage Story] Synced serverconfig.json for Docker.');
     return;
   }
 
@@ -435,6 +442,9 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
     }
     if (template.id === 'rimworld-together') {
       return resolveRimWorldTogetherRelease(instance.config).dockerImage;
+    }
+    if (template.id === 'vintage-story') {
+      return resolveVintageStoryReleaseSpec(instance.config).dockerImage;
     }
     const vars = buildTemplateVariables({
       config: { ...this.getGlobalVars(), ...instance.config },

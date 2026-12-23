@@ -50,6 +50,7 @@ import {
 } from './java-helper.js';
 import { splitArgs, type RuntimeAdapter, type RuntimeStartResult } from './runtime-adapter.js';
 import { installRimWorldTogetherNative, syncRimWorldTogetherConfigs } from './rimworld-together-helper.js';
+import { installVintageStoryNative, syncVintageStoryServerConfig } from './vintage-story-helper.js';
 import {
   buildArkAsaNativeLaunchPlan,
   buildPalworldNativeLaunchPlan,
@@ -2264,6 +2265,16 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         syncRimWorldTogetherConfigs(serverDir, instance);
         onLog('[RimWorld Together] Synced Configs/ServerConfig.json & Configs/PasswordConfig.json.');
         customLaunch = { exe: installed.exePath, args: [] };
+        onStatus?.('starting');
+      } else if (template.id === 'vintage-story') {
+        onStatus?.('installing');
+        const installed = await installVintageStoryNative(instance, serverDir, {
+          fetchImpl: this.fetchImpl,
+          onLog,
+        });
+        syncVintageStoryServerConfig(serverDir, instance, { isDocker: false });
+        onLog('[Vintage Story] Synced serverconfig.json.');
+        customLaunch = { exe: installed.exePath, args: installed.args };
         onStatus?.('starting');
       } else if (template.id === 'factorio' || nativeSpec.installer === 'download') {
         customLaunch = await this.prepareFactorioServer(instance, serverDir, onLog, onStatus);
