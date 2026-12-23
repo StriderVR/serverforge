@@ -1148,7 +1148,14 @@ export interface InstanceUpdateOption {
 
 export interface InstanceUpdateCheckResult {
   supported: boolean;
-  kind: 'steamcmd' | 'curseforge' | 'modrinth' | 'minecraft_loader' | 'github_release' | 'unsupported';
+  kind:
+    | 'steamcmd'
+    | 'curseforge'
+    | 'modrinth'
+    | 'minecraft_loader'
+    | 'github_release'
+    | 'vintagestory_cdn'
+    | 'unsupported';
   message: string;
   updateAvailable: boolean;
   currentVersionId: string | null;
@@ -1161,7 +1168,7 @@ export interface InstanceUpdateCheckResult {
 
 export interface InstanceUpdateResult {
   ok: boolean;
-  kind: 'steamcmd' | 'curseforge' | 'modrinth' | 'minecraft_loader' | 'github_release';
+  kind: 'steamcmd' | 'curseforge' | 'modrinth' | 'minecraft_loader' | 'github_release' | 'vintagestory_cdn';
   summary: string;
   backupCreated: string | null;
   restarted: boolean;

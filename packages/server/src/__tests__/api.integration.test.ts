@@ -45,10 +45,10 @@ describe('ServerForge REST API End-to-End', () => {
     const { token } = setupRes.json() as { token: string };
     const authHeaders = { authorization: `Bearer ${token}` };
 
-    // 3. Catalog returns all 14 built-in games
+    // 3. Catalog returns all 15 built-in games
     const catRes = await sf.app.inject({ method: 'GET', url: '/api/catalog', headers: authHeaders });
     expect(catRes.statusCode).toBe(200);
-    expect(catRes.json()).toHaveLength(14);
+    expect(catRes.json()).toHaveLength(15);
 
     // 4. Deploy & immediately start Ark: Survival Ascended
     const deployRes = await sf.app.inject({
@@ -124,7 +124,7 @@ maintenance:
     expect(importRes.statusCode).toBe(201);
 
     const updatedCat = await sf.app.inject({ method: 'GET', url: '/api/catalog', headers: authHeaders });
-    expect(updatedCat.json()).toHaveLength(15);
+    expect(updatedCat.json()).toHaveLength(16);
 
     // 8. Stop and delete instance cleanly
     const stopRes = await sf.app.inject({

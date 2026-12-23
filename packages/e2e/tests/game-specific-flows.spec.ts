@@ -241,4 +241,46 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
     await page.getByRole('button', { name: /Chat Config/i }).click();
     await expect(page.locator('#schema-field-chat-config-MessageOfTheDay')).toHaveValue('Welcome to the Rim!');
   });
+
+  test('Vintage Story Mods & Game Settings persist across reload', async ({ authedPage: page, sfServer }) => {
+    const vs = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E Vintage World',
+      gameId: 'vintage-story',
+      config: { VS_CHANNEL: 'stable', SERVER_NAME: 'E2E Vintage World' },
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    // 1. Mods & ModDB tab -> upload .cs mod, toggle disable, verify reload persistence, then remove
+    await page.goto(`${sfServer.baseUrl}/#server/${vs.id}/vintagestory-mods`, { waitUntil: 'networkidle' });
+    await expect(page.locator('body')).toContainText(/Vintage Story Mods & ModDB/i);
+
+    await page.getByLabel('Upload Vintage Story mod file').setInputFiles({
+      name: 'e2e-helper.cs',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('// E2E Vintage Story test mod'),
+    });
+    await expect(page.locator('body')).toContainText(/e2e-helper\.cs/i, { timeout: 10_000 });
+
+    await page.getByRole('button', { name: /^Disable$/i }).click();
+    await expect(page.locator('body')).toContainText(/e2e-helper\.cs\.disabled/i, { timeout: 10_000 });
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('body')).toContainText(/e2e-helper\.cs\.disabled/i);
+
+    await page.getByRole('button', { name: /Delete e2e-helper\.cs\.disabled/i }).click();
+    await expect(page.locator('body')).toContainText(/No mods installed in/i, { timeout: 10_000 });
+
+    // 2. Game Settings tab -> edit ServerName & WelcomeMessage, save, verify reload persistence
+    await page.getByRole('button', { name: /Game Settings/i }).click();
+    await page.locator('#schema-field-server-config-ServerName').fill('Homestead Valley');
+    await page.locator('#schema-field-server-config-WelcomeMessage').fill('Welcome {0} to Homestead!');
+    await page.getByRole('button', { name: /Save Changes/i }).click();
+    await expect(page.locator('body')).toContainText(/Saved Server Config/i, { timeout: 10_000 });
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /Game Settings/i }).click();
+    await expect(page.locator('#schema-field-server-config-ServerName')).toHaveValue('Homestead Valley');
+    await expect(page.locator('#schema-field-server-config-WelcomeMessage')).toHaveValue('Welcome {0} to Homestead!');
+  });
 });

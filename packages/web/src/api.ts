@@ -98,6 +98,11 @@ import type {
   SwitchMinecraftLoaderInput,
   SwitchMinecraftLoaderResult,
   SystemDiagnosticsReport,
+  VintageStoryInstalledModsResponse,
+  VintageStoryModDbDetail,
+  VintageStoryModDbInstallRequest,
+  VintageStoryModDbSummary,
+  VintageStoryModInstallResult,
   SystemSettings,
   SystemSettingsResponse,
   SystemSettingsUpdatePayload,
@@ -1259,6 +1264,53 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+
+  // Vintage Story Mods & ModDB Manager
+  getVintageStoryModDbGameVersions: () => request<{ versions: string[] }>('/api/vintagestory/moddb/gameversions'),
+  searchVintageStoryModDb: (params: { q?: string; gameVersion?: string; orderBy?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.gameVersion) qs.set('gameVersion', params.gameVersion);
+    if (params.orderBy) qs.set('orderBy', params.orderBy);
+    if (params.limit) qs.set('limit', String(params.limit));
+    return request<{ mods: VintageStoryModDbSummary[] }>(`/api/vintagestory/moddb/search?${qs.toString()}`);
+  },
+  getVintageStoryModDbDetail: (modId: string | number) =>
+    request<VintageStoryModDbDetail>(`/api/vintagestory/moddb/mods/${encodeURIComponent(String(modId))}`),
+  getVintageStoryMods: (id: string) =>
+    request<VintageStoryInstalledModsResponse>(`/api/instances/${encodeURIComponent(id)}/vintagestory/mods`),
+  installVintageStoryMod: (id: string, payload: VintageStoryModDbInstallRequest) =>
+    request<VintageStoryModInstallResult>(`/api/instances/${encodeURIComponent(id)}/vintagestory/mods/install`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadVintageStoryMod: async (id: string, file: File): Promise<InstanceFileEntry> => {
+    const params = new URLSearchParams({ filename: file.name });
+    const res = await fetch(`/api/instances/${encodeURIComponent(id)}/vintagestory/mods/upload?${params.toString()}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error((data as { error?: string }).error || `Upload failed (${res.status})`);
+    }
+    return data as InstanceFileEntry;
+  },
+  toggleVintageStoryMod: (id: string, filename: string) =>
+    request<{ ok: boolean; filename: string; enabled: boolean }>(
+      `/api/instances/${encodeURIComponent(id)}/vintagestory/mods/toggle`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ filename }),
+      }
+    ),
+  deleteVintageStoryMod: (id: string, filename: string) =>
+    request<{ ok: boolean }>(
+      `/api/instances/${encodeURIComponent(id)}/vintagestory/mods?filename=${encodeURIComponent(filename)}`,
+      { method: 'DELETE' }
+    ),
 
   // Project Zomboid Steam Workshop Mod & Collection Manager
   resolveZomboidWorkshopStandalone: (input: string) =>

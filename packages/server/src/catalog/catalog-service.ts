@@ -76,6 +76,12 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
     'Click Add Server and enter {address}.',
     'Select the server, click Connect, and enter the join password.',
   ],
+  'vintage-story': [
+    'Launch Vintage Story (make sure your client version matches the server version).',
+    'Open Multiplayer -> Add new server and enter {address} as the Host / IP address.',
+    'Since Vintage Story 1.20, dedicated servers are whitelisted by default — run /whitelist add <Username> (or /op <Username>) in the Live Console, or set Whitelist Mode to 1 (Off) in Game Settings.',
+    'Enter the join password if configured, then click Join — server mods in Mods/ are automatically offered to clients on join.',
+  ],
   windrose: [
     'Launch Windrose and click Play -> Connect to Server.',
     'In Invite Code mode (default), paste the case-sensitive Invite Code from the Live Console or ServerDescription.json.',
@@ -143,6 +149,11 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
     'Enabling Crossplay (-crossplay) uses PlayFab relay join codes in addition to direct IP.',
     'Join password must be at least 5 characters and must not appear inside the Server Name.',
   ],
+  'vintage-story': [
+    'Vintage Story 1.20+ uses port 42420 over BOTH TCP and UDP — create separate TCP and UDP port-forwarding rules on your router for WAN players.',
+    'Keep Upnp disabled in serverconfig.json so ServerForge manages router port forwarding cleanly.',
+    'Dedicated servers are private/whitelisted by default (WhitelistMode: 0, AdvertiseServer: false).',
+  ],
   windrose: [
     "Invite Code mode uses Windrose's built-in NAT punch-through relay — no router port forwarding is required.",
     'If you switch to Direct IP mode, forward 7777 TCP+UDP (or your custom Game Port) on your router.',
@@ -175,6 +186,7 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   satisfactory: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
   'v-rising': { broadcastCommand: 'announcerestart 1 {message}', playerCount: 'query' },
   valheim: { broadcastCommand: 'unsupported', playerCount: 'query' },
+  'vintage-story': { broadcastCommand: '/announce {message}', playerCount: 'query' },
   windrose: { broadcastCommand: 'unsupported', playerCount: 'query' },
 };
 
@@ -211,6 +223,10 @@ export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<Record<string, { joinRegex?
     joinRegex: "User\\s+'([^']+)'\\s+connected",
     leaveRegex: "User\\s+'([^']+)'\\s+disconnected",
   },
+  'vintage-story': {
+    joinRegex: 'Player\\s+(.+?)\\s+(?:joins|joined)\\b',
+    leaveRegex: 'Player\\s+(.+?)\\s+(?:left|disconnected)\\b',
+  },
   windrose: {
     joinRegex: 'LogNet:.*Join succeeded:\\s+(.+?)\\s*$',
     leaveRegex: 'LogNet:.*(?:Player\\s+disconnected|Client\\s+disconnected)[:\\s]+(.+?)\\s*$',
@@ -241,6 +257,7 @@ export const DEFAULT_BUILTIN_ARTWORK: Readonly<Record<string, { steamStoreAppId?
   satisfactory: { steamStoreAppId: 526870 },
   'v-rising': { steamStoreAppId: 1604030 },
   valheim: { steamStoreAppId: 892970 },
+  'vintage-story': { boxArtUrl: 'https://i.ytimg.com/vi/NJjifFq1NGY/maxresdefault.jpg' },
   windrose: {
     steamStoreAppId: 3041230,
     boxArtUrl:
