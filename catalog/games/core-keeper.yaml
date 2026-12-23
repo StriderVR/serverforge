@@ -1,0 +1,178 @@
+id: core-keeper
+name: "Core Keeper"
+shortName: "Core Keeper"
+category: sandbox
+genres:
+  - "Sandbox"
+  - "Survival"
+  - "Co-op"
+description: "Underground mining & co-op sandbox dedicated server with Steam Datagram Relay Game ID or Direct IP support (Docker + Native)."
+accentColor: "#0ea5e9"
+steamStoreAppId: 1621690
+joinHint: "Join Game -> Paste Game ID from Live Console / GameID.txt (or Direct IP {{HOST}}:{{PORT_GAME}})"
+connectSteps:
+  - "Launch Core Keeper and click Join Game."
+  - "For Steam players (default Relay mode), paste the Game ID printed in the Live Console or GameID.txt."
+  - "For Direct Connect mode (or non-Steam stores), enter {address} and the server password if configured."
+networkNotes:
+  - "By default Core Keeper uses Steam Datagram Relay (Game ID join) so no router port forwarding is required."
+  - "If using Direct Connect mode, forward UDP ports 27015 and 27016 (or your custom Game/Query ports) on your router."
+resources:
+  minRamGb: 2
+  recommendedRamGb: 4
+  minDiskGb: 4
+ports:
+  - key: game
+    label: "Game Port (Direct Connect)"
+    defaultPort: 27015
+    protocol: udp
+    primary: true
+    requiredForWan: false
+    alternatePortHint: 27035
+  - key: query
+    label: "Query Port (Direct Connect)"
+    defaultPort: 27016
+    protocol: udp
+    requiredForWan: false
+    relativeToPrimaryOffset: 1
+runtimes:
+  preferred: docker
+  docker:
+    image: "escaping/core-keeper-dedicated:latest"
+    volumes:
+      - hostSubdir: "data"
+        containerPath: "/home/steam/core-keeper-data"
+    envTemplate:
+      WORLD_NAME: "{{WORLD_NAME}}"
+      WORLD_INDEX: "{{WORLD_INDEX}}"
+      WORLD_MODE: "{{WORLD_MODE}}"
+      MAX_PLAYERS: "{{MAX_PLAYERS}}"
+      SEASON: "{{SEASON}}"
+      GAME_ID: "{{GAME_ID}}"
+      PASSWORD: "{{PASSWORD}}"
+      SERVER_PORT: "{{PORT_GAME}}"
+  native:
+    installer: steamcmd
+    steamAppId: 1963720
+    executableWindows: "CoreKeeperServer.exe"
+    executableLinux: "CoreKeeperServer"
+    argsTemplate: "-batchmode -logfile CoreKeeperServerLog.txt"
+    saveSubdir: "worlds"
+    envTemplate: {}
+query:
+  protocol: none
+lifecycle:
+  bootGraceSeconds: 120
+  gracefulStopTimeoutSeconds: 30
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
+configFields:
+  - key: WORLD_NAME
+    label: "World Name"
+    type: string
+    default: "Core Keeper World"
+    required: true
+  - key: WORLD_INDEX
+    label: "World Slot Index"
+    type: number
+    default: 0
+    min: 0
+    max: 10
+  - key: WORLD_MODE
+    label: "World Mode"
+    description: "0 = Standard, 1 = Hard, 2 = Creative, 4 = Casual."
+    type: select
+    default: "0"
+    options:
+      - "0"
+      - "1"
+      - "2"
+      - "4"
+  - key: WORLD_SEED
+    label: "World Seed (optional)"
+    type: string
+    default: ""
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 100
+  - key: SEASON
+    label: "Season Override"
+    description: "-1 = Auto, 0 = None, 1 = Easter, 2 = Halloween, 3 = Christmas, 4 = Valentine, 5 = Anniversary, 6 = Cherry Blossom."
+    type: number
+    default: -1
+    min: -1
+    max: 6
+  - key: GAME_ID
+    label: "Custom Game ID (optional)"
+    description: "Leave blank to auto-generate a Game ID on boot."
+    type: string
+    default: ""
+  - key: PASSWORD
+    label: "Direct Connect Password (optional)"
+    type: secret
+    default: ""
+configFiles:
+  - id: server-config
+    label: "ServerConfig.json"
+    path: "ServerConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: gameId
+        label: "Game ID"
+        category: "Network"
+        type: string
+        default: ""
+      - key: world
+        label: "World Slot Index"
+        category: "World"
+        type: number
+        default: 0
+        min: 0
+        max: 10
+        step: 1
+      - key: worldName
+        label: "World Name"
+        category: "World"
+        type: string
+        default: "Core Keeper World"
+      - key: worldSeed
+        label: "World Seed"
+        category: "World"
+        type: string
+        default: ""
+      - key: worldMode
+        label: "World Mode"
+        description: "0 = Standard, 1 = Hard, 2 = Creative, 4 = Casual."
+        category: "World"
+        type: number
+        default: 0
+        min: 0
+        max: 4
+        step: 1
+      - key: maxNumberPlayers
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 8
+        min: 1
+        max: 100
+        step: 1
+      - key: seasonOverride
+        label: "Season Override"
+        category: "Gameplay"
+        type: number
+        default: -1
+        min: -1
+        max: 6
+        step: 1
+      - key: password
+        label: "Direct Connect Password"
+        category: "Security"
+        type: secret
+        default: ""

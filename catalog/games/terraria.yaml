@@ -1,0 +1,204 @@
+id: terraria
+group: terraria
+groupName: "Terraria"
+groupDescription: "2D sandbox action-adventure dedicated server (Vanilla Terraria or modded tModLoader)."
+variantLabel: "Vanilla Terraria"
+variantDescription: "Official vanilla Terraria dedicated server."
+variantOrder: 1
+name: "Terraria"
+shortName: "Terraria"
+category: sandbox
+genres:
+  - "Sandbox"
+  - "Adventure"
+  - "Co-op"
+description: "Ultra-lightweight official Vanilla Terraria dedicated server with auto-world creation and live stdin console (Docker + Native)."
+accentColor: "#22c55e"
+steamStoreAppId: 105600
+joinHint: "Multiplayer -> Join via IP -> {{HOST}} (Port {{PORT_GAME}})"
+connectSteps:
+  - "Launch Terraria (ensure your client version matches the server)."
+  - "Click Multiplayer -> Join via IP, select your character, and enter {host} then port {port}."
+  - "Enter the server password if configured to join the world."
+networkNotes:
+  - "Forward TCP port 7777 (or your custom Game Port) on your router for WAN players."
+  - "Shares default port 7777 with ARK and Satisfactory — ServerForge auto-offsets if another server uses 7777."
+resources:
+  minRamGb: 0.5
+  recommendedRamGb: 2
+  minDiskGb: 2
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 7777
+    protocol: tcp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 7779
+runtimes:
+  preferred: docker
+  docker:
+    image: "ryshe/terraria:latest"
+    volumes:
+      - hostSubdir: "data"
+        containerPath: "/world"
+    envTemplate:
+      world: "/world/{{WORLD_NAME}}.wld"
+      autocreate: "{{WORLD_SIZE}}"
+      difficulty: "{{DIFFICULTY}}"
+      maxplayers: "{{MAX_PLAYERS}}"
+      password: "{{SERVER_PASSWORD}}"
+      port: "{{PORT_GAME}}"
+      motd: "{{MOTD}}"
+  native:
+    installer: download
+    executableWindows: "bin/TerrariaServer.exe"
+    executableLinux: "bin/TerrariaServer.bin.x86_64"
+    argsTemplate: "-config serverconfig.txt"
+    saveSubdir: "Worlds"
+    envTemplate: {}
+query:
+  protocol: none
+playerEvents:
+  joinRegex: "^(.+?)\\s+has joined\\."
+  leaveRegex: "^(.+?)\\s+has left\\."
+lifecycle:
+  bootGraceSeconds: 60
+  gracefulStopTimeoutSeconds: 30
+  saveMethod: stdin
+  saveCommand: "save"
+  stopCommand: "exit"
+maintenance:
+  broadcastCommand: "say {message}"
+  playerCount: query
+configFields:
+  - key: WORLD_NAME
+    label: "World Name"
+    type: string
+    default: "TerrariaWorld"
+    required: true
+  - key: WORLD_SIZE
+    label: "World Size"
+    description: "1 = Small, 2 = Medium, 3 = Large (used on first world creation)."
+    type: select
+    default: "2"
+    options:
+      - "1"
+      - "2"
+      - "3"
+  - key: DIFFICULTY
+    label: "Difficulty"
+    description: "0 = Classic, 1 = Expert, 2 = Master, 3 = Journey."
+    type: select
+    default: "0"
+    options:
+      - "0"
+      - "1"
+      - "2"
+      - "3"
+  - key: WORLD_SEED
+    label: "World Seed (optional)"
+    type: string
+    default: ""
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 255
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+  - key: MOTD
+    label: "Message of the Day"
+    type: string
+    default: "Hosted on demand via ServerForge"
+  - key: TERRARIA_VERSION
+    label: "Native Server Build (optional)"
+    description: "Terraria.org build number for Native runtime (e.g. 1458 for 1.4.5.8)."
+    type: string
+    default: "1458"
+configFiles:
+  - id: server-config
+    label: "serverconfig.txt"
+    path: "serverconfig.txt"
+    format: properties
+    restartRequired: true
+    fields:
+      - key: worldname
+        label: "World Name"
+        category: "World"
+        type: string
+        default: "TerrariaWorld"
+      - key: autocreate
+        label: "Auto-Create World Size"
+        description: "1 = Small, 2 = Medium, 3 = Large."
+        category: "World"
+        type: select
+        default: "2"
+        options:
+          - value: "1"
+            label: "Small (1)"
+          - value: "2"
+            label: "Medium (2)"
+          - value: "3"
+            label: "Large (3)"
+      - key: seed
+        label: "World Seed"
+        category: "World"
+        type: string
+        default: ""
+      - key: difficulty
+        label: "Difficulty"
+        category: "Gameplay"
+        type: select
+        default: "0"
+        options:
+          - value: "0"
+            label: "Classic (0)"
+          - value: "1"
+            label: "Expert (1)"
+          - value: "2"
+            label: "Master (2)"
+          - value: "3"
+            label: "Journey (3)"
+      - key: maxplayers
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 8
+        min: 1
+        max: 255
+        step: 1
+      - key: port
+        label: "Game Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.game"
+      - key: password
+        label: "Join Password"
+        category: "Security"
+        type: secret
+        default: ""
+      - key: motd
+        label: "Message of the Day"
+        category: "General"
+        type: string
+        default: "Hosted on demand via ServerForge"
+      - key: secure
+        label: "Anti-Cheat Protection (secure)"
+        category: "Security"
+        type: number
+        default: 1
+        min: 0
+        max: 1
+        step: 1
+      - key: upnp
+        label: "UPnP Port Forwarding"
+        category: "Network"
+        type: number
+        default: 0
+        min: 0
+        max: 1
+        step: 1

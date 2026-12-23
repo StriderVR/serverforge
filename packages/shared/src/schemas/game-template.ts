@@ -43,6 +43,8 @@ export const NativeRuntimeSpecSchema = z.object({
   installer: NativeInstallerSchema,
   steamAppId: z.number().int().positive().optional(),
   steamBeta: z.string().optional(),
+  steamWorkshopAppId: z.number().int().positive().optional(),
+  workshopModSubdir: z.string().min(1).optional(),
   downloadUrlTemplate: z.string().optional(),
   executableWindows: z.string().min(1),
   executableLinux: z.string().min(1).optional(),

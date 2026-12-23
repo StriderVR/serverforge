@@ -1,0 +1,152 @@
+id: enshrouded
+name: "Enshrouded"
+shortName: "Enshrouded"
+category: survival
+genres:
+  - "Survival"
+  - "RPG"
+  - "Building"
+  - "Co-op"
+description: "Co-op voxel action-RPG & building dedicated server for up to 16 players (Windows Native SteamCMD)."
+accentColor: "#f59e0b"
+steamStoreAppId: 1203620
+joinHint: "Play -> Join -> search server name or Add Server {{HOST}}:{{PORT_QUERY}}"
+connectSteps:
+  - "Launch Enshrouded and select Play -> Join."
+  - "Search for your Server Name in the server browser, or add {host}:{port} via Steam View -> Game Servers -> Favorites."
+  - "Enter the Friend or Admin password configured for your server to join."
+networkNotes:
+  - "Forward UDP ports 15636 (Game) and 15637 (Query) on your router for WAN players."
+  - "Enshrouded Dedicated Server ships a Windows-only binary (AppID 2278520) and requires a Windows host."
+resources:
+  minRamGb: 4
+  recommendedRamGb: 6
+  minDiskGb: 15
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 15636
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 15646
+  - key: query
+    label: "Query Port"
+    defaultPort: 15637
+    protocol: udp
+    requiredForWan: true
+    relativeToPrimaryOffset: 1
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 2278520
+    executableWindows: "enshrouded_server.exe"
+    argsTemplate: ""
+    saveSubdir: "savegame"
+    envTemplate: {}
+query:
+  protocol: a2s
+  portKey: query
+lifecycle:
+  bootGraceSeconds: 180
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Enshrouded"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 16
+    min: 1
+    max: 16
+  - key: SERVER_PASSWORD
+    label: "Friend Join Password (optional)"
+    type: secret
+    default: ""
+  - key: ADMIN_PASSWORD
+    label: "Admin Role Password"
+    type: secret
+    default: ""
+    autoGenerate: true
+  - key: GAME_PRESET
+    label: "Difficulty Preset"
+    type: select
+    default: "Default"
+    options:
+      - "Default"
+      - "Relaxed"
+      - "Hard"
+      - "Survival"
+      - "Custom"
+  - key: ENABLE_VOICE_CHAT
+    label: "Enable Voice Chat"
+    type: boolean
+    default: false
+  - key: ENABLE_TEXT_CHAT
+    label: "Enable Text Chat"
+    type: boolean
+    default: true
+configFiles:
+  - id: enshrouded-server
+    label: "Enshrouded Server Config"
+    path: "enshrouded_server.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: name
+        label: "Server Name"
+        category: "General"
+        type: string
+        default: "ServerForge Enshrouded"
+      - key: slotCount
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 16
+        min: 1
+        max: 16
+        step: 1
+      - key: ip
+        label: "Bind Address"
+        category: "Network"
+        type: string
+        readOnly: true
+      - key: queryPort
+        label: "Query Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.query"
+      - key: enableVoiceChat
+        label: "Enable Voice Chat"
+        category: "Gameplay"
+        type: boolean
+        default: false
+      - key: enableTextChat
+        label: "Enable Text Chat"
+        category: "Gameplay"
+        type: boolean
+        default: true
+      - key: gameSettingsPreset
+        label: "Difficulty Preset"
+        category: "Gameplay"
+        type: select
+        default: "Default"
+        options:
+          - value: "Default"
+            label: "Default"
+          - value: "Relaxed"
+            label: "Relaxed"
+          - value: "Hard"
+            label: "Hard"
+          - value: "Survival"
+            label: "Survival"
+          - value: "Custom"
+            label: "Custom"

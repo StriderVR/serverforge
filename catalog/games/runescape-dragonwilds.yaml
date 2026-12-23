@@ -1,0 +1,122 @@
+id: runescape-dragonwilds
+name: "RuneScape: Dragonwilds"
+shortName: "Dragonwilds"
+category: rpg
+genres:
+  - "Survival"
+  - "RPG"
+  - "Co-op"
+description: "Official RuneScape: Dragonwilds dedicated server for up to 6 players (Windows & Linux SteamCMD)."
+accentColor: "#b91c1c"
+steamStoreAppId: 1374490
+joinHint: "Play -> Join Server -> Direct Connect {{HOST}}:{{PORT_GAME}} (or search World Name)"
+connectSteps:
+  - "Before starting the server, copy your in-game Player ID (bottom of Settings in RuneScape: Dragonwilds) into Owner ID."
+  - "Launch RuneScape: Dragonwilds and open Play -> Join Server."
+  - "Connect directly to {address} or search for your server/world name, and enter the World Password if set."
+networkNotes:
+  - "Forward UDP port 7777 (or your custom Game Port) on your router for WAN players."
+  - "Shares default port 7777 with ARK and Satisfactory — ServerForge auto-offsets if another server uses 7777."
+  - "OwnerId is mandatory for the official dedicated server to boot; configure it in Deploy or Game Settings -> DedicatedServer.ini."
+resources:
+  minRamGb: 4
+  recommendedRamGb: 8
+  minDiskGb: 15
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 7777
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 7797
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 4019830
+    executableWindows: "RSDragonwilds/Binaries/Win64/RSDragonwildsServer-Win64-Shipping.exe"
+    executableLinux: "RSDragonwilds/Binaries/Linux/RSDragonwildsServer-Linux-Shipping"
+    argsTemplate: "-port={{PORT_GAME}} -log"
+    saveSubdir: "RSDragonwilds/Saved/SaveGames"
+    envTemplate: {}
+query:
+  protocol: none
+lifecycle:
+  bootGraceSeconds: 180
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
+configFields:
+  - key: OWNER_ID
+    label: "Owner Player ID (required before start)"
+    description: "Find My Player ID at the bottom of the in-game Settings menu in RuneScape: Dragonwilds."
+    type: string
+    default: ""
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Dragonwilds"
+    required: true
+  - key: WORLD_NAME
+    label: "Default World Name"
+    type: string
+    default: "Ashenfall"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 6
+    min: 1
+    max: 6
+  - key: ADMIN_PASSWORD
+    label: "Admin Password"
+    type: secret
+    default: ""
+    autoGenerate: true
+  - key: WORLD_PASSWORD
+    label: "World Join Password (optional)"
+    type: secret
+    default: ""
+configFiles:
+  - id: dedicated-server-ini
+    label: "DedicatedServer.ini"
+    path: "RSDragonwilds/Saved/Config/WindowsServer/DedicatedServer.ini"
+    format: ini
+    restartRequired: true
+    fields:
+      - key: DedicatedServer.OwnerId
+        label: "Owner Player ID"
+        category: "General"
+        type: string
+        default: ""
+      - key: DedicatedServer.ServerName
+        label: "Server Name"
+        category: "General"
+        type: string
+        default: "ServerForge Dragonwilds"
+      - key: DedicatedServer.DefaultWorldName
+        label: "Default World Name"
+        category: "World"
+        type: string
+        default: "Ashenfall"
+      - key: DedicatedServer.MaxPlayers
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 6
+        min: 1
+        max: 6
+        step: 1
+      - key: DedicatedServer.AdminPassword
+        label: "Admin Password"
+        category: "Security"
+        type: secret
+        default: ""
+      - key: DedicatedServer.WorldPassword
+        label: "World Join Password"
+        category: "Security"
+        type: secret
+        default: ""

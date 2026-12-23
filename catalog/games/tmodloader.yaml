@@ -1,0 +1,208 @@
+id: tmodloader
+group: terraria
+groupName: "Terraria"
+groupDescription: "2D sandbox action-adventure dedicated server (Vanilla Terraria or modded tModLoader)."
+variantLabel: "tModLoader (Modded)"
+variantDescription: "Modded Terraria server with Steam Workshop mod support (Calamity, Thorium, etc.)."
+variantOrder: 2
+name: "Terraria (tModLoader)"
+shortName: "tModLoader"
+category: sandbox
+genres:
+  - "Sandbox"
+  - "Adventure"
+  - "Co-op"
+  - "Modded"
+description: "Modded Terraria dedicated server powered by tModLoader with automatic Steam Workshop mod downloads (Docker + Native)."
+accentColor: "#10b981"
+steamStoreAppId: 1281930
+joinHint: "Launch tModLoader -> Multiplayer -> Join via IP -> {{HOST}} (Port {{PORT_GAME}})"
+connectSteps:
+  - "Launch tModLoader (not vanilla Terraria) on Steam."
+  - "Click Multiplayer -> Join via IP, select your character, and enter {host} then port {port}."
+  - "Enter the server password if configured — tModLoader automatically syncs enabled server mods to joining players."
+networkNotes:
+  - "Forward TCP port 7777 (or your custom Game Port) on your router for WAN players."
+  - "Shares default port 7777 with ARK and Satisfactory — ServerForge auto-offsets if another server uses 7777."
+  - "Configure Steam Workshop Mod IDs (comma-separated) to auto-download mods via SteamCMD on start and update."
+resources:
+  minRamGb: 1
+  recommendedRamGb: 4
+  minDiskGb: 4
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 7777
+    protocol: tcp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 7779
+runtimes:
+  preferred: docker
+  docker:
+    image: "jacobsmile/tmodloader1.4:latest"
+    volumes:
+      - hostSubdir: "data"
+        containerPath: "/root/.local/share/Terraria/tModLoader"
+    envTemplate:
+      TML_WORLD_NAME: "{{WORLD_NAME}}"
+      TML_AUTOCREATE: "{{WORLD_SIZE}}"
+      TML_DIFFICULTY: "{{DIFFICULTY}}"
+      TML_MAXPLAYERS: "{{MAX_PLAYERS}}"
+      TML_PASSWORD: "{{SERVER_PASSWORD}}"
+      TML_MOTD: "{{MOTD}}"
+      TML_MODS: "{{WORKSHOP_MOD_IDS}}"
+  native:
+    installer: steamcmd
+    steamAppId: 1281930
+    steamWorkshopAppId: 1281930
+    workshopModSubdir: "Mods"
+    executableWindows: "start-tModLoaderServer.bat"
+    executableLinux: "start-tModLoaderServer.sh"
+    argsTemplate: "-config serverconfig.txt -nosteam"
+    saveSubdir: "Worlds"
+    envTemplate: {}
+query:
+  protocol: none
+playerEvents:
+  joinRegex: "^(.+?)\\s+has joined\\."
+  leaveRegex: "^(.+?)\\s+has left\\."
+lifecycle:
+  bootGraceSeconds: 90
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: stdin
+  saveCommand: "save"
+  stopCommand: "exit"
+maintenance:
+  broadcastCommand: "say {message}"
+  playerCount: query
+configFields:
+  - key: WORLD_NAME
+    label: "World Name"
+    type: string
+    default: "ModdedTerraria"
+    required: true
+  - key: WORLD_SIZE
+    label: "World Size"
+    description: "1 = Small, 2 = Medium, 3 = Large."
+    type: select
+    default: "2"
+    options:
+      - "1"
+      - "2"
+      - "3"
+  - key: DIFFICULTY
+    label: "Difficulty"
+    description: "0 = Classic, 1 = Expert, 2 = Master, 3 = Journey."
+    type: select
+    default: "1"
+    options:
+      - "0"
+      - "1"
+      - "2"
+      - "3"
+  - key: WORLD_SEED
+    label: "World Seed (optional)"
+    type: string
+    default: ""
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 255
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+  - key: MOTD
+    label: "Message of the Day"
+    type: string
+    default: "Hosted on demand via ServerForge"
+  - key: WORKSHOP_MOD_IDS
+    label: "Steam Workshop Mod IDs (optional)"
+    description: "Comma-separated Steam Workshop IDs or URLs (e.g. 2824688072 for Calamity Mod) auto-downloaded on start/update."
+    type: string
+    default: ""
+configFiles:
+  - id: server-config
+    label: "serverconfig.txt"
+    path: "serverconfig.txt"
+    format: properties
+    restartRequired: true
+    fields:
+      - key: worldname
+        label: "World Name"
+        category: "World"
+        type: string
+        default: "ModdedTerraria"
+      - key: autocreate
+        label: "Auto-Create World Size"
+        category: "World"
+        type: select
+        default: "2"
+        options:
+          - value: "1"
+            label: "Small (1)"
+          - value: "2"
+            label: "Medium (2)"
+          - value: "3"
+            label: "Large (3)"
+      - key: seed
+        label: "World Seed"
+        category: "World"
+        type: string
+        default: ""
+      - key: difficulty
+        label: "Difficulty"
+        category: "Gameplay"
+        type: select
+        default: "1"
+        options:
+          - value: "0"
+            label: "Classic (0)"
+          - value: "1"
+            label: "Expert (1)"
+          - value: "2"
+            label: "Master (2)"
+          - value: "3"
+            label: "Journey (3)"
+      - key: maxplayers
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 8
+        min: 1
+        max: 255
+        step: 1
+      - key: port
+        label: "Game Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.game"
+      - key: password
+        label: "Join Password"
+        category: "Security"
+        type: secret
+        default: ""
+      - key: motd
+        label: "Message of the Day"
+        category: "General"
+        type: string
+        default: "Hosted on demand via ServerForge"
+      - key: secure
+        label: "Anti-Cheat Protection (secure)"
+        category: "Security"
+        type: number
+        default: 1
+        min: 0
+        max: 1
+        step: 1
+      - key: upnp
+        label: "UPnP Port Forwarding"
+        category: "Network"
+        type: number
+        default: 0
+        min: 0
+        max: 1
+        step: 1

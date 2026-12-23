@@ -29,6 +29,7 @@ import type { RuntimeAdapter, RuntimeStartResult } from './runtime-adapter.js';
 import { resolveRimWorldTogetherRelease, syncRimWorldTogetherConfigs } from './rimworld-together-helper.js';
 import { validateValheimPassword, writeVRisingSettingsJson } from './steamcmd-helper.js';
 import { resolveVintageStoryReleaseSpec, syncVintageStoryServerConfig } from './vintage-story-helper.js';
+import { prepareWave1DockerFiles } from './wave1-games-helper.js';
 
 export { computeDockerMinecraftHeapMb };
 
@@ -162,6 +163,10 @@ export function prepareDockerContainerFiles(
   if (template.id === 'vintage-story') {
     syncVintageStoryServerConfig(path.join(instanceDir, 'data'), instance, { isDocker: true });
     onLog('[Vintage Story] Synced serverconfig.json for Docker.');
+    return;
+  }
+
+  if (prepareWave1DockerFiles(template.id, instanceDir, instance, onLog)) {
     return;
   }
 

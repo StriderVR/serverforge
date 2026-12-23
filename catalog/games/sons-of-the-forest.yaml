@@ -1,0 +1,186 @@
+id: sons-of-the-forest
+name: "Sons Of The Forest"
+shortName: "Sons of Forest"
+category: survival
+genres:
+  - "Survival"
+  - "Horror"
+  - "Co-op"
+description: "Next-gen co-op survival horror dedicated server with JSON config and Steam owner whitelist (Windows Native SteamCMD)."
+accentColor: "#166534"
+steamStoreAppId: 1326470
+joinHint: "Multiplayer -> Join -> Dedicated -> search server name or connect to {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Sons Of The Forest and open Multiplayer -> Join -> Dedicated."
+  - "Search for your Server Name (or filter by Dedicated) and select your server ({address})."
+  - "Enter the join password if configured, then click Join."
+networkNotes:
+  - "Forward UDP ports 8766 (Game), 27016 (Query), and 9700 (Blob Sync) on your router for WAN players."
+  - "Sons Of The Forest Dedicated Server ships a Windows-only binary (AppID 2465200) and requires a Windows host."
+resources:
+  minRamGb: 3
+  recommendedRamGb: 6
+  minDiskGb: 15
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 8766
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 8776
+  - key: query
+    label: "Steam Query Port"
+    defaultPort: 27016
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 27026
+  - key: blob
+    label: "Blob Sync Port"
+    defaultPort: 9700
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 9710
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 2465200
+    executableWindows: "SonsOfTheForestDS.exe"
+    argsTemplate: "-userdatapath ./userdata"
+    saveSubdir: "userdata/Saves"
+    envTemplate: {}
+query:
+  protocol: a2s
+  portKey: query
+lifecycle:
+  bootGraceSeconds: 180
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Sons Of The Forest"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 8
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+  - key: GAME_MODE
+    label: "Game Mode"
+    type: select
+    default: "Normal"
+    options:
+      - "Normal"
+      - "Hard"
+      - "HardSurvival"
+      - "Peaceful"
+  - key: SAVE_SLOT
+    label: "Save Slot"
+    type: number
+    default: 1
+    min: 1
+    max: 5
+  - key: SAVE_MODE
+    label: "Save Mode"
+    type: select
+    default: "Continue"
+    options:
+      - "Continue"
+      - "New"
+  - key: LAN_ONLY
+    label: "LAN Only"
+    type: boolean
+    default: false
+  - key: OWNER_STEAM_IDS
+    label: "Owner SteamID64 List (optional)"
+    description: "Comma-separated 17-digit SteamID64s written to userdata/ownerswhitelist.txt for in-game admin access."
+    type: string
+    default: ""
+configFiles:
+  - id: dedicated-server-cfg
+    label: "Dedicated Server Config"
+    path: "userdata/dedicatedserver.cfg"
+    format: json
+    restartRequired: true
+    fields:
+      - key: ServerName
+        label: "Server Name"
+        category: "General"
+        type: string
+        default: "ServerForge Sons Of The Forest"
+      - key: MaxPlayers
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 8
+        min: 1
+        max: 8
+        step: 1
+      - key: Password
+        label: "Join Password"
+        category: "Security"
+        type: secret
+        default: ""
+      - key: LanOnly
+        label: "LAN Only"
+        category: "Network"
+        type: boolean
+        default: false
+      - key: GamePort
+        label: "Game Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.game"
+      - key: QueryPort
+        label: "Query Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.query"
+      - key: BlobSyncPort
+        label: "Blob Sync Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.blob"
+      - key: SaveSlot
+        label: "Save Slot"
+        category: "World"
+        type: number
+        default: 1
+        min: 1
+        max: 5
+        step: 1
+      - key: SaveMode
+        label: "Save Mode"
+        category: "World"
+        type: select
+        default: "Continue"
+        options:
+          - value: "Continue"
+            label: "Continue Existing Save"
+          - value: "New"
+            label: "New World"
+      - key: GameMode
+        label: "Game Mode"
+        category: "World"
+        type: select
+        default: "Normal"
+        options:
+          - value: "Normal"
+            label: "Normal"
+          - value: "Hard"
+            label: "Hard"
+          - value: "HardSurvival"
+            label: "Hard Survival"
+          - value: "Peaceful"
+            label: "Peaceful"
