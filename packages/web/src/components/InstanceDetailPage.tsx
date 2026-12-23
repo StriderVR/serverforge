@@ -3310,6 +3310,7 @@ export function InstanceDetailPage({
 
       {tab === 'schema-settings' && template?.configFiles && template.configFiles.length > 0 && (
         <SchemaSettingsTab
+          key={detail.id}
           instanceId={detail.id}
           configFiles={template.configFiles}
           isRunning={detail.status === 'running'}

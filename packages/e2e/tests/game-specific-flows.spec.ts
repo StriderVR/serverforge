@@ -293,11 +293,11 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
     const catalogSection = page.locator('section[aria-label="Game server templates"]');
     await expect(catalogSection).toContainText('Terraria');
     await catalogSection
-      .getByRole('button', { name: /Terraria/i })
+      .getByRole('option', { name: /Terraria/i })
       .first()
       .click();
-    await expect(page.locator('body')).toContainText(/Vanilla Terraria/i);
-    await expect(page.locator('body')).toContainText(/tModLoader \(Modded\)/i);
+    await expect(page.getByRole('radio', { name: /Vanilla Terraria/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /tModLoader \(Modded\)/i })).toBeVisible();
 
     // 2. Enshrouded Game Settings save & reload persistence
     const ens = sfServer.sf.orchestrator.createInstance({
@@ -307,7 +307,9 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
       startImmediately: false,
     });
     await page.goto(`${sfServer.baseUrl}/#server/${ens.id}/schema-settings`, { waitUntil: 'networkidle' });
-    await page.locator('#schema-field-enshrouded-server-name').fill('Embervale E2E');
+    const ensNameInput = page.locator('#schema-field-enshrouded-server-name');
+    await expect(ensNameInput).toBeVisible({ timeout: 10_000 });
+    await ensNameInput.fill('Embervale E2E');
     await page.getByRole('button', { name: /Save Changes/i }).click();
     await expect(page.locator('body')).toContainText(/Saved Enshrouded Server Config/i, { timeout: 10_000 });
     await page.reload({ waitUntil: 'networkidle' });
@@ -321,7 +323,9 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
       startImmediately: false,
     });
     await page.goto(`${sfServer.baseUrl}/#server/${eco.id}/schema-settings`, { waitUntil: 'networkidle' });
-    await page.locator('#schema-field-network-eco-Description').fill('Green Valley E2E');
+    const ecoDescInput = page.locator('#schema-field-network-eco-Description');
+    await expect(ecoDescInput).toBeVisible({ timeout: 10_000 });
+    await ecoDescInput.fill('Green Valley E2E');
     await page.getByRole('button', { name: /Save Changes/i }).click();
     await expect(page.locator('body')).toContainText(/Saved Network\.eco/i, { timeout: 10_000 });
     await page.reload({ waitUntil: 'networkidle' });
