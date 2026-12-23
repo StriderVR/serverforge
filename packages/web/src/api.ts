@@ -1242,7 +1242,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ input }),
     }),
-  getRimWorldMods: (id: string) => request<RimWorldModsResponse>(`/api/instances/${encodeURIComponent(id)}/rimworld/mods`),
+  getRimWorldMods: (id: string) =>
+    request<RimWorldModsResponse>(`/api/instances/${encodeURIComponent(id)}/rimworld/mods`),
   resolveInstanceRimWorldMods: (id: string, input: string) =>
     request<RimWorldResolveWorkshopResponse>(`/api/instances/${encodeURIComponent(id)}/rimworld/mods/resolve`, {
       method: 'POST',

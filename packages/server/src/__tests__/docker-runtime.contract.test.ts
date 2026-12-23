@@ -777,12 +777,18 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
         maintenance: { broadcastCommand: 'broadcast {message}', playerCount: 'unsupported' },
       });
 
-      expect(adapter.resolveImage(makeInstance({ gameId: 'rimworld-together', config: { RIMWORLD_VERSION: '1.7' } }), rwTemplate)).toBe(
-        'ghcr.io/rimworld-together/rimworld-together:latest'
-      );
-      expect(adapter.resolveImage(makeInstance({ gameId: 'rimworld-together', config: { RIMWORLD_VERSION: '1.6' } }), rwTemplate)).toBe(
-        'ghcr.io/rimworld-together/rimworld-together:26.10.15.1'
-      );
+      expect(
+        adapter.resolveImage(
+          makeInstance({ gameId: 'rimworld-together', config: { RIMWORLD_VERSION: '1.7' } }),
+          rwTemplate
+        )
+      ).toBe('ghcr.io/rimworld-together/rimworld-together:latest');
+      expect(
+        adapter.resolveImage(
+          makeInstance({ gameId: 'rimworld-together', config: { RIMWORLD_VERSION: '1.6' } }),
+          rwTemplate
+        )
+      ).toBe('ghcr.io/rimworld-together/rimworld-together:26.10.15.1');
       expect(
         adapter.resolveImage(
           makeInstance({ gameId: 'rimworld-together', config: { SERVER_RELEASE_TAG: '26.11.21.1_(1)' } }),
@@ -801,8 +807,12 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
         const logs: string[] = [];
         prepareDockerContainerFiles(inst, rwTemplate, instanceDir, (l) => logs.push(l));
 
-        const serverCfg = JSON.parse(fs.readFileSync(path.join(instanceDir, 'data', 'Configs', 'ServerConfig.json'), 'utf8'));
-        const pwCfg = JSON.parse(fs.readFileSync(path.join(instanceDir, 'data', 'Configs', 'PasswordConfig.json'), 'utf8'));
+        const serverCfg = JSON.parse(
+          fs.readFileSync(path.join(instanceDir, 'data', 'Configs', 'ServerConfig.json'), 'utf8')
+        );
+        const pwCfg = JSON.parse(
+          fs.readFileSync(path.join(instanceDir, 'data', 'Configs', 'PasswordConfig.json'), 'utf8')
+        );
         expect(serverCfg.Port).toBe(25566);
         expect(serverCfg.UseUPnP).toBe(false);
         expect(serverCfg.EnableServerBrowser).toBe(false);

@@ -2396,11 +2396,7 @@ export class ServerOrchestrator extends EventEmitter {
     if (!instance) throw new Error('Server instance not found.');
 
     const template = this.catalog.getTemplate(instance.gameId);
-    if (
-      instance.status === 'running' &&
-      template?.lifecycle.saveMethod === 'stdin' &&
-      template.lifecycle.saveCommand
-    ) {
+    if (instance.status === 'running' && template?.lifecycle.saveMethod === 'stdin' && template.lifecycle.saveCommand) {
       try {
         const adapter = await this.runtimeManager.resolveAdapter(instance.runtime);
         await adapter.sendCommand(instance, template, template.lifecycle.saveCommand);
