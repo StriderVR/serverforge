@@ -13,13 +13,12 @@ interface TemplatesPageProps {
   onToast?: PushToastFn;
 }
 
-const CUSTOM_EXAMPLE_YAML = `id: enshrouded
-name: "Enshrouded"
-shortName: "Enshrouded"
+const CUSTOM_EXAMPLE_YAML = `id: custom-survival-rpg
+name: "Custom Survival RPG"
+shortName: "Custom RPG"
 category: survival
-description: "Co-op voxel survival & action RPG dedicated server."
+description: "Example custom co-op survival & action RPG dedicated server template."
 accentColor: "#f97316"
-steamStoreAppId: 1203620
 resources:
   minRamGb: 6
   recommendedRamGb: 12

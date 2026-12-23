@@ -50,7 +50,10 @@ import {
 } from './java-helper.js';
 import { splitArgs, type RuntimeAdapter, type RuntimeStartResult } from './runtime-adapter.js';
 import { installRimWorldTogetherNative, syncRimWorldTogetherConfigs } from './rimworld-together-helper.js';
+import { downloadSteamWorkshopMods } from './steamcmd-workshop-helper.js';
+import { installTerrariaVanillaNative } from './terraria-helper.js';
 import { installVintageStoryNative, syncVintageStoryServerConfig } from './vintage-story-helper.js';
+import { prepareWave1NativeLaunch } from './wave1-games-helper.js';
 import {
   buildArkAsaNativeLaunchPlan,
   buildPalworldNativeLaunchPlan,
@@ -1448,6 +1451,18 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           : undefined
         : template.runtimes.native?.steamBeta;
     await this.ensureSteamCmdInstalled(appId, serverDir, steamBeta, onLog);
+    const workshopAppId = template.runtimes.native?.steamWorkshopAppId;
+    if (workshopAppId && instance.config.WORKSHOP_MOD_IDS) {
+      const steamcmdBin = await ensureSteamCmd(this.toolsDir, onLog, { fetchImpl: this.fetchImpl });
+      await downloadSteamWorkshopMods({
+        steamcmdBin,
+        workshopAppId,
+        rawModIds: instance.config.WORKSHOP_MOD_IDS,
+        installDir: serverDir,
+        targetSubdir: template.runtimes.native?.workshopModSubdir,
+        onLog,
+      });
+    }
   }
 
   public async upgradeCurseForgeModpack(
@@ -2276,17 +2291,30 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         onLog('[Vintage Story] Synced serverconfig.json.');
         customLaunch = { exe: installed.exePath, args: installed.args };
         onStatus?.('starting');
+      } else if (template.id === 'terraria') {
+        onStatus?.('installing');
+        const installed = await installTerrariaVanillaNative(instance, serverDir, {
+          fetchImpl: this.fetchImpl,
+          onLog,
+        });
+        customLaunch = { exe: installed.exe, args: installed.args };
+        onStatus?.('starting');
       } else if (template.id === 'factorio' || nativeSpec.installer === 'download') {
         customLaunch = await this.prepareFactorioServer(instance, serverDir, onLog, onStatus);
       } else if (nativeSpec.installer === 'steamcmd' && nativeSpec.steamAppId) {
         if (
           !isWin &&
-          (template.id === 'ark-survival-ascended' || template.id === 'v-rising' || template.id === 'windrose')
+          (!nativeSpec.executableLinux ||
+            template.id === 'ark-survival-ascended' ||
+            template.id === 'v-rising' ||
+            template.id === 'windrose')
         ) {
           throw new Error(
             template.id === 'windrose'
               ? 'Windrose dedicated server currently ships a Windows-only binary and requires a Windows 11 host.'
-              : `${template.name} dedicated server is Windows-only natively. Switch this instance's Runtime to Docker to run it on ${process.platform}.`
+              : template.runtimes.docker
+                ? `${template.name} dedicated server is Windows-only natively. Switch this instance's Runtime to Docker to run it on ${process.platform}.`
+                : `${template.name} dedicated server currently ships a Windows-only binary and requires a Windows host.`
           );
         }
 
@@ -2298,6 +2326,18 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
               : undefined
             : nativeSpec.steamBeta;
         await this.ensureSteamCmdInstalled(nativeSpec.steamAppId, serverDir, steamBeta, onLog);
+
+        if (nativeSpec.steamWorkshopAppId && instance.config.WORKSHOP_MOD_IDS) {
+          const steamcmdBin = await ensureSteamCmd(this.toolsDir, onLog, { fetchImpl: this.fetchImpl });
+          await downloadSteamWorkshopMods({
+            steamcmdBin,
+            workshopAppId: nativeSpec.steamWorkshopAppId,
+            rawModIds: instance.config.WORKSHOP_MOD_IDS,
+            installDir: serverDir,
+            targetSubdir: nativeSpec.workshopModSubdir,
+            onLog,
+          });
+        }
 
         if (template.id === 'satisfactory') {
           customLaunch = buildSatisfactoryNativeLaunchPlan(serverDir, instance);
@@ -2337,6 +2377,11 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           writeProjectZomboidServerIni(serverDir, instance);
           onLog('[Project Zomboid] Synced server INI (ports, RCON & optional Workshop settings).');
           customLaunch = buildProjectZomboidNativeLaunchPlan(serverDir, instance);
+        } else {
+          const wave1Plan = prepareWave1NativeLaunch(template.id, serverDir, instance, onLog);
+          if (wave1Plan) {
+            customLaunch = wave1Plan;
+          }
         }
 
         onStatus?.('starting');

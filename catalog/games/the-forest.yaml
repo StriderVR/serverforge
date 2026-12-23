@@ -1,0 +1,106 @@
+id: the-forest
+name: "The Forest"
+shortName: "The Forest"
+category: survival
+genres:
+  - "Survival"
+  - "Horror"
+  - "Co-op"
+description: "Open-world survival horror dedicated server for up to 8 players (Windows Native SteamCMD)."
+accentColor: "#15803d"
+steamStoreAppId: 242760
+joinHint: "Multiplayer -> Join Game -> Dedicated (Internet) -> search server name or Direct Connect {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch The Forest and open Multiplayer -> Join Game."
+  - "Switch to the Dedicated (Internet) tab and search for your Server Name, or enter {address}."
+  - "Enter the join password if configured, then click Join."
+networkNotes:
+  - "Forward UDP ports 8766 (Steam), 27015 (Game), and 27016 (Query) on your router for WAN players."
+  - "The Forest Dedicated Server ships a Windows-only binary (AppID 556450) and requires a Windows host."
+resources:
+  minRamGb: 2
+  recommendedRamGb: 4
+  minDiskGb: 5
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 27015
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 27025
+  - key: query
+    label: "Steam Query Port"
+    defaultPort: 27016
+    protocol: udp
+    requiredForWan: true
+    relativeToPrimaryOffset: 1
+  - key: steam
+    label: "Steam Port"
+    defaultPort: 8766
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 8776
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 556450
+    executableWindows: "TheForestDedicatedServer.exe"
+    argsTemplate: "-batchmode -nographics"
+    saveSubdir: "Saves"
+    envTemplate: {}
+query:
+  protocol: a2s
+  portKey: query
+lifecycle:
+  bootGraceSeconds: 120
+  gracefulStopTimeoutSeconds: 30
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge The Forest"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 32
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+  - key: ADMIN_PASSWORD
+    label: "Admin Password"
+    type: secret
+    default: ""
+    autoGenerate: true
+  - key: DIFFICULTY
+    label: "Difficulty"
+    type: select
+    default: "Normal"
+    options:
+      - "Peaceful"
+      - "Normal"
+      - "Hard"
+      - "HardSurvival"
+  - key: SAVE_SLOT
+    label: "Save Slot"
+    type: number
+    default: 1
+    min: 1
+    max: 5
+  - key: ALLOW_BUILDING_DESTRUCTION
+    label: "Allow Building Destruction"
+    type: boolean
+    default: true
+  - key: TREE_REGROW
+    label: "Tree Regrow Mode"
+    type: boolean
+    default: false

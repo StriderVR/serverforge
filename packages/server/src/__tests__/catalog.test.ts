@@ -33,6 +33,9 @@ describe('CatalogService & Built-in Game Templates', () => {
 
     expect(ids).toEqual([
       'ark-survival-ascended',
+      'core-keeper',
+      'eco',
+      'enshrouded',
       'factorio',
       'minecraft',
       'minecraft-curseforge',
@@ -41,8 +44,13 @@ describe('CatalogService & Built-in Game Templates', () => {
       'palworld',
       'project-zomboid',
       'rimworld-together',
+      'runescape-dragonwilds',
       'rust',
       'satisfactory',
+      'sons-of-the-forest',
+      'terraria',
+      'the-forest',
+      'tmodloader',
       'v-rising',
       'valheim',
       'vintage-story',
@@ -51,7 +59,7 @@ describe('CatalogService & Built-in Game Templates', () => {
 
     const allTemplates = catalog.listTemplates();
     const dockerPreferred = allTemplates.filter((t) => Boolean(t.runtimes.docker));
-    expect(dockerPreferred).toHaveLength(14);
+    expect(dockerPreferred).toHaveLength(18);
     for (const tpl of dockerPreferred) {
       expect(tpl.runtimes.preferred).toBe('docker');
     }
@@ -127,21 +135,32 @@ describe('CatalogService & Built-in Game Templates', () => {
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
     const tiles = groupCatalogTemplates(catalog.listTemplates());
 
-    // 15 templates collapse cleanly into 12 deploy tiles
+    // 23 templates collapse cleanly into 19 deploy tiles (Minecraft 4->1, Terraria 2->1)
     expect(tiles.map((t) => t.key)).toEqual([
       'ark-survival-ascended',
+      'core-keeper',
+      'eco',
+      'enshrouded',
       'factorio',
       'minecraft',
       'palworld',
       'project-zomboid',
       'rimworld-together',
+      'runescape-dragonwilds',
       'rust',
       'satisfactory',
+      'sons-of-the-forest',
+      'terraria',
+      'the-forest',
       'v-rising',
       'valheim',
       'vintage-story',
       'windrose',
     ]);
+
+    const terrariaTile = tiles.find((t) => t.key === 'terraria')!;
+    expect(terrariaTile.name).toBe('Terraria');
+    expect(terrariaTile.variants.map((v) => v.id)).toEqual(['terraria', 'tmodloader']);
 
     const mcTile = tiles.find((t) => t.key === 'minecraft')!;
     expect(mcTile.name).toBe('Minecraft');
@@ -217,11 +236,11 @@ describe('CatalogService & Built-in Game Templates', () => {
     expect(invalid.valid).toBe(false);
 
     const customYaml = `
-id: enshrouded
-name: Enshrouded
-shortName: Enshrouded
+id: custom-voxel-rpg
+name: Custom Voxel RPG
+shortName: Voxel RPG
 category: survival
-description: Co-op voxel survival RPG server
+description: Custom co-op voxel survival RPG server
 resources:
   minRamGb: 6
   recommendedRamGb: 12
@@ -229,7 +248,7 @@ resources:
 ports:
   - key: game
     label: Game Port
-    defaultPort: 15636
+    defaultPort: 15696
     protocol: udp
     primary: true
 runtimes:
@@ -237,15 +256,15 @@ runtimes:
   native:
     installer: steamcmd
     steamAppId: 2278520
-    executableWindows: enshrouded_server.exe
+    executableWindows: custom_voxel_server.exe
 maintenance:
   broadcastCommand: unsupported
   playerCount: unsupported
 `;
     const imported = catalog.importCustomTemplate(customYaml);
-    expect(imported.id).toBe('enshrouded');
+    expect(imported.id).toBe('custom-voxel-rpg');
     expect(imported.isCustom).toBe(true);
-    expect(catalog.getTemplate('enshrouded')).not.toBeNull();
+    expect(catalog.getTemplate('custom-voxel-rpg')).not.toBeNull();
 
     // Custom templates without maintenance block must fail validation
     const missingMaintYaml = customYaml.replace(/maintenance:[\s\S]*$/, '');
@@ -254,8 +273,8 @@ maintenance:
     // Built-in templates cannot be deleted
     expect(catalog.deleteCustomTemplate('minecraft')).toBe(false);
     // Custom templates can be deleted
-    expect(catalog.deleteCustomTemplate('enshrouded')).toBe(true);
-    expect(catalog.getTemplate('enshrouded')).toBeNull();
+    expect(catalog.deleteCustomTemplate('custom-voxel-rpg')).toBe(true);
+    expect(catalog.getTemplate('custom-voxel-rpg')).toBeNull();
   });
 
   it('enforces mandatory maintenance block on every raw catalog/games/*.yaml manifest (Issue #175)', () => {
@@ -366,10 +385,10 @@ maintenance:
     tempDirs.push(customDir);
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
 
-    const enshroudedNoSteps = `
-id: enshrouded
-name: Enshrouded
-shortName: Enshrouded
+    const customNoSteps = `
+id: custom-voxel-rpg
+name: Custom Voxel RPG
+shortName: Voxel RPG
 category: survival
 description: Co-op voxel survival server
 resources:
@@ -387,24 +406,24 @@ runtimes:
   native:
     installer: steamcmd
     steamAppId: 2278520
-    executableWindows: enshrouded_server.exe
+    executableWindows: custom_voxel_server.exe
 maintenance:
   broadcastCommand: unsupported
   playerCount: unsupported
 `;
-    const importedEnshrouded = catalog.importCustomTemplate(enshroudedNoSteps);
-    expect(importedEnshrouded.connectSteps).toBeUndefined();
+    const importedNoSteps = catalog.importCustomTemplate(customNoSteps);
+    expect(importedNoSteps.connectSteps).toBeUndefined();
     catalog.reload();
-    expect(catalog.getTemplate('enshrouded')?.connectSteps).toBeUndefined();
+    expect(catalog.getTemplate('custom-voxel-rpg')?.connectSteps).toBeUndefined();
 
-    const terrariaWithSteps = `
-id: terraria
-name: Terraria
-shortName: Terraria
+    const customWithSteps = `
+id: custom-sandbox-2d
+name: Custom Sandbox 2D
+shortName: Sandbox 2D
 category: sandbox
-description: Terraria server
+description: Custom 2D sandbox server
 connectSteps:
-  - "Open Terraria -> Multiplayer -> Join via IP"
+  - "Open Game -> Multiplayer -> Join via IP"
   - "Enter {host} and port {port}"
 resources:
   minRamGb: 1
@@ -419,23 +438,23 @@ ports:
 runtimes:
   preferred: docker
   docker:
-    image: ryshe/terraria:latest
+    image: example/sandbox2d:latest
 maintenance:
   broadcastCommand: unsupported
   playerCount: unsupported
 `;
-    const importedTerraria = catalog.importCustomTemplate(terrariaWithSteps);
-    expect(importedTerraria.connectSteps).toEqual([
-      'Open Terraria -> Multiplayer -> Join via IP',
+    const importedWithSteps = catalog.importCustomTemplate(customWithSteps);
+    expect(importedWithSteps.connectSteps).toEqual([
+      'Open Game -> Multiplayer -> Join via IP',
       'Enter {host} and port {port}',
     ]);
     catalog.reload();
-    expect(catalog.getTemplate('terraria')?.connectSteps).toEqual([
-      'Open Terraria -> Multiplayer -> Join via IP',
+    expect(catalog.getTemplate('custom-sandbox-2d')?.connectSteps).toEqual([
+      'Open Game -> Multiplayer -> Join via IP',
       'Enter {host} and port {port}',
     ]);
 
-    const invalidStepsYaml = terrariaWithSteps.replace('  - "Open Terraria -> Multiplayer -> Join via IP"', '  - ""');
+    const invalidStepsYaml = customWithSteps.replace('  - "Open Game -> Multiplayer -> Join via IP"', '  - ""');
     const validation = catalog.validateYaml(invalidStepsYaml);
     expect(validation.valid).toBe(false);
     if (!validation.valid) {
@@ -587,6 +606,14 @@ maintenance:
       'v-rising',
       'project-zomboid',
       'rimworld-together',
+      'core-keeper',
+      'eco',
+      'enshrouded',
+      'runescape-dragonwilds',
+      'sons-of-the-forest',
+      'terraria',
+      'the-forest',
+      'tmodloader',
     ]) {
       expect(
         legacyCatalog.getTemplate(id)?.steamStoreAppId,

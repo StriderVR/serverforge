@@ -45,10 +45,10 @@ describe('ServerForge REST API End-to-End', () => {
     const { token } = setupRes.json() as { token: string };
     const authHeaders = { authorization: `Bearer ${token}` };
 
-    // 3. Catalog returns all 15 built-in games
+    // 3. Catalog returns all 23 built-in games
     const catRes = await sf.app.inject({ method: 'GET', url: '/api/catalog', headers: authHeaders });
     expect(catRes.statusCode).toBe(200);
-    expect(catRes.json()).toHaveLength(15);
+    expect(catRes.json()).toHaveLength(23);
 
     // 4. Deploy & immediately start Ark: Survival Ascended
     const deployRes = await sf.app.inject({
@@ -87,18 +87,18 @@ describe('ServerForge REST API End-to-End', () => {
     expect(backupRes.statusCode).toBe(201);
     expect(backupRes.json().sizeBytes).toBeGreaterThan(0);
 
-    // 7. Import a custom game template (Enshrouded) live via API
+    // 7. Import a custom game template live via API
     const importRes = await sf.app.inject({
       method: 'POST',
       url: '/api/catalog/import',
       headers: authHeaders,
       payload: {
         yaml: `
-id: enshrouded
-name: Enshrouded
-shortName: Enshrouded
+id: custom-voxel-rpg
+name: Custom Voxel RPG
+shortName: Voxel RPG
 category: survival
-description: Co-op voxel survival RPG
+description: Custom co-op voxel survival RPG
 resources:
   minRamGb: 6
   recommendedRamGb: 12
@@ -106,7 +106,7 @@ resources:
 ports:
   - key: game
     label: Game Port
-    defaultPort: 15636
+    defaultPort: 15696
     protocol: udp
     primary: true
 runtimes:
@@ -114,7 +114,7 @@ runtimes:
   native:
     installer: steamcmd
     steamAppId: 2278520
-    executableWindows: enshrouded_server.exe
+    executableWindows: custom_voxel_server.exe
 maintenance:
   broadcastCommand: unsupported
   playerCount: unsupported
@@ -124,7 +124,7 @@ maintenance:
     expect(importRes.statusCode).toBe(201);
 
     const updatedCat = await sf.app.inject({ method: 'GET', url: '/api/catalog', headers: authHeaders });
-    expect(updatedCat.json()).toHaveLength(16);
+    expect(updatedCat.json()).toHaveLength(24);
 
     // 8. Stop and delete instance cleanly
     const stopRes = await sf.app.inject({

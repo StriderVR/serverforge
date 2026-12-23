@@ -283,4 +283,52 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
     await expect(page.locator('#schema-field-server-config-ServerName')).toHaveValue('Homestead Valley');
     await expect(page.locator('#schema-field-server-config-WelcomeMessage')).toHaveValue('Welcome {0} to Homestead!');
   });
+
+  test('Wave 1 Terraria/tModLoader deploy tile and Enshrouded/Eco Game Settings persist across reload', async ({
+    authedPage: page,
+    sfServer,
+  }) => {
+    // 1. Verify Terraria grouped tile with Vanilla & tModLoader variants in #deploy
+    await page.goto(`${sfServer.baseUrl}/#deploy`, { waitUntil: 'networkidle' });
+    const catalogSection = page.locator('section[aria-label="Game server templates"]');
+    await expect(catalogSection).toContainText('Terraria');
+    await catalogSection
+      .getByRole('option', { name: /Terraria/i })
+      .first()
+      .click();
+    await expect(page.getByRole('radio', { name: /Vanilla Terraria/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /tModLoader \(Modded\)/i })).toBeVisible();
+
+    // 2. Enshrouded Game Settings save & reload persistence
+    const ens = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E Enshrouded',
+      gameId: 'enshrouded',
+      config: { SERVER_NAME: 'E2E Enshrouded' },
+      startImmediately: false,
+    });
+    await page.goto(`${sfServer.baseUrl}/#server/${ens.id}/schema-settings`, { waitUntil: 'networkidle' });
+    const ensNameInput = page.locator('#schema-field-enshrouded-server-name');
+    await expect(ensNameInput).toBeVisible({ timeout: 10_000 });
+    await ensNameInput.fill('Embervale E2E');
+    await page.getByRole('button', { name: /Save Changes/i }).click();
+    await expect(page.locator('body')).toContainText(/Saved Enshrouded Server Config/i, { timeout: 10_000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('#schema-field-enshrouded-server-name')).toHaveValue('Embervale E2E');
+
+    // 3. Eco Game Settings save & reload persistence
+    const eco = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E Eco',
+      gameId: 'eco',
+      config: { SERVER_NAME: 'E2E Eco' },
+      startImmediately: false,
+    });
+    await page.goto(`${sfServer.baseUrl}/#server/${eco.id}/schema-settings`, { waitUntil: 'networkidle' });
+    const ecoDescInput = page.locator('#schema-field-network-eco-Description');
+    await expect(ecoDescInput).toBeVisible({ timeout: 10_000 });
+    await ecoDescInput.fill('Green Valley E2E');
+    await page.getByRole('button', { name: /Save Changes/i }).click();
+    await expect(page.locator('body')).toContainText(/Saved Network\.eco/i, { timeout: 10_000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('#schema-field-network-eco-Description')).toHaveValue('Green Valley E2E');
+  });
 });

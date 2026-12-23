@@ -1,0 +1,137 @@
+id: eco
+name: "Eco"
+shortName: "Eco"
+category: survival
+genres:
+  - "Survival"
+  - "Simulation"
+  - "Economy"
+  - "Co-op"
+description: "Persistent collaborative civilization & ecosystem simulation dedicated server (Docker + Native SteamCMD)."
+accentColor: "#65a30d"
+steamStoreAppId: 382310
+joinHint: "Your Worlds -> Direct Connect -> {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Eco and open Your Worlds -> New / Direct Connect."
+  - "Enter {address} (or search your server name if Public Server is enabled)."
+  - "Enter the server password if configured and click Join."
+networkNotes:
+  - "Forward UDP port 3000 (Game) on your router for WAN players."
+  - "TCP port 3001 (Web UI & query) is optional and only needed if you want external access to Eco's web dashboard."
+  - "Keep RCON TCP port 3002 strictly local (127.0.0.1) — never forward RCON on your router."
+resources:
+  minRamGb: 3
+  recommendedRamGb: 6
+  minDiskGb: 8
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 3000
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 3010
+  - key: web
+    label: "Web UI Port (optional)"
+    defaultPort: 3001
+    protocol: tcp
+    requiredForWan: false
+    alternatePortHint: 3011
+  - key: rcon
+    label: "RCON Port (Internal)"
+    defaultPort: 3002
+    protocol: tcp
+    internalOnly: true
+runtimes:
+  preferred: docker
+  docker:
+    image: "strangeloopgames/eco-game-server:latest"
+    volumes:
+      - hostSubdir: "data/Storage"
+        containerPath: "/app/Storage"
+      - hostSubdir: "data/Configs"
+        containerPath: "/app/Configs"
+    envTemplate: {}
+  native:
+    installer: steamcmd
+    steamAppId: 739590
+    executableWindows: "EcoServer.exe"
+    executableLinux: "EcoServer"
+    argsTemplate: ""
+    saveSubdir: "Storage"
+    envTemplate: {}
+query:
+  protocol: none
+lifecycle:
+  bootGraceSeconds: 180
+  gracefulStopTimeoutSeconds: 60
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
+configFields:
+  - key: SERVER_NAME
+    label: "Server Description / Name"
+    type: string
+    default: "ServerForge Eco"
+    required: true
+  - key: PUBLIC_SERVER
+    label: "List on Public Server Browser"
+    type: boolean
+    default: false
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+  - key: RCON_PASSWORD
+    label: "RCON Password"
+    type: secret
+    default: ""
+    autoGenerate: true
+  - key: ECO_USER_TOKEN
+    label: "Strange Loop Account Token (optional)"
+    description: "Optional SLG authentication token for public server browser registration."
+    type: secret
+    default: ""
+configFiles:
+  - id: network-eco
+    label: "Network.eco"
+    path: "Configs/Network.eco"
+    format: json
+    restartRequired: true
+    fields:
+      - key: Description
+        label: "Server Description / Name"
+        category: "General"
+        type: string
+        default: "ServerForge Eco"
+      - key: PublicServer
+        label: "List on Public Server Browser"
+        category: "Network"
+        type: boolean
+        default: false
+      - key: Password
+        label: "Join Password"
+        category: "Security"
+        type: secret
+        default: ""
+      - key: GameServerPort
+        label: "Game Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.game"
+      - key: WebServerPort
+        label: "Web UI Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.web"
+      - key: RconServerPort
+        label: "RCON Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.rcon"
+      - key: RconIPAddress
+        label: "RCON Bind Address"
+        category: "Security"
+        type: string
+        readOnly: true

@@ -24,6 +24,9 @@ import {
 
 const ALL_13_GAME_IDS = [
   'ark-survival-ascended',
+  'core-keeper',
+  'eco',
+  'enshrouded',
   'factorio',
   'minecraft',
   'minecraft-curseforge',
@@ -32,8 +35,13 @@ const ALL_13_GAME_IDS = [
   'palworld',
   'project-zomboid',
   'rimworld-together',
+  'runescape-dragonwilds',
   'rust',
   'satisfactory',
+  'sons-of-the-forest',
+  'terraria',
+  'the-forest',
+  'tmodloader',
   'v-rising',
   'valheim',
   'vintage-story',
@@ -294,7 +302,7 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
     const adapter = new DockerRuntimeAdapter(new QueryService(), () => ({}));
 
     const dockerTemplates = catalog.listTemplates().filter((t) => Boolean(t.runtimes.docker));
-    expect(dockerTemplates).toHaveLength(14);
+    expect(dockerTemplates).toHaveLength(18);
 
     for (const tpl of dockerTemplates) {
       const ports: Record<string, number> = {};

@@ -16,6 +16,21 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
     'Open the in-game console (~) and run: open {address}',
     'Alternatively, go to Join Game -> Unofficial (enable Show Player Servers) and search for the server name.',
   ],
+  'core-keeper': [
+    'Launch Core Keeper and click Join Game.',
+    'For Steam players (default Relay mode), paste the Game ID printed in the Live Console or GameID.txt.',
+    'For Direct Connect mode (or non-Steam stores), enter {address} and the server password if configured.',
+  ],
+  eco: [
+    'Launch Eco and open Your Worlds -> New / Direct Connect.',
+    'Enter {address} (or search your server name if Public Server is enabled).',
+    'Enter the server password if configured and click Join.',
+  ],
+  enshrouded: [
+    'Launch Enshrouded and select Play -> Join.',
+    'Search for your Server Name in the server browser, or add {host}:{port} via Steam View -> Game Servers -> Favorites.',
+    'Enter the Friend or Admin password configured for your server to join.',
+  ],
   factorio: [
     'Launch Factorio (make sure your game version matches the server).',
     'Click Multiplayer -> Connect to address.',
@@ -56,6 +71,11 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
     'Launch RimWorld, enable Harmony, RimWorld Together, and any required server mods in Mods, then restart the game if prompted.',
     'Click Multiplayer -> Direct Connect (or Server Browser if public), enter {address}, and sign in with your server username/password (plus the Join Password if configured).',
   ],
+  'runescape-dragonwilds': [
+    'Before starting the server, copy your in-game Player ID (bottom of Settings in RuneScape: Dragonwilds) into Owner ID.',
+    'Launch RuneScape: Dragonwilds and open Play -> Join Server.',
+    'Connect directly to {address} or search for your server/world name, and enter the World Password if set.',
+  ],
   rust: [
     'Launch Rust and stay on the main menu.',
     'Press F1 to open the in-game console.',
@@ -65,6 +85,26 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
     'Launch Satisfactory and open Server Manager from the main menu.',
     'Click Add Server, enter {host} as the Address and {port} as the Port, then confirm.',
     'Accept the server certificate prompt if shown, select the server, and click Join Game.',
+  ],
+  'sons-of-the-forest': [
+    'Launch Sons Of The Forest and open Multiplayer -> Join -> Dedicated.',
+    'Search for your Server Name (or filter by Dedicated) and select your server ({address}).',
+    'Enter the join password if configured, then click Join.',
+  ],
+  terraria: [
+    'Launch Terraria (ensure your client version matches the server).',
+    'Click Multiplayer -> Join via IP, select your character, and enter {host} then port {port}.',
+    'Enter the server password if configured to join the world.',
+  ],
+  'the-forest': [
+    'Launch The Forest and open Multiplayer -> Join Game.',
+    'Switch to the Dedicated (Internet) tab and search for your Server Name, or enter {address}.',
+    'Enter the join password if configured, then click Join.',
+  ],
+  tmodloader: [
+    'Launch tModLoader (not vanilla Terraria) on Steam.',
+    'Click Multiplayer -> Join via IP, select your character, and enter {host} then port {port}.',
+    'Enter the server password if configured — tModLoader automatically syncs enabled server mods to joining players.',
   ],
   'v-rising': [
     'Launch V Rising and click Play -> Online Play -> Find Servers.',
@@ -95,6 +135,19 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
     'Ark: Survival Ascended requires both the Game UDP port (default 7777) and the Peer UDP port (Game Port + 1, default 7778) forwarded externally.',
     'Shares default port 7777 with Satisfactory — if both are installed, ServerForge auto-offsets the newer server (or use alternate ports 7787/7788).',
     'Keep the RCON port strictly local — never forward RCON on your router.',
+  ],
+  'core-keeper': [
+    'By default Core Keeper uses Steam Datagram Relay (Game ID join) so no router port forwarding is required.',
+    'If using Direct Connect mode, forward UDP ports 27015 and 27016 (or your custom Game/Query ports) on your router.',
+  ],
+  eco: [
+    'Forward UDP port 3000 (Game) on your router for WAN players.',
+    "TCP port 3001 (Web UI & query) is optional and only needed if you want external access to Eco's web dashboard.",
+    'Keep RCON TCP port 3002 strictly local (127.0.0.1) — never forward RCON on your router.',
+  ],
+  enshrouded: [
+    'Forward UDP ports 15636 (Game) and 15637 (Query) on your router for WAN players.',
+    'Enshrouded Dedicated Server ships a Windows-only binary (AppID 2278520) and requires a Windows host.',
   ],
   factorio: [
     'Factorio only requires its UDP Game Port (default 34197) forwarded externally.',
@@ -131,6 +184,11 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
     'Keep UseUPnP disabled in Configs/ServerConfig.json so ServerForge manages router port forwarding cleanly.',
     'Client RimWorld version (1.7 vs 1.6) and RimWorld Together mod version must match the server release.',
   ],
+  'runescape-dragonwilds': [
+    'Forward UDP port 7777 (or your custom Game Port) on your router for WAN players.',
+    'Shares default port 7777 with ARK and Satisfactory — ServerForge auto-offsets if another server uses 7777.',
+    'OwnerId is mandatory for the official dedicated server to boot; configure it in Deploy or Game Settings -> DedicatedServer.ini.',
+  ],
   rust: [
     'Forward the Game UDP port (default 28015) and Query UDP port (default 28017) for external WAN connections.',
     'Keep the RCON TCP port (default 28016) strictly local on loopback — never forward it on your router.',
@@ -139,6 +197,23 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
   satisfactory: [
     'Satisfactory 1.1+ requires BOTH the Game & API port (7777 TCP + UDP) and the Reliable Messaging port (8888 TCP) with 1:1 external-to-internal port mapping.',
     'If your router rejects port 7777 or 8888 (or if you also host Ark: Survival Ascended on 7777), switch to alternate ports such as 15777 (Game) and 18888 (Reliable) in Configuration.',
+  ],
+  'sons-of-the-forest': [
+    'Forward UDP ports 8766 (Game), 27016 (Query), and 9700 (Blob Sync) on your router for WAN players.',
+    'Sons Of The Forest Dedicated Server ships a Windows-only binary (AppID 2465200) and requires a Windows host.',
+  ],
+  terraria: [
+    'Forward TCP port 7777 (or your custom Game Port) on your router for WAN players.',
+    'Shares default port 7777 with ARK and Satisfactory — ServerForge auto-offsets if another server uses 7777.',
+  ],
+  'the-forest': [
+    'Forward UDP ports 8766 (Steam), 27015 (Game), and 27016 (Query) on your router for WAN players.',
+    'The Forest Dedicated Server ships a Windows-only binary (AppID 556450) and requires a Windows host.',
+  ],
+  tmodloader: [
+    'Forward TCP port 7777 (or your custom Game Port) on your router for WAN players.',
+    'Shares default port 7777 with ARK and Satisfactory — ServerForge auto-offsets if another server uses 7777.',
+    'Configure Steam Workshop Mod IDs (comma-separated) to auto-download mods via SteamCMD on start and update.',
   ],
   'v-rising': [
     'Forward UDP Game Port (default 9876) and UDP Query Port (default 9877) for external WAN connections.',
@@ -174,6 +249,9 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   >
 > = {
   'ark-survival-ascended': { broadcastCommand: 'ServerChat {message}', playerCount: 'query' },
+  'core-keeper': { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
+  eco: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
+  enshrouded: { broadcastCommand: 'unsupported', playerCount: 'query' },
   factorio: { broadcastCommand: '{message}', playerCount: 'query' },
   minecraft: MINECRAFT_DEFAULT_MAINTENANCE,
   'minecraft-curseforge': MINECRAFT_DEFAULT_MAINTENANCE,
@@ -182,8 +260,13 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   palworld: { broadcastCommand: 'Broadcast {message}', escapeSpacesWith: '_', playerCount: 'query' },
   'project-zomboid': { broadcastCommand: 'servermsg "{message}"', playerCount: 'query' },
   'rimworld-together': { broadcastCommand: 'broadcast {message}', playerCount: 'unsupported' },
+  'runescape-dragonwilds': { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
   rust: { broadcastCommand: 'say {message}', playerCount: 'query' },
   satisfactory: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
+  'sons-of-the-forest': { broadcastCommand: 'unsupported', playerCount: 'query' },
+  terraria: { broadcastCommand: 'say {message}', playerCount: 'query' },
+  'the-forest': { broadcastCommand: 'unsupported', playerCount: 'query' },
+  tmodloader: { broadcastCommand: 'say {message}', playerCount: 'query' },
   'v-rising': { broadcastCommand: 'announcerestart 1 {message}', playerCount: 'query' },
   valheim: { broadcastCommand: 'unsupported', playerCount: 'query' },
   'vintage-story': { broadcastCommand: '/announce {message}', playerCount: 'query' },
@@ -216,6 +299,14 @@ export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<Record<string, { joinRegex?
     joinRegex: '\\/\\d{17}\\/([^\\s\\]]+)\\s+joined\\s+\\[',
     leaveRegex: '\\/\\d{17}\\/([^\\s\\]]+)\\s+disconnecting:',
   },
+  terraria: {
+    joinRegex: '^(.+?)\\s+has joined\\.',
+    leaveRegex: '^(.+?)\\s+has left\\.',
+  },
+  tmodloader: {
+    joinRegex: '^(.+?)\\s+has joined\\.',
+    leaveRegex: '^(.+?)\\s+has left\\.',
+  },
   valheim: {
     joinRegex: 'Got character ZDOID from\\s+(.+?)\\s*:',
   },
@@ -245,6 +336,9 @@ const MINECRAFT_KEY_ART_URL =
 
 export const DEFAULT_BUILTIN_ARTWORK: Readonly<Record<string, { steamStoreAppId?: number; boxArtUrl?: string }>> = {
   'ark-survival-ascended': { steamStoreAppId: 2399830 },
+  'core-keeper': { steamStoreAppId: 1621690 },
+  eco: { steamStoreAppId: 382310 },
+  enshrouded: { steamStoreAppId: 1203620 },
   factorio: { steamStoreAppId: 427520 },
   minecraft: { boxArtUrl: MINECRAFT_KEY_ART_URL },
   'minecraft-curseforge': { boxArtUrl: MINECRAFT_KEY_ART_URL },
@@ -253,8 +347,13 @@ export const DEFAULT_BUILTIN_ARTWORK: Readonly<Record<string, { steamStoreAppId?
   palworld: { steamStoreAppId: 1623730 },
   'project-zomboid': { steamStoreAppId: 108600 },
   'rimworld-together': { steamStoreAppId: 294100 },
+  'runescape-dragonwilds': { steamStoreAppId: 1374490 },
   rust: { steamStoreAppId: 252490 },
   satisfactory: { steamStoreAppId: 526870 },
+  'sons-of-the-forest': { steamStoreAppId: 1326470 },
+  terraria: { steamStoreAppId: 105600 },
+  'the-forest': { steamStoreAppId: 242760 },
+  tmodloader: { steamStoreAppId: 1281930 },
   'v-rising': { steamStoreAppId: 1604030 },
   valheim: { steamStoreAppId: 892970 },
   'vintage-story': { boxArtUrl: 'https://i.ytimg.com/vi/NJjifFq1NGY/maxresdefault.jpg' },
