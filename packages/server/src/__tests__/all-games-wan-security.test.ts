@@ -31,6 +31,7 @@ const ALL_13_GAME_IDS = [
   'minecraft-modrinth',
   'palworld',
   'project-zomboid',
+  'rimworld-together',
   'rust',
   'satisfactory',
   'v-rising',
@@ -292,7 +293,7 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
     const adapter = new DockerRuntimeAdapter(new QueryService(), () => ({}));
 
     const dockerTemplates = catalog.listTemplates().filter((t) => Boolean(t.runtimes.docker));
-    expect(dockerTemplates).toHaveLength(12);
+    expect(dockerTemplates).toHaveLength(13);
 
     for (const tpl of dockerTemplates) {
       const ports: Record<string, number> = {};

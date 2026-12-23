@@ -26,6 +26,7 @@ import {
   STAGED_SOURCE_PREFIX,
 } from '../services/custom-modpack-service.js';
 import type { RuntimeAdapter, RuntimeStartResult } from './runtime-adapter.js';
+import { resolveRimWorldTogetherRelease, syncRimWorldTogetherConfigs } from './rimworld-together-helper.js';
 import { validateValheimPassword, writeVRisingSettingsJson } from './steamcmd-helper.js';
 
 export { computeDockerMinecraftHeapMb };
@@ -151,6 +152,12 @@ export function prepareDockerContainerFiles(
     return;
   }
 
+  if (template.id === 'rimworld-together') {
+    syncRimWorldTogetherConfigs(path.join(instanceDir, 'data'), instance);
+    onLog('[RimWorld Together] Synced Configs/ServerConfig.json & Configs/PasswordConfig.json for Docker.');
+    return;
+  }
+
   if (template.id === 'factorio') {
     const cfgDir = path.join(instanceDir, 'factorio', 'config');
     fs.mkdirSync(cfgDir, { recursive: true });
@@ -270,16 +277,24 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
   private async pullImageIfNeeded(
     image: string,
     onLog: (line: string) => void,
-    onStatus?: (status: 'installing' | 'starting') => void
+    onStatus?: (status: 'installing' | 'starting') => void,
+    forcePull = false
   ): Promise<void> {
-    try {
-      await this.docker.getImage(image).inspect();
-      onLog(`[Docker] Image ${image} is ready locally.`);
-      return;
-    } catch {
-      onStatus?.('installing');
-      onLog(`[Docker] Pulling image ${image} (first-time setup may take a few minutes)...`);
+    if (!forcePull) {
+      try {
+        await this.docker.getImage(image).inspect();
+        onLog(`[Docker] Image ${image} is ready locally.`);
+        return;
+      } catch {
+        // Not present locally — fall through to pull
+      }
     }
+    onStatus?.('installing');
+    onLog(
+      forcePull
+        ? `[Docker] Pulling latest image ${image}...`
+        : `[Docker] Pulling image ${image} (first-time setup may take a few minutes)...`
+    );
 
     await new Promise<void>((resolve, reject) => {
       this.docker.pull(image, (err: Error | null, stream: NodeJS.ReadableStream) => {
@@ -304,6 +319,16 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
         );
       });
     });
+  }
+
+  async pullImageForUpdate(
+    instance: ServerInstance,
+    template: GameTemplate,
+    onLog: (line: string) => void
+  ): Promise<string> {
+    const image = this.resolveImage(instance, template);
+    await this.pullImageIfNeeded(image, onLog, undefined, true);
+    return image;
   }
 
   private async prepareDockerCustomModpack(
@@ -407,6 +432,9 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
     const dockerSpec = template.runtimes.docker;
     if (!dockerSpec) {
       throw new Error(`Game template "${template.name}" does not define a Docker runtime.`);
+    }
+    if (template.id === 'rimworld-together') {
+      return resolveRimWorldTogetherRelease(instance.config).dockerImage;
     }
     const vars = buildTemplateVariables({
       config: { ...this.getGlobalVars(), ...instance.config },
@@ -707,6 +735,42 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
     this.activeLogStreams.delete(instanceId);
   }
 
+  private async writeContainerStdin(container: Docker.Container, command: string): Promise<boolean> {
+    const sanitized = command.replace(/[\r\n\x00-\x1f\x7f]/g, '').trim();
+    if (!sanitized) return false;
+    try {
+      const stream = (await container.attach({
+        stream: true,
+        stdin: true,
+        stdout: false,
+        stderr: false,
+        hijack: true,
+      })) as unknown as NodeJS.ReadWriteStream & { destroy?: () => void };
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          try {
+            stream.end();
+          } catch {
+            // ignore
+          }
+          try {
+            stream.destroy?.();
+          } catch {
+            // ignore
+          }
+          resolve();
+        };
+        stream.once('error', done);
+        stream.write(`${sanitized}\n`, 'utf8', () => {
+          setTimeout(done, 50);
+        });
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async stop(instance: ServerInstance, template: GameTemplate, onLog: (line: string) => void): Promise<void> {
     const id = instance.containerId || this.containerName(instance);
     onLog(`[Docker] Initiating graceful save & shutdown for ${instance.name}...`);
@@ -716,6 +780,9 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
       const container = this.docker.getContainer(id);
       const info = await container.inspect();
       if (info.State.Running) {
+        if (template.lifecycle.saveMethod === 'stdin' && template.lifecycle.stopCommand) {
+          await this.writeContainerStdin(container, template.lifecycle.stopCommand);
+        }
         await container.stop({ t: template.lifecycle.gracefulStopTimeoutSeconds });
       }
     } catch (err) {
@@ -730,7 +797,23 @@ export class DockerRuntimeAdapter implements RuntimeAdapter {
   }
 
   async sendCommand(instance: ServerInstance, template: GameTemplate, command: string): Promise<string | null> {
-    return this.queryService.sendRcon(instance, template, command);
+    const rconReply = await this.queryService.sendRcon(instance, template, command);
+    if (rconReply !== null) return rconReply;
+
+    if (template.lifecycle.saveMethod === 'stdin') {
+      const id = instance.containerId || this.containerName(instance);
+      try {
+        const container = this.docker.getContainer(id);
+        const info = await container.inspect();
+        if (info.State.Running) {
+          const sent = await this.writeContainerStdin(container, command);
+          if (sent) return 'Command written to container stdin.';
+        }
+      } catch {
+        return null;
+      }
+    }
+    return null;
   }
 
   async getStats(instance: ServerInstance, template: GameTemplate): Promise<InstanceRuntimeStats | null> {

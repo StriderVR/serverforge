@@ -51,6 +51,11 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
     'Enter the server IP and Port ({address}) on the right-hand panel.',
     'Choose a survivor username/password (and enter the Server Password if set), then click Add and Join Server.',
   ],
+  'rimworld-together': [
+    'Subscribe to Harmony (2009463077) and RimWorld Together (3005289691) on Steam Workshop, and ensure your RimWorld version matches the server (1.7 for Latest or 1.6 for Legacy 26.10.15.1).',
+    'Launch RimWorld, enable Harmony, RimWorld Together, and any required server mods in Mods, then restart the game if prompted.',
+    'Click Multiplayer -> Direct Connect (or Server Browser if public), enter {address}, and sign in with your server username/password (plus the Join Password if configured).',
+  ],
   rust: [
     'Launch Rust and stay on the main menu.',
     'Press F1 to open the in-game console.',
@@ -115,6 +120,11 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
     'Keep the RCON TCP port (default 27015) strictly local — never forward it on your router.',
     'Steam Workshop mods are optional: leave Workshop Items & Mod IDs blank for a clean vanilla server.',
   ],
+  'rimworld-together': [
+    'RimWorld Together only requires a single TCP Game Port (default 25555) forwarded externally for WAN players.',
+    'Keep UseUPnP disabled in Configs/ServerConfig.json so ServerForge manages router port forwarding cleanly.',
+    'Client RimWorld version (1.7 vs 1.6) and RimWorld Together mod version must match the server release.',
+  ],
   rust: [
     'Forward the Game UDP port (default 28015) and Query UDP port (default 28017) for external WAN connections.',
     'Keep the RCON TCP port (default 28016) strictly local on loopback — never forward it on your router.',
@@ -160,6 +170,7 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   'minecraft-custom': MINECRAFT_DEFAULT_MAINTENANCE,
   palworld: { broadcastCommand: 'Broadcast {message}', escapeSpacesWith: '_', playerCount: 'query' },
   'project-zomboid': { broadcastCommand: 'servermsg "{message}"', playerCount: 'query' },
+  'rimworld-together': { broadcastCommand: 'broadcast {message}', playerCount: 'unsupported' },
   rust: { broadcastCommand: 'say {message}', playerCount: 'query' },
   satisfactory: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
   'v-rising': { broadcastCommand: 'announcerestart 1 {message}', playerCount: 'query' },
@@ -225,6 +236,7 @@ export const DEFAULT_BUILTIN_ARTWORK: Readonly<Record<string, { steamStoreAppId?
   'minecraft-custom': { boxArtUrl: MINECRAFT_KEY_ART_URL },
   palworld: { steamStoreAppId: 1623730 },
   'project-zomboid': { steamStoreAppId: 108600 },
+  'rimworld-together': { steamStoreAppId: 294100 },
   rust: { steamStoreAppId: 252490 },
   satisfactory: { steamStoreAppId: 526870 },
   'v-rising': { steamStoreAppId: 1604030 },

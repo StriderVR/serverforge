@@ -73,6 +73,7 @@ import {
   RunningRamActions,
 } from './instance/PendingRamControls';
 import { ProjectZomboidModsTab } from './instance/ProjectZomboidModsTab';
+import { RimWorldModsTab } from './instance/RimWorldModsTab';
 import { SatisfactorySavesTab } from './instance/SatisfactorySavesTab';
 import { SatisfactorySettingsTab } from './instance/SatisfactorySettingsTab';
 import { SchemaSettingsTab } from './instance/SchemaSettingsTab';
@@ -97,6 +98,7 @@ export type InstanceTabId =
   | 'palworld-saves'
   | 'ark-settings'
   | 'ark-mods'
+  | 'rimworld-mods'
   | 'zomboid-mods'
   | 'schema-settings'
   | 'backups';
@@ -1311,7 +1313,9 @@ export function InstanceDetailPage({
                   ? 'Upgrade CurseForge Modpack'
                   : updateCheck.kind === 'minecraft_loader'
                     ? 'Update Minecraft Loader / Version'
-                    : 'Upgrade Modrinth Modpack'}
+                    : updateCheck.kind === 'github_release'
+                      ? 'Update Server from GitHub Releases'
+                      : 'Upgrade Modrinth Modpack'}
             </h2>
             <button type="button" className="btn btn-sm" onClick={() => setShowUpdatePanel(false)}>
               Close
@@ -2398,6 +2402,14 @@ export function InstanceDetailPage({
             </button>
           </>
         )}
+        {detail.gameId === 'rimworld-together' && (
+          <button
+            className={`tab-btn ${tab === 'rimworld-mods' ? 'active' : ''}`}
+            onClick={() => setTab('rimworld-mods')}
+          >
+            Workshop Mods
+          </button>
+        )}
         {detail.gameId === 'project-zomboid' && (
           <button
             className={`tab-btn ${tab === 'zomboid-mods' ? 'active' : ''}`}
@@ -3238,6 +3250,18 @@ export function InstanceDetailPage({
 
       {tab === 'ark-mods' && detail.gameId === 'ark-survival-ascended' && (
         <ArkModsTab
+          instanceId={detail.id}
+          isRunning={detail.status === 'running'}
+          onChanged={() => {
+            void loadDetail(true);
+            onGlobalRefresh();
+          }}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'rimworld-mods' && detail.gameId === 'rimworld-together' && (
+        <RimWorldModsTab
           instanceId={detail.id}
           isRunning={detail.status === 'running'}
           onChanged={() => {

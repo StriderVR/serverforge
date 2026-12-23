@@ -426,4 +426,86 @@ describe('ConfigEngineService security & validation', () => {
       })
     ).toThrowError(FileSecurityError);
   });
+
+  it('reads and writes all 8 RimWorld Together Configs/*.json files while enforcing bindSystem Port and preserving ModConfigs', async () => {
+    const { CatalogService } = await import('../catalog/catalog-service.js');
+    const { WORKSPACE_ROOT } = await import('../config.js');
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-rwt-cat-'));
+    try {
+      const realCatalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
+      const realEngine = new ConfigEngineService(realCatalog);
+      const rwInst = makeMockInstance({
+        gameId: 'rimworld-together',
+        ports: { game: 25565 },
+      });
+
+      const cfgDir = path.join(serverDir, 'Configs');
+      fs.mkdirSync(cfgDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(cfgDir, 'ServerConfig.json'),
+        JSON.stringify({ Name: 'Old RW', IP: '0.0.0.0', Port: 25555, UseUPnP: false, MaxPlayers: 10 }, null, 2),
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(cfgDir, 'ModConfig.json'),
+        JSON.stringify(
+          {
+            AllowAllMods: false,
+            EnforceSettings: false,
+            ModOrder: { Hash: 'ABC', DataString: 'order' },
+            ModConfigs: [{ Type: 0, ModName: 'Core', ModID: 'ludeon.rimworld', Settings: null }],
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+
+      // Locked fields reject writes
+      expect(() =>
+        realEngine.writeConfig(serverDir, rwInst, 'server-config', { values: { Port: 9999 }, createIfMissing: true })
+      ).toThrowError(ConfigValidationError);
+      expect(() =>
+        realEngine.writeConfig(serverDir, rwInst, 'server-config', { values: { UseUPnP: true }, createIfMissing: true })
+      ).toThrowError(ConfigValidationError);
+      expect(() =>
+        realEngine.writeConfig(serverDir, rwInst, 'password-config', {
+          values: { Password: 'plain' },
+          createIfMissing: true,
+        })
+      ).toThrowError(ConfigValidationError);
+
+      // Update ServerConfig & ChatConfig & ModConfig
+      realEngine.writeConfig(serverDir, rwInst, 'server-config', {
+        values: { Name: 'Colony Prime', MaxPlayers: 32 },
+        createIfMissing: true,
+      });
+      const updatedServer = JSON.parse(fs.readFileSync(path.join(cfgDir, 'ServerConfig.json'), 'utf8'));
+      expect(updatedServer.Name).toBe('Colony Prime');
+      expect(updatedServer.MaxPlayers).toBe(32);
+      expect(updatedServer.Port).toBe(25565);
+
+      realEngine.writeConfig(serverDir, rwInst, 'chat-config', {
+        values: { EnableMoTD: true, MessageOfTheDay: 'Welcome colonists' },
+        createIfMissing: true,
+      });
+      expect(realEngine.readConfig(serverDir, rwInst, 'chat-config').values.MessageOfTheDay).toBe('Welcome colonists');
+
+      realEngine.writeConfig(serverDir, rwInst, 'mod-config', {
+        values: { EnforceSettings: true },
+        createIfMissing: true,
+      });
+      const updatedModCfg = JSON.parse(fs.readFileSync(path.join(cfgDir, 'ModConfig.json'), 'utf8'));
+      expect(updatedModCfg.EnforceSettings).toBe(true);
+      expect(updatedModCfg.ModOrder).toEqual({ Hash: 'ABC', DataString: 'order' });
+      expect(updatedModCfg.ModConfigs).toHaveLength(1);
+
+      for (const fileId of ['backup-config', 'difficulty-config', 'storyteller-config', 'scenario-config']) {
+        const res = realEngine.readConfig(serverDir, rwInst, fileId);
+        expect(res.fileId).toBe(fileId);
+      }
+    } finally {
+      fs.rmSync(customDir, { recursive: true, force: true });
+    }
+  });
 });

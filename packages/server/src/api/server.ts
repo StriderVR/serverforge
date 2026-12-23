@@ -65,8 +65,10 @@ import { registerArkRoutes } from './routes/games/ark.routes.js';
 import { registerFactorioRoutes } from './routes/games/factorio.routes.js';
 import { registerMinecraftRoutes } from './routes/games/minecraft.routes.js';
 import { registerPalworldRoutes } from './routes/games/palworld.routes.js';
+import { registerRimWorldRoutes } from './routes/games/rimworld.routes.js';
 import { registerSatisfactoryRoutes } from './routes/games/satisfactory.routes.js';
 import { registerZomboidRoutes } from './routes/games/zomboid.routes.js';
+import { RimWorldWorkshopService } from '../services/rimworld-workshop-service.js';
 import { createLiveStream } from './ws/live-stream.js';
 
 export type { CreateAppOptions, ServerForgeApp } from './context.js';
@@ -91,6 +93,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     sleepGuardSpawnWorker,
     windowsToastExecImpl,
     palworldLocalAppDataOverride,
+    rimworldSteamCmdRunner,
     zomboidSteamCmdRunner,
     dockerSetupOptions,
     ...configOverrides
@@ -212,6 +215,10 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   const leaseReaper = new LeaseReaper(config, db, catalog, orchestrator);
   const discord = new DiscordBotService(config, db, catalog, orchestrator, fetchImpl, curseforge);
   const smartImport = new SmartImportService();
+  const rimworldWorkshop = new RimWorldWorkshopService({
+    fetchImpl,
+    runSteamCmdImpl: rimworldSteamCmdRunner,
+  });
   const zomboidWorkshop = new ZomboidWorkshopService({
     fetchImpl,
     runSteamCmdImpl: zomboidSteamCmdRunner,
@@ -335,6 +342,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
     palworldSettings,
     palworldSaves,
     arkSettings,
+    rimworldWorkshop,
     zomboidWorkshop,
     smartImport,
     updater,
@@ -376,6 +384,7 @@ export async function createServerForgeApp(overrides: CreateAppOptions = {}): Pr
   registerSatisfactoryRoutes(app, ctx);
   registerPalworldRoutes(app, ctx);
   registerArkRoutes(app, ctx);
+  registerRimWorldRoutes(app, ctx);
   registerZomboidRoutes(app, ctx);
   await registerModsRoutes(app, ctx);
 

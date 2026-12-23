@@ -48,6 +48,11 @@ import {
 } from '../runtimes/java-helper.js';
 import { ConsoleLogBuffer } from '../runtimes/runtime-adapter.js';
 import type { RuntimeManager } from '../runtimes/runtime-manager.js';
+import {
+  checkRimWorldTogetherUpdate,
+  resolveRimWorldTogetherRelease,
+  writeRimWorldTogetherMetadata,
+} from '../runtimes/rimworld-together-helper.js';
 import { readWindroseServerDescription, validateValheimPassword } from '../runtimes/steamcmd-helper.js';
 import { extractZipSafely } from './backup-scheduler.js';
 import {
@@ -2390,6 +2395,19 @@ export class ServerOrchestrator extends EventEmitter {
     const instance = this.db.getInstanceById(instanceId);
     if (!instance) throw new Error('Server instance not found.');
 
+    const template = this.catalog.getTemplate(instance.gameId);
+    if (instance.status === 'running' && template?.lifecycle.saveMethod === 'stdin' && template.lifecycle.saveCommand) {
+      try {
+        const adapter = await this.runtimeManager.resolveAdapter(instance.runtime);
+        await adapter.sendCommand(instance, template, template.lifecycle.saveCommand);
+        if (this.runtimeManager.mode !== 'mock') {
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      } catch {
+        // Proceed with snapshot even if stdin save command could not be delivered
+      }
+    }
+
     const sourceDir = instance.externalDir ? path.resolve(instance.externalDir) : this.getInstanceDir(instance.id);
     const backupDir = path.join(this.config.backupsDir, instance.id);
     fs.mkdirSync(backupDir, { recursive: true });
@@ -2945,10 +2963,15 @@ export class ServerOrchestrator extends EventEmitter {
       }
     }
 
+    // 5. RimWorld Together (GitHub Releases)
+    if (instance.gameId === 'rimworld-together') {
+      return checkRimWorldTogetherUpdate(instance, this.getServerContentDir(instance));
+    }
+
     return {
       supported: false,
       kind: 'unsupported',
-      message: `Automated updates are supported for SteamCMD games, Minecraft Java loaders, CurseForge modpacks, and Modrinth modpacks.`,
+      message: `Automated updates are supported for SteamCMD games, Minecraft Java loaders, CurseForge modpacks, Modrinth modpacks, and RimWorld Together.`,
       updateAvailable: false,
       currentVersionId: null,
       latestVersionId: null,
@@ -3263,8 +3286,9 @@ export class ServerOrchestrator extends EventEmitter {
     const isCurseForge = instance.gameId === 'minecraft-curseforge';
     const isModrinth = instance.gameId === 'minecraft-modrinth';
     const isStandardMinecraft = instance.gameId === 'minecraft';
+    const isRimWorldTogether = instance.gameId === 'rimworld-together';
 
-    if (!isSteamCmd && !isCurseForge && !isModrinth && !isStandardMinecraft) {
+    if (!isSteamCmd && !isCurseForge && !isModrinth && !isStandardMinecraft && !isRimWorldTogether) {
       throw new Error(`One-click update is not supported for "${template.name}".`);
     }
 
@@ -3337,11 +3361,60 @@ export class ServerOrchestrator extends EventEmitter {
     const onLog = (line: string) => this.appendLog(instance.id, line);
 
     try {
-      let kind: 'steamcmd' | 'curseforge' | 'modrinth';
+      let kind: 'steamcmd' | 'curseforge' | 'modrinth' | 'github_release';
       let summary = '';
       let newVersionId: string | null = null;
 
-      if (isSteamCmd) {
+      if (isRimWorldTogether) {
+        kind = 'github_release';
+        const requestedTag = options.targetVersionId?.trim() || undefined;
+        const nextConfig: Record<string, string | number | boolean> = { ...installing.config };
+        if (requestedTag) {
+          if (requestedTag.toLowerCase() === 'latest') {
+            nextConfig.SERVER_RELEASE_TAG = '';
+          } else {
+            nextConfig.SERVER_RELEASE_TAG = requestedTag;
+          }
+        }
+        const release = resolveRimWorldTogetherRelease(nextConfig);
+        const targetInstance = this.db.updateInstance(instance.id, { config: nextConfig }) ?? {
+          ...installing,
+          config: nextConfig,
+        };
+
+        if (this.runtimeManager.mode === 'mock') {
+          const installedTag = requestedTag || release.githubTag;
+          onLog(`[RimWorld Together] (Mock) Updated server to ${installedTag}.`);
+          writeRimWorldTogetherMetadata(serverDir, {
+            installedTag,
+            installedAt: new Date().toISOString(),
+            assetName: 'mock',
+            rimworldVersion: release.rimworldVersion,
+          });
+          newVersionId = installedTag;
+          summary = `Updated RimWorld Together to ${installedTag} (mock mode).`;
+        } else if (targetInstance.runtime === 'docker') {
+          const pulledImage = await this.runtimeManager.docker.pullImageForUpdate(targetInstance, template, onLog);
+          const installedTag = requestedTag || release.githubTag;
+          writeRimWorldTogetherMetadata(serverDir, {
+            installedTag,
+            installedAt: new Date().toISOString(),
+            assetName: pulledImage,
+            rimworldVersion: release.rimworldVersion,
+          });
+          newVersionId = installedTag;
+          summary = `Pulled RimWorld Together Docker image ${pulledImage} (configs & world preserved).`;
+        } else {
+          const res = await this.runtimeManager.native.updateRimWorldTogetherNative(
+            targetInstance,
+            serverDir,
+            requestedTag,
+            onLog
+          );
+          newVersionId = res.installedTag;
+          summary = `Updated RimWorld Together native server to ${res.installedTag} (configs & world preserved).`;
+        }
+      } else if (isSteamCmd) {
         kind = 'steamcmd';
         if (this.runtimeManager.mode === 'mock') {
           onLog(`[SteamCMD] (Mock) Validating AppID ${template.runtimes.native!.steamAppId} in ${serverDir}...`);

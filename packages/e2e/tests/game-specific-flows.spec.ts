@@ -204,4 +204,41 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
     await page.getByRole('button', { name: /Save Mod Order/i }).click();
     await expect(page.locator('body')).toContainText(/Saved 2 ARK mod\(s\)/i, { timeout: 10_000 });
   });
+
+  test('RimWorld Together Workshop Mods and Game Settings persist across reload', async ({
+    authedPage: page,
+    sfServer,
+  }) => {
+    const rw = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E RimWorld Colony',
+      gameId: 'rimworld-together',
+      config: { RIMWORLD_VERSION: '1.7', SERVER_NAME: 'E2E RimWorld Colony' },
+      discordEnabled: true,
+      startImmediately: false,
+    });
+
+    // 1. Workshop Mods tab -> enable Biotech DLC as Required, save, and verify reload persistence
+    await page.goto(`${sfServer.baseUrl}/#server/${rw.id}/rimworld-mods`, { waitUntil: 'networkidle' });
+    await expect(page.locator('body')).toContainText(/Mod Enforcement & Steam Workshop Import/i);
+    await expect(page.locator('body')).toContainText(/RimWorld Together/i);
+    await page.getByLabel('Biotech DLC policy').selectOption('required');
+    await page.getByRole('button', { name: /Save ModConfig\.json/i }).click();
+    await expect(page.locator('body')).toContainText(/Saved Configs\/ModConfig\.json/i, { timeout: 10_000 });
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.getByLabel('Biotech DLC policy')).toHaveValue('required');
+
+    // 2. Game Settings (Schema Settings) tab -> edit Chat Config and verify persistence
+    await page.getByRole('button', { name: /Game Settings/i }).click();
+    await expect(page.locator('body')).toContainText(/Server Config/i);
+    await page.getByRole('button', { name: /Chat Config/i }).click();
+    await page.locator('#schema-field-chat-config-MessageOfTheDay').fill('Welcome to the Rim!');
+    await page.getByRole('button', { name: /Save Changes/i }).click();
+    await expect(page.locator('body')).toContainText(/Saved Chat Config/i, { timeout: 10_000 });
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /Game Settings/i }).click();
+    await page.getByRole('button', { name: /Chat Config/i }).click();
+    await expect(page.locator('#schema-field-chat-config-MessageOfTheDay')).toHaveValue('Welcome to the Rim!');
+  });
 });

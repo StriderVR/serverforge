@@ -115,6 +115,10 @@ import type {
   UpnpRouterInfo,
   WindowsAutostartStatus,
   WindowsRebootInspection,
+  RimWorldFetchMissingResponse,
+  RimWorldModsResponse,
+  RimWorldResolveWorkshopResponse,
+  RimWorldUpdateModsRequest,
   ZomboidFetchMissingResponse,
   ZomboidModsResponse,
   ZomboidResolveWorkshopResponse,
@@ -1231,6 +1235,30 @@ export const api = {
     const params = new URLSearchParams({ q: query, pageSize: String(pageSize) });
     return request<{ query: string; results: ArkCurseForgeModSummary[] }>(`/api/ark/mods/search?${params.toString()}`);
   },
+
+  // RimWorld Together Steam Workshop Mod Enforcement Manager
+  resolveRimWorldWorkshop: (input: string) =>
+    request<RimWorldResolveWorkshopResponse>('/api/rimworld/workshop/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ input }),
+    }),
+  getRimWorldMods: (id: string) =>
+    request<RimWorldModsResponse>(`/api/instances/${encodeURIComponent(id)}/rimworld/mods`),
+  resolveInstanceRimWorldMods: (id: string, input: string) =>
+    request<RimWorldResolveWorkshopResponse>(`/api/instances/${encodeURIComponent(id)}/rimworld/mods/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ input }),
+    }),
+  fetchMissingRimWorldMods: (id: string, workshopIds: string[]) =>
+    request<RimWorldFetchMissingResponse>(`/api/instances/${encodeURIComponent(id)}/rimworld/mods/fetch-missing`, {
+      method: 'POST',
+      body: JSON.stringify({ workshopIds }),
+    }),
+  updateRimWorldMods: (id: string, payload: RimWorldUpdateModsRequest) =>
+    request<RimWorldModsResponse>(`/api/instances/${encodeURIComponent(id)}/rimworld/mods`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   // Project Zomboid Steam Workshop Mod & Collection Manager
   resolveZomboidWorkshopStandalone: (input: string) =>
