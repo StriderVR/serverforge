@@ -1,0 +1,501 @@
+id: rimworld-together
+name: "RimWorld Together"
+shortName: "RimWorld"
+category: survival
+genres:
+  - "Simulation"
+  - "Strategy"
+  - "Colony Sim"
+description: "RimWorld Together multiplayer dedicated server (shared planet with separate player colonies, trading, raids, guilds & Steam Workshop mod enforcement)."
+accentColor: "#d97706"
+steamStoreAppId: 294100
+joinHint: "Install RimWorld Together mod (Workshop 3005289691) -> Multiplayer -> Direct Connect -> {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Subscribe to Harmony (2009463077) and RimWorld Together (3005289691) on Steam Workshop, and ensure your RimWorld version matches the server (1.7 for Latest or 1.6 for Legacy 26.10.15.1)."
+  - "Launch RimWorld, enable Harmony, RimWorld Together, and any required server mods in Mods, then restart the game if prompted."
+  - "Click Multiplayer -> Direct Connect (or Server Browser if public), enter {address}, and sign in with your server username/password (plus the Join Password if configured)."
+networkNotes:
+  - "RimWorld Together only requires a single TCP Game Port (default 25555) forwarded externally for WAN players."
+  - "Keep UseUPnP disabled in Configs/ServerConfig.json so ServerForge manages router port forwarding cleanly."
+  - "Client RimWorld version (1.7 vs 1.6) and RimWorld Together mod version must match the server release."
+resources:
+  minRamGb: 1
+  recommendedRamGb: 2
+  minDiskGb: 4
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 25555
+    protocol: tcp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 25565
+    notes: "Primary RimWorld Together TCP multiplayer port."
+runtimes:
+  preferred: docker
+  docker:
+    image: "ghcr.io/rimworld-together/rimworld-together:latest"
+    volumes:
+      - hostSubdir: "data"
+        containerPath: "/Data"
+    envTemplate: {}
+  native:
+    installer: download
+    executableWindows: "RTServer.exe"
+    executableLinux: "RTServer"
+    argsTemplate: ""
+    saveSubdir: "."
+    envTemplate: {}
+query:
+  protocol: none
+lifecycle:
+  bootGraceSeconds: 60
+  gracefulStopTimeoutSeconds: 30
+  saveMethod: stdin
+  saveCommand: "backup"
+  stopCommand: "quit"
+maintenance:
+  broadcastCommand: "broadcast {message}"
+  playerCount: unsupported
+configFields:
+  - key: RIMWORLD_VERSION
+    label: "RimWorld Version"
+    description: "1.7 tracks the latest RimWorld Together releases; 1.6 pins the final RimWorld 1.6 legacy release (26.10.15.1)."
+    type: select
+    default: "1.7"
+    options:
+      - "1.7"
+      - "1.6"
+  - key: SERVER_RELEASE_TAG
+    label: "Custom Release Tag (optional)"
+    description: "Optional GitHub release tag override (e.g. 26.11.21.1_(1)). Leave blank to follow the selected RimWorld Version channel."
+    type: string
+    default: ""
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge RimWorld"
+    required: true
+  - key: SERVER_DESCRIPTION
+    label: "Server Description"
+    type: string
+    default: "Hosted on demand via ServerForge"
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 20
+    min: 1
+    max: 150
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    description: "Hashed with SHA-256 into Configs/PasswordConfig.json before startup. Leave blank for no join password."
+    type: secret
+    default: ""
+  - key: ENABLE_SERVER_BROWSER
+    label: "List on Public Server Browser"
+    description: "Disabled by default for private home hosting (players connect via Direct Connect)."
+    type: boolean
+    default: false
+  - key: STEAM_WORKSHOP_URL
+    label: "Steam Workshop Collection URL (optional)"
+    description: "Shared with joining clients for automatic mod download/sync."
+    type: string
+    default: ""
+  - key: DISCORD_URL
+    label: "Discord Invite URL (optional)"
+    type: string
+    default: ""
+  - key: USE_CLIENT_SAVE
+    label: "Use Client Save"
+    description: "Allow the server to use the save synced by each player's game client."
+    type: boolean
+    default: true
+  - key: DISPLAY_CHAT_IN_CONSOLE
+    label: "Display In-Game Chat in Console"
+    type: boolean
+    default: true
+configFiles:
+  - id: server-config
+    label: "Server Config"
+    path: "Configs/ServerConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: Name
+        label: "Server Name"
+        category: "General"
+        type: string
+        default: "ServerForge RimWorld"
+      - key: Description
+        label: "Server Description"
+        category: "General"
+        type: string
+        default: "Hosted on demand via ServerForge"
+      - key: MaxPlayers
+        label: "Max Players"
+        category: "General"
+        type: number
+        default: 20
+        min: 1
+        max: 150
+        step: 1
+      - key: SteamWorkshopURL
+        label: "Steam Workshop Collection URL"
+        category: "Links"
+        type: string
+        default: ""
+      - key: DiscordURL
+        label: "Discord URL"
+        category: "Links"
+        type: string
+        default: ""
+      - key: ServerImageURL
+        label: "Server Browser Image URL"
+        category: "Links"
+        type: string
+        default: ""
+      - key: IP
+        label: "Bind Address"
+        category: "Network"
+        type: string
+        default: "0.0.0.0"
+        readOnly: true
+      - key: Port
+        label: "Game Port"
+        category: "Network"
+        type: number
+        bindSystem: "ports.game"
+      - key: UseUPnP
+        label: "Built-in UPnP"
+        description: "Managed by ServerForge; kept disabled to avoid port conflicts."
+        category: "Network"
+        type: boolean
+        default: false
+        readOnly: true
+      - key: EnableServerBrowser
+        label: "Enable Public Server Browser"
+        category: "Visibility"
+        type: boolean
+        default: false
+      - key: EnableServerTelemetry
+        label: "Enable Server Telemetry"
+        category: "Visibility"
+        type: boolean
+        default: true
+      - key: UseClientSave
+        label: "Use Client Save"
+        category: "Behavior"
+        type: boolean
+        default: true
+      - key: DisplayChatInConsole
+        label: "Display Chat in Console"
+        category: "Behavior"
+        type: boolean
+        default: true
+      - key: Verbosity
+        label: "Log Verbosity"
+        category: "Behavior"
+        type: number
+        default: 0
+        min: 0
+        max: 3
+        step: 1
+  - id: password-config
+    label: "Password Config"
+    path: "Configs/PasswordConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: Password
+        label: "Password Hash (SHA-256)"
+        description: "Uppercase SHA-256 hash automatically synced from Join Password in Configuration."
+        category: "Security"
+        type: string
+        readOnly: true
+  - id: backup-config
+    label: "Backup Config"
+    path: "Configs/BackupConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: AutomaticBackups
+        label: "Automatic Server Backups"
+        category: "Backups"
+        type: boolean
+        default: true
+      - key: IntervalHours
+        label: "Backup Interval (Hours)"
+        category: "Backups"
+        type: number
+        default: 1
+        min: 1
+        max: 168
+        step: 1
+      - key: AutomaticDeletion
+        label: "Automatically Prune Old Backups"
+        category: "Backups"
+        type: boolean
+        default: true
+      - key: Amount
+        label: "Max Retained Backups"
+        category: "Backups"
+        type: number
+        default: 6
+        min: 1
+        max: 100
+        step: 1
+  - id: chat-config
+    label: "Chat Config"
+    path: "Configs/ChatConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: EnableMoTD
+        label: "Enable Message of the Day"
+        category: "Chat"
+        type: boolean
+        default: false
+      - key: MessageOfTheDay
+        label: "Message of the Day"
+        category: "Chat"
+        type: string
+        default: "Remember to drink water"
+      - key: LoginNotifications
+        label: "Announce Player Logins"
+        category: "Chat"
+        type: boolean
+        default: false
+      - key: DisconnectNotifications
+        label: "Announce Player Disconnects"
+        category: "Chat"
+        type: boolean
+        default: false
+  - id: difficulty-config
+    label: "Difficulty Config"
+    path: "Configs/DifficultyConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: IsDifficultyEnforced
+        label: "Enforce Server Difficulty"
+        category: "Enforcement"
+        type: boolean
+        default: false
+      - key: ThreatScale
+        label: "Threat Scale"
+        category: "Threats"
+        type: number
+        default: 1.0
+        min: 0
+        max: 5
+        step: 0.05
+      - key: AllowBigThreats
+        label: "Allow Big Threats"
+        category: "Threats"
+        type: boolean
+        default: true
+      - key: AllowViolentQuests
+        label: "Allow Violent Quests"
+        category: "Threats"
+        type: boolean
+        default: true
+      - key: AllowExtremeWeatherIncidents
+        label: "Allow Extreme Weather Incidents"
+        category: "Threats"
+        type: boolean
+        default: true
+      - key: CropYieldFactor
+        label: "Crop Yield Factor"
+        category: "Economy"
+        type: number
+        default: 1.0
+        min: 0
+        max: 5
+        step: 0.05
+      - key: MineYieldFactor
+        label: "Mine Yield Factor"
+        category: "Economy"
+        type: number
+        default: 1.0
+        min: 0
+        max: 5
+        step: 0.05
+      - key: ButcherYieldFactor
+        label: "Butcher Yield Factor"
+        category: "Economy"
+        type: number
+        default: 1.0
+        min: 0
+        max: 5
+        step: 0.05
+      - key: ResearchSpeedFactor
+        label: "Research Speed Factor"
+        category: "Economy"
+        type: number
+        default: 1.0
+        min: 0.1
+        max: 5
+        step: 0.05
+      - key: QuestRewardValueFactor
+        label: "Quest Reward Value Factor"
+        category: "Economy"
+        type: number
+        default: 1.0
+        min: 0
+        max: 5
+        step: 0.05
+      - key: RaidLootPointsFactor
+        label: "Raid Loot Points Factor"
+        category: "Economy"
+        type: number
+        default: 1.0
+        min: 0
+        max: 5
+        step: 0.05
+      - key: TradePriceFactorLoss
+        label: "Trade Price Disadvantage"
+        category: "Economy"
+        type: number
+        default: 0.0
+        min: 0
+        max: 1
+        step: 0.05
+      - key: ColonistMoodOffset
+        label: "Colonist Mood Offset"
+        category: "Colonists"
+        type: number
+        default: 0.0
+        min: -20
+        max: 20
+        step: 1
+      - key: FoodPoisonChanceFactor
+        label: "Food Poison Chance Factor"
+        category: "Colonists"
+        type: number
+        default: 1.0
+        min: 0
+        max: 5
+        step: 0.05
+      - key: DiseaseIntervalFactor
+        label: "Disease Interval Factor"
+        category: "Colonists"
+        type: number
+        default: 1.0
+        min: 0.1
+        max: 5
+        step: 0.05
+      - key: FriendlyFireChanceFactor
+        label: "Friendly Fire Chance Factor"
+        category: "Combat"
+        type: number
+        default: 0.4
+        min: 0
+        max: 2
+        step: 0.05
+      - key: AllowInstantKillChance
+        label: "Colonist Instant Kill Chance"
+        category: "Combat"
+        type: number
+        default: 1.0
+        min: 0
+        max: 2
+        step: 0.05
+      - key: AllowTraps
+        label: "Allow Traps"
+        category: "Combat"
+        type: boolean
+        default: true
+      - key: AllowTurrets
+        label: "Allow Turrets"
+        category: "Combat"
+        type: boolean
+        default: true
+      - key: AllowMortars
+        label: "Allow Mortars"
+        category: "Combat"
+        type: boolean
+        default: true
+      - key: FixedWealthMode
+        label: "Wealth-Independent Progress Mode"
+        category: "Progression"
+        type: boolean
+        default: false
+      - key: UnwaveringPrisoners
+        label: "Unwaveringly Loyal Prisoners"
+        category: "Progression"
+        type: boolean
+        default: true
+      - key: ChildAgingRate
+        label: "Child Aging Rate"
+        category: "Progression"
+        type: number
+        default: 4.0
+        min: 0.5
+        max: 10
+        step: 0.5
+      - key: AdultAgingRate
+        label: "Adult Aging Rate"
+        category: "Progression"
+        type: number
+        default: 1.0
+        min: 0.5
+        max: 10
+        step: 0.5
+  - id: storyteller-config
+    label: "Storyteller Config"
+    path: "Configs/StorytellerConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: IsEnforced
+        label: "Enforce Storyteller"
+        category: "Storyteller"
+        type: boolean
+        default: false
+      - key: DefName
+        label: "Storyteller"
+        category: "Storyteller"
+        type: select
+        default: ""
+        options:
+          - label: "Player Choice"
+            value: ""
+          - label: "Cassandra Classic"
+            value: "Cassandra"
+          - label: "Phoebe Chillax"
+            value: "Phoebe"
+          - label: "Randy Random"
+            value: "Randy"
+  - id: scenario-config
+    label: "Scenario Config"
+    path: "Configs/ScenarioConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: IsEnforced
+        label: "Enforce Starting Scenario"
+        category: "Scenario"
+        type: boolean
+        default: false
+      - key: Name
+        label: "Scenario Name"
+        category: "Scenario"
+        type: string
+        default: ""
+  - id: mod-config
+    label: "Mod Config"
+    path: "Configs/ModConfig.json"
+    format: json
+    restartRequired: true
+    fields:
+      - key: AllowAllMods
+        label: "Allow All Mods (Bypass Mod Check)"
+        description: "When disabled, players must match the Required/Optional mod list managed in the Workshop Mods tab."
+        category: "Mod Enforcement"
+        type: boolean
+        default: false
+      - key: EnforceSettings
+        label: "Enforce Mod Settings"
+        category: "Mod Enforcement"
+        type: boolean
+        default: false

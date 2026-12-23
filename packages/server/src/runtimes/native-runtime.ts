@@ -49,6 +49,7 @@ import {
   type DetectedJava,
 } from './java-helper.js';
 import { splitArgs, type RuntimeAdapter, type RuntimeStartResult } from './runtime-adapter.js';
+import { installRimWorldTogetherNative, syncRimWorldTogetherConfigs } from './rimworld-together-helper.js';
 import {
   buildArkAsaNativeLaunchPlan,
   buildPalworldNativeLaunchPlan,
@@ -2254,6 +2255,16 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
         customLaunch = await this.prepareCustomModpack(instance, serverDir, onLog, onStatus);
       } else if (nativeSpec.installer === 'java') {
         customLaunch = await this.prepareJavaMinecraftServer(instance, serverDir, onLog, onStatus);
+      } else if (template.id === 'rimworld-together') {
+        onStatus?.('installing');
+        const installed = await installRimWorldTogetherNative(instance, serverDir, {
+          fetchImpl: this.fetchImpl,
+          onLog,
+        });
+        syncRimWorldTogetherConfigs(serverDir, instance);
+        onLog('[RimWorld Together] Synced Configs/ServerConfig.json & Configs/PasswordConfig.json.');
+        customLaunch = { exe: installed.exePath, args: [] };
+        onStatus?.('starting');
       } else if (template.id === 'factorio' || nativeSpec.installer === 'download') {
         customLaunch = await this.prepareFactorioServer(instance, serverDir, onLog, onStatus);
       } else if (nativeSpec.installer === 'steamcmd' && nativeSpec.steamAppId) {
@@ -2649,10 +2660,27 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
     // Fallback to stdin
     const managed = this.processes.get(instance.id);
     if (managed?.child.stdin?.writable) {
-      managed.child.stdin.write(`${command}\n`);
+      const sanitized = command.replace(/[\r\n\x00-\x1f\x7f]/g, '').trim();
+      if (!sanitized) return null;
+      managed.child.stdin.write(`${sanitized}\n`);
       return 'Command written to server stdin.';
     }
     return null;
+  }
+
+  async updateRimWorldTogetherNative(
+    instance: ServerInstance,
+    serverDir: string,
+    targetTag: string | undefined,
+    onLog: (line: string) => void
+  ): Promise<{ installedTag: string }> {
+    const res = await installRimWorldTogetherNative(instance, serverDir, {
+      forceUpdate: true,
+      overrideTag: targetTag,
+      fetchImpl: this.fetchImpl,
+      onLog,
+    });
+    return { installedTag: res.installedTag };
   }
 
   async getStats(instance: ServerInstance, template: GameTemplate): Promise<InstanceRuntimeStats | null> {

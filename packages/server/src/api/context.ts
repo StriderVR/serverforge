@@ -40,6 +40,7 @@ import type { UpdateCountdownService } from '../services/update-countdown.js';
 import type { UpdaterService } from '../services/updater-service.js';
 import type { UpnpService } from '../services/upnp-service.js';
 import type { WindowsToastExecFn, WindowsToastService } from '../services/windows-toast-service.js';
+import type { RimWorldSteamCmdRunner, RimWorldWorkshopService } from '../services/rimworld-workshop-service.js';
 import type { ZomboidSteamCmdRunner, ZomboidWorkshopService } from '../services/zomboid-workshop-service.js';
 
 declare module 'fastify' {
@@ -70,6 +71,7 @@ export interface CreateAppOptions extends Partial<AppConfig> {
   sleepGuardSpawnWorker?: SleepGuardSpawnFn;
   windowsToastExecImpl?: WindowsToastExecFn;
   palworldLocalAppDataOverride?: string;
+  rimworldSteamCmdRunner?: RimWorldSteamCmdRunner;
   zomboidSteamCmdRunner?: ZomboidSteamCmdRunner;
   dockerSetupOptions?: DockerSetupOptions;
 }
@@ -156,6 +158,7 @@ export interface ApiContext {
   palworldSettings: PalworldSettingsService;
   palworldSaves: PalworldSavesService;
   arkSettings: ArkSettingsService;
+  rimworldWorkshop: RimWorldWorkshopService;
   zomboidWorkshop: ZomboidWorkshopService;
   smartImport: SmartImportService;
   updater: UpdaterService;

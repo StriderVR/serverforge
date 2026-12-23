@@ -40,6 +40,7 @@ describe('CatalogService & Built-in Game Templates', () => {
       'minecraft-modrinth',
       'palworld',
       'project-zomboid',
+      'rimworld-together',
       'rust',
       'satisfactory',
       'v-rising',
@@ -49,7 +50,7 @@ describe('CatalogService & Built-in Game Templates', () => {
 
     const allTemplates = catalog.listTemplates();
     const dockerPreferred = allTemplates.filter((t) => Boolean(t.runtimes.docker));
-    expect(dockerPreferred).toHaveLength(12);
+    expect(dockerPreferred).toHaveLength(13);
     for (const tpl of dockerPreferred) {
       expect(tpl.runtimes.preferred).toBe('docker');
     }
@@ -91,6 +92,17 @@ describe('CatalogService & Built-in Game Templates', () => {
     expect(zomboid.steamStoreAppId).toBe(108600);
     expect(zomboid.ports.find((p) => p.key === 'rcon')?.internalOnly).toBe(true);
     expect(zomboid.resources).toMatchObject({ minRamGb: 6, recommendedRamGb: 10 });
+
+    const rimworld = catalog.getTemplate('rimworld-together')!;
+    expect(rimworld.runtimes.preferred).toBe('docker');
+    expect(rimworld.runtimes.docker?.image).toBe('ghcr.io/rimworld-together/rimworld-together:latest');
+    expect(rimworld.runtimes.native?.installer).toBe('download');
+    expect(rimworld.steamStoreAppId).toBe(294100);
+    expect(rimworld.ports).toHaveLength(1);
+    expect(rimworld.ports[0]).toMatchObject({ key: 'game', defaultPort: 25555, protocol: 'tcp', primary: true });
+    expect(rimworld.lifecycle).toMatchObject({ saveMethod: 'stdin', saveCommand: 'backup', stopCommand: 'quit' });
+    expect(rimworld.maintenance).toMatchObject({ broadcastCommand: 'broadcast {message}', playerCount: 'unsupported' });
+    expect(rimworld.configFiles).toHaveLength(8);
   });
 
   it('unifies minecraft, minecraft-curseforge, minecraft-modrinth, and minecraft-custom into a single deploy tile (Issues #14, #37)', () => {
@@ -100,13 +112,14 @@ describe('CatalogService & Built-in Game Templates', () => {
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
     const tiles = groupCatalogTemplates(catalog.listTemplates());
 
-    // 13 templates collapse cleanly into 10 deploy tiles
+    // 14 templates collapse cleanly into 11 deploy tiles
     expect(tiles.map((t) => t.key)).toEqual([
       'ark-survival-ascended',
       'factorio',
       'minecraft',
       'palworld',
       'project-zomboid',
+      'rimworld-together',
       'rust',
       'satisfactory',
       'v-rising',
@@ -557,6 +570,7 @@ maintenance:
       'valheim',
       'v-rising',
       'project-zomboid',
+      'rimworld-together',
     ]) {
       expect(
         legacyCatalog.getTemplate(id)?.steamStoreAppId,

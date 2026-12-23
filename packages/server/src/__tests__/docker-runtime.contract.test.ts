@@ -19,6 +19,7 @@ import {
   calculateDockerMemoryUsageBytes,
   computeDockerMinecraftHeapMb,
   DockerRuntimeAdapter,
+  prepareDockerContainerFiles,
 } from '../runtimes/docker-runtime.js';
 
 function makeDockerTemplate(): GameTemplate {
@@ -123,6 +124,7 @@ interface FakeDockerState {
   running: boolean;
   waitResolver: ((statusCode: number) => void) | null;
   logChunks: Buffer[];
+  attachedStdinWrites?: string[];
 }
 
 function encodeDockerMultiplexFrame(streamType: 1 | 2, text: string): Buffer {
@@ -306,6 +308,28 @@ async function startFakeDockerDaemon(state: FakeDockerState): Promise<{
     res.end(JSON.stringify({ message: `Unhandled fake docker route: ${method} ${pathname}` }));
   });
 
+  const openSockets = new Set<import('node:stream').Duplex>();
+  server.on('upgrade', (req, socket) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const pathname = url.pathname.replace(/^\/v\d+\.\d+/, '');
+    if (/^\/containers\/[^/]+\/attach$/.test(pathname)) {
+      openSockets.add(socket);
+      socket.once('close', () => openSockets.delete(socket));
+      socket.write(
+        'HTTP/1.1 101 UPGRADED\r\n' +
+          'Content-Type: application/vnd.docker.raw-stream\r\n' +
+          'Connection: Upgrade\r\n' +
+          'Upgrade: tcp\r\n\r\n'
+      );
+      socket.on('data', (chunk: Buffer) => {
+        state.attachedStdinWrites?.push(chunk.toString('utf8'));
+      });
+      socket.on('end', () => socket.destroy());
+    } else {
+      socket.destroy();
+    }
+  });
+
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
 
@@ -314,6 +338,7 @@ async function startFakeDockerDaemon(state: FakeDockerState): Promise<{
     close: () =>
       new Promise<void>((resolve) => {
         state.waitResolver?.(0);
+        for (const s of openSockets) s.destroy();
         server.close(() => resolve());
       }),
   };
@@ -706,5 +731,97 @@ describe('DockerRuntimeAdapter Contract Suite (Fake Docker Engine HTTP)', () => 
     );
     expect(nonMcEnv).toContain('MEMORY=8192M');
     expect(nonMcEnv).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(INIT|MAX)_MEMORY=/)]));
+  });
+
+  it('resolves RimWorld Together GHCR tags, syncs ServerConfig/PasswordConfig, and sends sanitized commands over Docker stdin', async () => {
+    const state: FakeDockerState = {
+      imagePresent: true,
+      existingContainerPresent: false,
+      existingContainerRunning: false,
+      createdPayload: null,
+      pulledImages: [],
+      startedIds: [],
+      stoppedIds: [],
+      removedIds: [],
+      running: true,
+      waitResolver: null,
+      logChunks: [],
+      attachedStdinWrites: [],
+    };
+    const daemon = await startFakeDockerDaemon(state);
+    try {
+      const adapter = new DockerRuntimeAdapter(new QueryService(), () => ({}), {
+        host: '127.0.0.1',
+        port: daemon.port,
+      });
+      const rwTemplate = GameTemplateSchema.parse({
+        ...makeDockerTemplate(),
+        id: 'rimworld-together',
+        name: 'RimWorld Together',
+        ports: [{ key: 'game', label: 'Game Port', defaultPort: 25555, protocol: 'tcp', primary: true }],
+        runtimes: {
+          preferred: 'docker',
+          docker: {
+            image: 'ghcr.io/rimworld-together/rimworld-together:latest',
+            volumes: [{ hostSubdir: 'data', containerPath: '/Data' }],
+            envTemplate: {},
+          },
+        },
+        lifecycle: {
+          bootGraceSeconds: 60,
+          gracefulStopTimeoutSeconds: 15,
+          saveMethod: 'stdin',
+          saveCommand: 'backup',
+          stopCommand: 'quit',
+        },
+        maintenance: { broadcastCommand: 'broadcast {message}', playerCount: 'unsupported' },
+      });
+
+      expect(adapter.resolveImage(makeInstance({ gameId: 'rimworld-together', config: { RIMWORLD_VERSION: '1.7' } }), rwTemplate)).toBe(
+        'ghcr.io/rimworld-together/rimworld-together:latest'
+      );
+      expect(adapter.resolveImage(makeInstance({ gameId: 'rimworld-together', config: { RIMWORLD_VERSION: '1.6' } }), rwTemplate)).toBe(
+        'ghcr.io/rimworld-together/rimworld-together:26.10.15.1'
+      );
+      expect(
+        adapter.resolveImage(
+          makeInstance({ gameId: 'rimworld-together', config: { SERVER_RELEASE_TAG: '26.11.21.1_(1)' } }),
+          rwTemplate
+        )
+      ).toBe('ghcr.io/rimworld-together/rimworld-together:26.11.21.1_-1-');
+
+      const instanceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-rwt-docker-'));
+      try {
+        const inst = makeInstance({
+          gameId: 'rimworld-together',
+          containerId: 'abcdef1234567890fedcba',
+          ports: { game: 25566 },
+          config: { SERVER_NAME: 'Docker Rim', SERVER_PASSWORD: 'testpass123' },
+        });
+        const logs: string[] = [];
+        prepareDockerContainerFiles(inst, rwTemplate, instanceDir, (l) => logs.push(l));
+
+        const serverCfg = JSON.parse(fs.readFileSync(path.join(instanceDir, 'data', 'Configs', 'ServerConfig.json'), 'utf8'));
+        const pwCfg = JSON.parse(fs.readFileSync(path.join(instanceDir, 'data', 'Configs', 'PasswordConfig.json'), 'utf8'));
+        expect(serverCfg.Port).toBe(25566);
+        expect(serverCfg.UseUPnP).toBe(false);
+        expect(serverCfg.EnableServerBrowser).toBe(false);
+        expect(pwCfg.Password).toBe('7E6E0C3079A08C5CC6036789B57E951F65F82383913BA1A49AE992544F1B4B6E');
+
+        state.createdPayload = { Image: 'ghcr.io/rimworld-together/rimworld-together:latest' };
+        const reply = await adapter.sendCommand(inst, rwTemplate, 'broadcast hello\r\nresetserver');
+        expect(reply).toBe('Command written to container stdin.');
+        await adapter.stop(inst, rwTemplate, (l) => logs.push(l));
+
+        const combined = (state.attachedStdinWrites ?? []).join('');
+        expect(combined).toContain('broadcast helloresetserver\n');
+        expect(combined).toContain('quit\n');
+        expect(state.stoppedIds).toContain('abcdef1234567890fedcba');
+      } finally {
+        fs.rmSync(instanceDir, { recursive: true, force: true });
+      }
+    } finally {
+      await daemon.close();
+    }
   });
 });
