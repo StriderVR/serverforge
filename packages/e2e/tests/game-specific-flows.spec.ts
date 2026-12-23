@@ -232,13 +232,13 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
     await page.getByRole('button', { name: /Game Settings/i }).click();
     await expect(page.locator('body')).toContainText(/Server Config/i);
     await page.getByRole('button', { name: /Chat Config/i }).click();
-    await page.getByLabel(/Message of the Day/i).fill('Welcome to the Rim!');
+    await page.locator('#schema-field-chat-config-MessageOfTheDay').fill('Welcome to the Rim!');
     await page.getByRole('button', { name: /Save Changes/i }).click();
-    await expect(page.locator('body')).toContainText(/Saved/i, { timeout: 10_000 });
+    await expect(page.locator('body')).toContainText(/Saved Chat Config/i, { timeout: 10_000 });
 
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('button', { name: /Game Settings/i }).click();
     await page.getByRole('button', { name: /Chat Config/i }).click();
-    await expect(page.getByLabel(/Message of the Day/i)).toHaveValue('Welcome to the Rim!');
+    await expect(page.locator('#schema-field-chat-config-MessageOfTheDay')).toHaveValue('Welcome to the Rim!');
   });
 });

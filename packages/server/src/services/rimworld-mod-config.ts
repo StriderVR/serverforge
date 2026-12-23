@@ -63,10 +63,7 @@ export function parseRimWorldDescriptionPackageId(description: string): string |
   return labelMatch?.[1]?.trim().toLowerCase() ?? null;
 }
 
-export function scanRimWorldWorkshopOnDisk(
-  serverDir: string,
-  workshopIds?: string[]
-): Map<string, RimWorldOnDiskMeta> {
+export function scanRimWorldWorkshopOnDisk(serverDir: string, workshopIds?: string[]): Map<string, RimWorldOnDiskMeta> {
   const result = new Map<string, RimWorldOnDiskMeta>();
   const contentRoot = path.join(serverDir, 'steamapps', 'workshop', 'content', String(RIMWORLD_WORKSHOP_APP_ID));
   if (!fs.existsSync(contentRoot)) return result;

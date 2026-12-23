@@ -3,13 +3,7 @@ import { z } from 'zod';
 export const RimWorldModPolicySchema = z.enum(['required', 'optional']);
 export type RimWorldModPolicy = z.infer<typeof RimWorldModPolicySchema>;
 
-export const RimWorldModResolutionSourceSchema = z.enum([
-  'builtin',
-  'about.xml',
-  'description',
-  'manual',
-  'missing',
-]);
+export const RimWorldModResolutionSourceSchema = z.enum(['builtin', 'about.xml', 'description', 'manual', 'missing']);
 export type RimWorldModResolutionSource = z.infer<typeof RimWorldModResolutionSourceSchema>;
 
 export const RimWorldWorkshopModEntrySchema = z.object({

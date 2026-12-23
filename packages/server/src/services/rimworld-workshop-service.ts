@@ -143,7 +143,9 @@ export class RimWorldWorkshopService {
       const chunk = unique.slice(i, i + 100);
       const params = new URLSearchParams();
       params.set('itemcount', String(chunk.length));
-      chunk.forEach((id, idx) => params.set(`publishedfileids[${idx}]`, id));
+      chunk.forEach((id, idx) => {
+        params.set(`publishedfileids[${idx}]`, id);
+      });
 
       const res = await this.fetchImpl(STEAM_GET_PUBLISHED_FILE_URL, {
         method: 'POST',
@@ -205,7 +207,9 @@ export class RimWorldWorkshopService {
     const isCollection = collection.exists;
     const targetIds = isCollection ? collection.childIds : [sourceId];
     const detailsMap = await this.fetchPublishedFileDetails(isCollection ? [sourceId, ...targetIds] : targetIds);
-    const diskMap = serverDir ? scanRimWorldWorkshopOnDisk(serverDir, targetIds) : new Map<string, RimWorldOnDiskMeta>();
+    const diskMap = serverDir
+      ? scanRimWorldWorkshopOnDisk(serverDir, targetIds)
+      : new Map<string, RimWorldOnDiskMeta>();
 
     const collectionDetail = isCollection ? detailsMap.get(sourceId) : undefined;
     const items: RimWorldWorkshopModEntry[] = [];
@@ -251,7 +255,9 @@ export class RimWorldWorkshopService {
       mods = storedManifest.mods.map((m) => ({ ...m }));
     } else if (onDiskConfig?.ModConfigs && onDiskConfig.ModConfigs.length > 0) {
       mods = onDiskConfig.ModConfigs.map((entry) => {
-        const pkgId = String(entry.ModID ?? '').trim().toLowerCase();
+        const pkgId = String(entry.ModID ?? '')
+          .trim()
+          .toLowerCase();
         const dlc = RIMWORLD_BUILTIN_DLCS.find((d) => d.packageId === pkgId);
         const essential = RIMWORLD_ESSENTIAL_MODS.find((e) => e.packageId === pkgId);
         return {
@@ -261,7 +267,9 @@ export class RimWorldWorkshopService {
           policy: entry.Type === 1 ? 'optional' : 'required',
           isBuiltin: Boolean(dlc?.essential || essential),
           previewUrl: null,
-          workshopUrl: essential ? `https://steamcommunity.com/sharedfiles/filedetails/?id=${essential.workshopId}` : null,
+          workshopUrl: essential
+            ? `https://steamcommunity.com/sharedfiles/filedetails/?id=${essential.workshopId}`
+            : null,
           fileSizeBytes: null,
           updatedAt: null,
           supportedVersions: [],
@@ -288,7 +296,9 @@ export class RimWorldWorkshopService {
 
     return {
       allowAllMods:
-        onDiskConfig?.AllowAllMods !== undefined ? Boolean(onDiskConfig.AllowAllMods) : Boolean(storedManifest?.allowAllMods),
+        onDiskConfig?.AllowAllMods !== undefined
+          ? Boolean(onDiskConfig.AllowAllMods)
+          : Boolean(storedManifest?.allowAllMods),
       enforceSettings:
         onDiskConfig?.EnforceSettings !== undefined
           ? Boolean(onDiskConfig.EnforceSettings)

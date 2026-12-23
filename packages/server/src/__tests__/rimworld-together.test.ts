@@ -103,8 +103,12 @@ describe('RimWorld Together helper, Workshop service & HTTP API integration', ()
       dockerTag: '26.11.21.1_-1-',
       dockerImage: 'ghcr.io/rimworld-together/rimworld-together:26.11.21.1_-1-',
     });
-    expect(() => resolveRimWorldTogetherRelease({ SERVER_RELEASE_TAG: '../bad' })).toThrow(/Invalid RimWorld Together/i);
-    expect(() => resolveRimWorldTogetherRelease({ SERVER_RELEASE_TAG: 'tag;rm -rf /' })).toThrow(/Invalid RimWorld Together/i);
+    expect(() => resolveRimWorldTogetherRelease({ SERVER_RELEASE_TAG: '../bad' })).toThrow(
+      /Invalid RimWorld Together/i
+    );
+    expect(() => resolveRimWorldTogetherRelease({ SERVER_RELEASE_TAG: 'tag;rm -rf /' })).toThrow(
+      /Invalid RimWorld Together/i
+    );
   });
 
   it('hashes passwords matching RTServer SHA-256 uppercase format and syncs configs cleanly', () => {
@@ -318,7 +322,13 @@ describe('RimWorld Together helper, Workshop service & HTTP API integration', ()
             response: {
               publishedfiledetails: [
                 { publishedfileid: '999999', result: 1, title: 'Colony Pack', consumer_app_id: 294100 },
-                { publishedfileid: '1508850027', result: 1, title: 'RimHUD', consumer_app_id: 294100, file_size: 420000 },
+                {
+                  publishedfileid: '1508850027',
+                  result: 1,
+                  title: 'RimHUD',
+                  consumer_app_id: 294100,
+                  file_size: 420000,
+                },
                 { publishedfileid: '111111', result: 1, title: 'Wrong Game Mod', consumer_app_id: 108600 },
               ],
             },
@@ -350,7 +360,11 @@ describe('RimWorld Together helper, Workshop service & HTTP API integration', ()
     apps.push(sf);
 
     // 401 unauthenticated
-    const unauth = await sf.app.inject({ method: 'POST', url: '/api/rimworld/workshop/resolve', payload: { input: '999999' } });
+    const unauth = await sf.app.inject({
+      method: 'POST',
+      url: '/api/rimworld/workshop/resolve',
+      payload: { input: '999999' },
+    });
     expect(unauth.statusCode).toBe(401);
 
     // Register & login
@@ -415,7 +429,9 @@ describe('RimWorld Together helper, Workshop service & HTTP API integration', ()
     });
 
     // Save enforced mod list -> writes Configs/ModConfig.json & persists STEAM_WORKSHOP_URL
-    const currentMods = (await sf.app.inject({ method: 'GET', url: `/api/instances/${inst.id}/rimworld/mods`, headers })).json();
+    const currentMods = (
+      await sf.app.inject({ method: 'GET', url: `/api/instances/${inst.id}/rimworld/mods`, headers })
+    ).json();
     expect(currentMods.mods.map((m: { packageId: string }) => m.packageId)).toEqual([
       'brrainz.harmony',
       'ludeon.rimworld',
@@ -432,7 +448,13 @@ describe('RimWorld Together helper, Workshop service & HTTP API integration', ()
         steamWorkshopUrl: 'https://steamcommunity.com/sharedfiles/filedetails/?id=999999',
         mods: [
           ...currentMods.mods,
-          { workshopId: '1508850027', packageId: 'jaxe.rimhud', name: 'RimHUD', policy: 'optional', source: 'about.xml' },
+          {
+            workshopId: '1508850027',
+            packageId: 'jaxe.rimhud',
+            name: 'RimHUD',
+            policy: 'optional',
+            source: 'about.xml',
+          },
         ],
       },
     });

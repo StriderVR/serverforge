@@ -115,7 +115,13 @@ export function RimWorldModsTab({ instanceId, isRunning, onChanged, onToast }: R
         prev.map((m) => {
           if (!m.workshopId || !res.resolved[m.workshopId]) return m;
           const info = res.resolved[m.workshopId];
-          return { ...m, packageId: info.packageId, name: info.name || m.name, supportedVersions: info.supportedVersions, source: 'about.xml' };
+          return {
+            ...m,
+            packageId: info.packageId,
+            name: info.name || m.name,
+            supportedVersions: info.supportedVersions,
+            source: 'about.xml',
+          };
         })
       );
       setDirty(true);
@@ -200,11 +206,25 @@ export function RimWorldModsTab({ instanceId, isRunning, onChanged, onToast }: R
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
             <label className="checkbox-row">
-              <input type="checkbox" checked={!allowAllMods} onChange={(e) => { setAllowAllMods(!e.target.checked); setDirty(true); }} />
+              <input
+                type="checkbox"
+                checked={!allowAllMods}
+                onChange={(e) => {
+                  setAllowAllMods(!e.target.checked);
+                  setDirty(true);
+                }}
+              />
               <span>Enforce Mod List (reject unlisted mods)</span>
             </label>
             <label className="checkbox-row">
-              <input type="checkbox" checked={enforceSettings} onChange={(e) => { setEnforceSettings(e.target.checked); setDirty(true); }} />
+              <input
+                type="checkbox"
+                checked={enforceSettings}
+                onChange={(e) => {
+                  setEnforceSettings(e.target.checked);
+                  setDirty(true);
+                }}
+              />
               <span>Enforce Mod Settings</span>
             </label>
           </div>
@@ -216,7 +236,10 @@ export function RimWorldModsTab({ instanceId, isRunning, onChanged, onToast }: R
               className="input"
               placeholder="https://steamcommunity.com/sharedfiles/filedetails/?id=..."
               value={steamWorkshopUrl}
-              onChange={(e) => { setSteamWorkshopUrl(e.target.value); setDirty(true); }}
+              onChange={(e) => {
+                setSteamWorkshopUrl(e.target.value);
+                setDirty(true);
+              }}
             />
           </div>
           <form onSubmit={(e) => void handleImportWorkshop(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -233,11 +256,26 @@ export function RimWorldModsTab({ instanceId, isRunning, onChanged, onToast }: R
             </button>
           </form>
           {missingWorkshopIds.length > 0 && (
-            <div className="alert alert-warning" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div
+              className="alert alert-warning"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <AlertTriangle size={15} /> {missingWorkshopIds.length} Workshop mod(s) are missing a RimWorld packageId.
+                <AlertTriangle size={15} /> {missingWorkshopIds.length} Workshop mod(s) are missing a RimWorld
+                packageId.
               </span>
-              <button type="button" className="btn btn-sm btn-primary" disabled={fetchingMissing} onClick={() => void handleFetchMissing()}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={fetchingMissing}
+                onClick={() => void handleFetchMissing()}
+              >
                 <Download size={13} /> {fetchingMissing ? 'Fetching...' : 'Fetch Missing Package IDs via SteamCMD'}
               </button>
             </div>
@@ -251,11 +289,21 @@ export function RimWorldModsTab({ instanceId, isRunning, onChanged, onToast }: R
         <div className="panel-header">
           <h3 style={{ margin: 0 }}>Configured Mods ({mods.length})</h3>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-primary btn-sm" disabled={saving || !dirty} onClick={() => void handleSave(false)}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={saving || !dirty}
+              onClick={() => void handleSave(false)}
+            >
               <Save size={13} /> {saving ? 'Saving...' : 'Save ModConfig.json'}
             </button>
             {isRunning && (
-              <button type="button" className="btn btn-sm" disabled={saving || !dirty} onClick={() => void handleSave(true)}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={saving || !dirty}
+                onClick={() => void handleSave(true)}
+              >
                 <RotateCw size={13} /> Save &amp; Restart
               </button>
             )}
@@ -265,9 +313,18 @@ export function RimWorldModsTab({ instanceId, isRunning, onChanged, onToast }: R
           <RimWorldModList
             mods={mods}
             previewJson={modConfigPreview}
-            onChangePolicy={(idx, policy) => { setMods((prev) => prev.map((m, i) => (i === idx ? { ...m, policy } : m))); setDirty(true); }}
-            onChangePackageId={(idx, packageId) => { setMods((prev) => prev.map((m, i) => (i === idx ? { ...m, packageId, source: 'manual' } : m))); setDirty(true); }}
-            onRemove={(idx) => { setMods((prev) => prev.filter((_, i) => i !== idx)); setDirty(true); }}
+            onChangePolicy={(idx, policy) => {
+              setMods((prev) => prev.map((m, i) => (i === idx ? { ...m, policy } : m)));
+              setDirty(true);
+            }}
+            onChangePackageId={(idx, packageId) => {
+              setMods((prev) => prev.map((m, i) => (i === idx ? { ...m, packageId, source: 'manual' } : m)));
+              setDirty(true);
+            }}
+            onRemove={(idx) => {
+              setMods((prev) => prev.filter((_, i) => i !== idx));
+              setDirty(true);
+            }}
           />
         </div>
       </section>

@@ -81,9 +81,21 @@ export function resolveRimWorldTogetherRelease(
   }
 
   if (rimworldVersion === '1.6') {
-    return { channel: '1.6', rimworldVersion: '1.6', githubTag: RIMWORLD_TOGETHER_LEGACY_16_TAG, dockerTag: RIMWORLD_TOGETHER_LEGACY_16_TAG, dockerImage: `${RIMWORLD_TOGETHER_DOCKER_IMAGE}:${RIMWORLD_TOGETHER_LEGACY_16_TAG}` };
+    return {
+      channel: '1.6',
+      rimworldVersion: '1.6',
+      githubTag: RIMWORLD_TOGETHER_LEGACY_16_TAG,
+      dockerTag: RIMWORLD_TOGETHER_LEGACY_16_TAG,
+      dockerImage: `${RIMWORLD_TOGETHER_DOCKER_IMAGE}:${RIMWORLD_TOGETHER_LEGACY_16_TAG}`,
+    };
   }
-  return { channel: '1.7', rimworldVersion: '1.7', githubTag: 'latest', dockerTag: 'latest', dockerImage: `${RIMWORLD_TOGETHER_DOCKER_IMAGE}:latest` };
+  return {
+    channel: '1.7',
+    rimworldVersion: '1.7',
+    githubTag: 'latest',
+    dockerTag: 'latest',
+    dockerImage: `${RIMWORLD_TOGETHER_DOCKER_IMAGE}:latest`,
+  };
 }
 
 /** Computes RTServer's PasswordConfig.json hash: uppercase hex SHA-256 of UTF-8 input, or "" when blank. */
@@ -162,8 +174,11 @@ export function syncRimWorldTogetherConfigs(
     Verbosity: 0,
     EnableServerTelemetry: true,
     ...existing,
-    Name: String(instance.config.SERVER_NAME ?? instance.name ?? 'ServerForge RimWorld').trim() || 'ServerForge RimWorld',
-    Description: String(instance.config.SERVER_DESCRIPTION ?? existing.Description ?? 'Hosted on demand via ServerForge'),
+    Name:
+      String(instance.config.SERVER_NAME ?? instance.name ?? 'ServerForge RimWorld').trim() || 'ServerForge RimWorld',
+    Description: String(
+      instance.config.SERVER_DESCRIPTION ?? existing.Description ?? 'Hosted on demand via ServerForge'
+    ),
     DiscordURL: String(instance.config.DISCORD_URL ?? existing.DiscordURL ?? '').trim(),
     SteamWorkshopURL: String(instance.config.STEAM_WORKSHOP_URL ?? existing.SteamWorkshopURL ?? '').trim(),
     IP: '0.0.0.0',
@@ -230,7 +245,9 @@ export async function installRimWorldTogetherNative(
   const onLog = options.onLog ?? (() => {});
 
   const effectiveConfig =
-    options.overrideTag !== undefined ? { ...instance.config, SERVER_RELEASE_TAG: options.overrideTag } : instance.config;
+    options.overrideTag !== undefined
+      ? { ...instance.config, SERVER_RELEASE_TAG: options.overrideTag }
+      : instance.config;
   const release = resolveRimWorldTogetherRelease(effectiveConfig);
   const exeName = platform === 'win32' ? 'RTServer.exe' : 'RTServer';
   const exePath = path.join(serverDir, exeName);
@@ -287,7 +304,10 @@ export async function installRimWorldTogetherNative(
 }
 
 function isLegacy16Tag(tag: string): boolean {
-  const parts = tag.split(/[^0-9]+/).filter(Boolean).map(Number);
+  const parts = tag
+    .split(/[^0-9]+/)
+    .filter(Boolean)
+    .map(Number);
   const cutoff = [26, 10, 15, 1];
   for (let i = 0; i < Math.min(parts.length, cutoff.length); i++) {
     if (parts[i] < cutoff[i]) return true;
@@ -343,7 +363,9 @@ export async function checkRimWorldTogetherUpdate(
       prerelease?: boolean;
       published_at?: string;
     }>;
-    const usable = rawList.filter((r) => !r.draft && !r.prerelease && typeof r.tag_name === 'string' && r.tag_name.trim());
+    const usable = rawList.filter(
+      (r) => !r.draft && !r.prerelease && typeof r.tag_name === 'string' && r.tag_name.trim()
+    );
     const filtered =
       release.rimworldVersion === '1.7' && release.channel !== 'custom'
         ? usable.filter((r) => !isLegacy16Tag(r.tag_name!))
@@ -357,7 +379,12 @@ export async function checkRimWorldTogetherUpdate(
 
     const availableVersions: InstanceUpdateOption[] = candidates.slice(0, 12).map((r) => {
       const tag = r.tag_name!.trim();
-      return { id: tag, label: r.name?.trim() || tag, date: r.published_at ?? '', gameVersions: [isLegacy16Tag(tag) ? '1.6' : '1.7'] };
+      return {
+        id: tag,
+        label: r.name?.trim() || tag,
+        date: r.published_at ?? '',
+        gameVersions: [isLegacy16Tag(tag) ? '1.6' : '1.7'],
+      };
     });
 
     return {
