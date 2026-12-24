@@ -56,7 +56,9 @@ test.describe('Two-Step One-Click Deploy Gallery & Compact Catalog Filters E2E',
     await expect(gallery.getByText('Minecraft', { exact: true })).toBeVisible();
 
     await runtimeSelect.selectOption('native');
-    await expect(gallery.getByRole('option').first()).toBeVisible();
+    await expect(
+      gallery.getByRole('listbox', { name: 'Available game templates' }).getByRole('option').first()
+    ).toBeVisible();
     await gallery.getByRole('button', { name: /Reset filters/i }).click();
 
     // 3. Pin Valheim, switch to List view, toggle Art off, and verify persistence across reload
