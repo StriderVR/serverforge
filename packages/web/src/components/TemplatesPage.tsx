@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, FileCode2, Plus, Search, Trash2 } from 'lucide-react';
+import { CheckCircle2, FileCode2, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { resolveTemplateGenres, type GameTemplate } from '@serverforge/shared';
 import { api } from '../api';
 import type { ConfirmDialogOptions } from './ConfirmModal';
+import { CatalogFilterBar } from './deploy/CatalogFilterBar';
+import { buildGenreOptions, filterCatalogTemplates, type RuntimeFilter } from './deploy/catalog-filter-utils';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import type { PushToastFn } from './ToastStack';
 
@@ -70,42 +72,38 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
   const [status, setStatus] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [genreFilter, setGenreFilter] = useState<string>('all');
+  const [runtimeFilter, setRuntimeFilter] = useState<RuntimeFilter>('all');
   const [showBoxArt] = useShowBoxArt();
 
-  const genrePills = useMemo(() => {
-    const counts = new Map<string, number>();
-    let customCount = 0;
-    for (const tpl of catalog) {
-      if (tpl.isCustom) customCount += 1;
-      for (const genre of resolveTemplateGenres(tpl)) {
-        counts.set(genre, (counts.get(genre) ?? 0) + 1);
-      }
-    }
-    const sorted = Array.from(counts.entries())
-      .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])))
-      .map(([label, count]) => ({ id: label, label, count }));
-    if (customCount > 0) {
-      sorted.push({ id: '__custom__', label: 'Custom', count: customCount });
-    }
-    return [{ id: 'all', label: 'All', count: catalog.length }, ...sorted];
-  }, [catalog]);
+  const genreOptions = useMemo(
+    () =>
+      buildGenreOptions(
+        catalog.map((tpl) => ({
+          genres: resolveTemplateGenres(tpl),
+          isCustom: tpl.isCustom,
+        }))
+      ),
+    [catalog]
+  );
 
-  const filteredCatalog = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return catalog.filter((tpl) => {
-      const genres = resolveTemplateGenres(tpl);
-      if (categoryFilter === '__custom__') {
-        if (!tpl.isCustom) return false;
-      } else if (categoryFilter !== 'all') {
-        if (!genres.includes(categoryFilter)) return false;
-      }
-      if (!q) return true;
-      return `${tpl.name} ${tpl.id} ${tpl.description} ${genres.join(' ')} ${tpl.isCustom ? 'custom' : ''}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [catalog, searchQuery, categoryFilter]);
+  const filteredCatalog = useMemo(
+    () =>
+      filterCatalogTemplates(catalog, {
+        search: searchQuery,
+        genre: genreFilter,
+        runtime: runtimeFilter,
+      }),
+    [catalog, searchQuery, genreFilter, runtimeFilter]
+  );
+
+  const hasActiveFilters = Boolean(searchQuery.trim() || genreFilter !== 'all' || runtimeFilter !== 'all');
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setGenreFilter('all');
+    setRuntimeFilter('all');
+  };
 
   const handleInspect = async (id: string) => {
     try {
@@ -184,32 +182,25 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
             <h2>
               Installed Catalog ({filteredCatalog.length}/{catalog.length})
             </h2>
+            {hasActiveFilters && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+                <RotateCcw size={13} />
+                Reset
+              </button>
+            )}
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div className="deploy-search-row">
-              <div className="deploy-search-box" style={{ flex: 1 }}>
-                <Search size={14} className="deploy-search-icon" />
-                <input
-                  type="text"
-                  className="input deploy-search-input"
-                  placeholder="Filter templates..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="filter-pills" role="group" aria-label="Filter templates by genre">
-              {genrePills.map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  className={`filter-pill ${categoryFilter === pill.id ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(pill.id)}
-                >
-                  {pill.label} ({pill.count})
-                </button>
-              ))}
-            </div>
+            <CatalogFilterBar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder="Filter templates..."
+              genreFilter={genreFilter}
+              onGenreChange={setGenreFilter}
+              genreOptions={genreOptions}
+              totalCount={catalog.length}
+              runtimeFilter={runtimeFilter}
+              onRuntimeChange={setRuntimeFilter}
+            />
 
             {filteredCatalog.map((tpl) => (
               <div
@@ -257,8 +248,22 @@ export function TemplatesPage({ catalog, onRefreshCatalog, onConfirm, onToast }:
             ))}
 
             {filteredCatalog.length === 0 && (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '12px 4px' }}>
-                No templates match your filter.
+              <div
+                style={{
+                  fontSize: 13,
+                  color: 'var(--text-muted)',
+                  padding: '12px 4px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <span>No templates match your filter.</span>
+                {hasActiveFilters && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+                    Reset
+                  </button>
+                )}
               </div>
             )}
 

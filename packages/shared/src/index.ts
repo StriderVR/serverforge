@@ -1,3 +1,4 @@
+export * from './catalog-filters.js';
 export * from './changelog.js';
 export * from './connect-guide.js';
 export * from './schemas/config-file.js';

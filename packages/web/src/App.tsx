@@ -76,9 +76,18 @@ const WHATS_NEW_STORAGE_KEY = 'sf_last_seen_release';
 
 interface ParsedRoute {
   view: NavView;
+  deployGameKey: string | null;
   instanceId: string | null;
   instanceTab: InstanceTabId;
   settingsTab: SettingsTabId;
+}
+
+function safeDecodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
 function parseHashRoute(): ParsedRoute {
@@ -86,14 +95,38 @@ function parseHashRoute(): ParsedRoute {
   const parts = raw.split('/').filter(Boolean);
   const head = parts[0];
 
-  if (head === 'deploy') return { view: 'deploy', instanceId: null, instanceTab: 'console', settingsTab: 'general' };
-  if (head === 'import') return { view: 'import', instanceId: null, instanceTab: 'console', settingsTab: 'general' };
-  if (head === 'templates')
-    return { view: 'templates', instanceId: null, instanceTab: 'console', settingsTab: 'general' };
+  if (head === 'deploy') {
+    return {
+      view: 'deploy',
+      deployGameKey: parts[1] ? safeDecodeSegment(parts[1]) : null,
+      instanceId: null,
+      instanceTab: 'console',
+      settingsTab: 'general',
+    };
+  }
+  if (head === 'import') {
+    return {
+      view: 'import',
+      deployGameKey: null,
+      instanceId: null,
+      instanceTab: 'console',
+      settingsTab: 'general',
+    };
+  }
+  if (head === 'templates') {
+    return {
+      view: 'templates',
+      deployGameKey: null,
+      instanceId: null,
+      instanceTab: 'console',
+      settingsTab: 'general',
+    };
+  }
   if (head === 'settings') {
     const sub = parts[1] as SettingsTabId | undefined;
     return {
       view: 'settings',
+      deployGameKey: null,
       instanceId: null,
       instanceTab: 'console',
       settingsTab: sub && VALID_SETTINGS_TABS.has(sub) ? sub : 'general',
@@ -103,16 +136,19 @@ function parseHashRoute(): ParsedRoute {
     const sub = parts[2] as InstanceTabId | undefined;
     return {
       view: 'detail',
-      instanceId: decodeURIComponent(parts[1]),
+      deployGameKey: null,
+      instanceId: safeDecodeSegment(parts[1]),
       instanceTab: sub && VALID_INSTANCE_TABS.has(sub) ? sub : 'console',
       settingsTab: 'general',
     };
   }
-  return { view: 'overview', instanceId: null, instanceTab: 'console', settingsTab: 'general' };
+  return { view: 'overview', deployGameKey: null, instanceId: null, instanceTab: 'console', settingsTab: 'general' };
 }
 
 function buildHashRoute(route: ParsedRoute): string {
-  if (route.view === 'deploy') return '#deploy';
+  if (route.view === 'deploy') {
+    return route.deployGameKey ? `#deploy/${encodeURIComponent(route.deployGameKey)}` : '#deploy';
+  }
   if (route.view === 'import') return '#import';
   if (route.view === 'templates') return '#templates';
   if (route.view === 'settings') return `#settings/${route.settingsTab}`;
@@ -126,6 +162,7 @@ export function App() {
   const initialRoute = parseHashRoute();
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [view, setView] = useState<NavView>(initialRoute.view);
+  const [deployGameKey, setDeployGameKey] = useState<string | null>(initialRoute.deployGameKey);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(initialRoute.instanceId);
   const [instanceTab, setInstanceTab] = useState<InstanceTabId>(initialRoute.instanceTab);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>(initialRoute.settingsTab);
@@ -219,22 +256,55 @@ export function App() {
 
   // Sync navigation state to URL hash so page refreshes keep the active view & tab
   useEffect(() => {
-    const targetHash = buildHashRoute({ view, instanceId: selectedInstanceId, instanceTab, settingsTab });
+    const targetHash = buildHashRoute({
+      view,
+      deployGameKey,
+      instanceId: selectedInstanceId,
+      instanceTab,
+      settingsTab,
+    });
     if (window.location.hash !== targetHash) {
       window.history.replaceState(null, '', targetHash);
     }
-  }, [view, selectedInstanceId, instanceTab, settingsTab]);
+  }, [view, deployGameKey, selectedInstanceId, instanceTab, settingsTab]);
 
   useEffect(() => {
-    const onHashChange = () => {
+    const onRouteChange = () => {
       const parsed = parseHashRoute();
       setView(parsed.view);
+      setDeployGameKey(parsed.deployGameKey);
       setSelectedInstanceId(parsed.instanceId);
       setInstanceTab(parsed.instanceTab);
       setSettingsTab(parsed.settingsTab);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('hashchange', onRouteChange);
+    window.addEventListener('popstate', onRouteChange);
+    return () => {
+      window.removeEventListener('hashchange', onRouteChange);
+      window.removeEventListener('popstate', onRouteChange);
+    };
+  }, []);
+
+  const openDeployGallery = useCallback(() => {
+    if (view === 'deploy' && deployGameKey !== null) {
+      window.history.pushState(null, '', '#deploy');
+    }
+    setDeployGameKey(null);
+    setView('deploy');
+  }, [view, deployGameKey]);
+
+  const openDeployGame = useCallback((tileKey: string) => {
+    const targetHash = `#deploy/${encodeURIComponent(tileKey)}`;
+    if (window.location.hash !== targetHash) {
+      window.history.pushState(null, '', targetHash);
+    }
+    setDeployGameKey(tileKey);
+    setView('deploy');
+  }, []);
+
+  const switchDeployGame = useCallback((tileKey: string) => {
+    setDeployGameKey(tileKey);
+    setView('deploy');
   }, []);
 
   const checkAuth = useCallback(async () => {
@@ -509,7 +579,7 @@ export function App() {
           <button
             className={`nav-item ${view === 'deploy' ? 'active' : ''}`}
             onClick={() => {
-              setView('deploy');
+              openDeployGallery();
               setMobileNavOpen(false);
             }}
           >
@@ -697,7 +767,7 @@ export function App() {
             catalog={catalog}
             onRefresh={() => void refreshData()}
             onSelectInstance={(id) => openInstance(id, false)}
-            onGoToDeploy={() => setView('deploy')}
+            onGoToDeploy={openDeployGallery}
             onStartReconnecting={(label, expectedVersion) => setReconnectingState({ label, expectedVersion })}
             onConfirm={requestConfirm}
             onToast={pushToast}
@@ -708,6 +778,10 @@ export function App() {
           <DeployPage
             catalog={catalog}
             metrics={metrics}
+            selectedTileKey={deployGameKey}
+            onOpenGame={openDeployGame}
+            onSwitchGame={switchDeployGame}
+            onBackToGallery={openDeployGallery}
             onDeployed={(id, autoBoot) => {
               void refreshData();
               openInstance(id, Boolean(autoBoot));

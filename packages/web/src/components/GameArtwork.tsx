@@ -60,7 +60,7 @@ export interface GameArtworkProps {
   accentColor?: string;
   boxArtUrl?: string;
   steamStoreAppId?: number;
-  size?: 'sm' | 'md' | 'hero';
+  size?: 'sm' | 'md' | 'card' | 'hero';
   className?: string;
 }
 
