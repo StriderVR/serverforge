@@ -30,6 +30,7 @@ import { resolveRimWorldTogetherRelease, syncRimWorldTogetherConfigs } from './r
 import { validateValheimPassword, writeVRisingSettingsJson } from './steamcmd-helper.js';
 import { resolveVintageStoryReleaseSpec, syncVintageStoryServerConfig } from './vintage-story-helper.js';
 import { prepareWave1DockerFiles } from './wave1-games-helper.js';
+import { prepareWave2DockerFiles } from './wave2-games-helper.js';
 
 export { computeDockerMinecraftHeapMb };
 
@@ -167,6 +168,9 @@ export function prepareDockerContainerFiles(
   }
 
   if (prepareWave1DockerFiles(template.id, instanceDir, instance, onLog)) {
+    return;
+  }
+  if (prepareWave2DockerFiles(template.id, instanceDir, instance, onLog)) {
     return;
   }
 

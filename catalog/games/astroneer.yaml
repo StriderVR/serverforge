@@ -1,0 +1,145 @@
+id: astroneer
+name: "ASTRONEER"
+shortName: "ASTRONEER"
+category: sandbox
+description: "Windows-native ASTRONEER dedicated server via SteamCMD with automated Engine.ini encryption and AstroServerSettings.ini management."
+accentColor: "#06b6d4"
+steamStoreAppId: 361420
+joinHint: "Dedicated Servers -> Add Dedicated Server -> {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Set your host's Public IPv4 Address in Server Configuration if inviting external WAN friends."
+  - "Launch ASTRONEER, open the Dedicated Servers tab (globe icon), and click Add Dedicated Server."
+  - "Enter {address} and a friendly nickname, then save and join."
+networkNotes:
+  - "Forward the ASTRONEER Game UDP port (default 8777) externally for WAN players."
+  - "ASTRONEER validates PublicIP in AstroServerSettings.ini — leave blank for LAN-only play, or set your WAN IPv4 address for internet joins."
+resources:
+  minRamGb: 2
+  recommendedRamGb: 4
+  minDiskGb: 8
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 8777
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 8787
+    notes: "Primary ASTRONEER gameplay UDP port."
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 728470
+    executableWindows: "AstroServer.exe"
+    argsTemplate: "-log"
+    saveSubdir: "Astro/Saved"
+    envTemplate: {}
+query:
+  protocol: none
+  portKey: game
+lifecycle:
+  bootGraceSeconds: 120
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Astroneer"
+    required: true
+  - key: PUBLIC_IP
+    label: "Public IPv4 Address (optional — required for external WAN join)"
+    type: string
+    default: ""
+    required: false
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 8
+  - key: OWNER_NAME
+    label: "Owner Steam Name (optional)"
+    type: string
+    default: ""
+    required: false
+  - key: OWNER_GUID
+    label: "Owner Steam64 ID / GUID (optional)"
+    type: string
+    default: ""
+    required: false
+  - key: SERVER_PASSWORD
+    label: "Server Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: AUTO_SAVE_INTERVAL
+    label: "Auto-Save Interval (seconds)"
+    type: number
+    default: 900
+    min: 60
+    max: 7200
+  - key: DISABLE_ENCRYPTION
+    label: "Disable Transport Encryption (LAN / self-hosted)"
+    type: boolean
+    default: false
+configFiles:
+  - id: astro-server-settings
+    label: "AstroServerSettings.ini"
+    path: "Astro/Saved/Config/WindowsServer/AstroServerSettings.ini"
+    format: unreal-ini
+    description: "ASTRONEER dedicated server identity, PublicIP, and save settings."
+    fields:
+      - key: "[/Script/Astro.AstroServerSettings]ServerName"
+        label: "Server Name"
+        type: string
+        category: "Server"
+        default: "ServerForge Astroneer"
+      - key: "[/Script/Astro.AstroServerSettings]PublicIP"
+        label: "Public IPv4 Address"
+        type: string
+        category: "Network"
+        default: ""
+      - key: "[/Script/Astro.AstroServerSettings]Port"
+        label: "Game Port"
+        type: number
+        category: "Network"
+        bindSystem: "ports.game"
+      - key: "[/Script/Astro.AstroServerSettings]MaximumPlayerCount"
+        label: "Max Players"
+        type: number
+        category: "Server"
+        default: 8
+        min: 1
+        max: 8
+      - key: "[/Script/Astro.AstroServerSettings]AutoSaveGameInterval"
+        label: "Auto-Save Interval (seconds)"
+        type: number
+        category: "Saves"
+        default: 900
+        min: 60
+        max: 7200
+      - key: "[/Script/Astro.AstroServerSettings]OwnerName"
+        label: "Owner Name"
+        type: string
+        category: "Admin"
+        default: ""
+      - key: "[/Script/Astro.AstroServerSettings]OwnerGuid"
+        label: "Owner GUID"
+        type: string
+        category: "Admin"
+        default: ""
+      - key: "[/Script/Astro.AstroServerSettings]EnableAutoRestart"
+        label: "Enable Auto Restart"
+        type: boolean
+        category: "Lifecycle"
+        default: false
+      - key: "[/Script/Astro.AstroServerSettings]DenyUnlistedPlayers"
+        label: "Whitelist Only (Deny Unlisted Players)"
+        type: boolean
+        category: "Admin"
+        default: false

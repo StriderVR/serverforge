@@ -1,0 +1,119 @@
+id: astro-colony
+name: "Astro Colony"
+shortName: "Astro Colony"
+category: automation
+description: "Space factory automation dedicated server. Runs natively on Windows via SteamCMD with Unreal Engine ServerSettings.ini management."
+accentColor: "#38bdf8"
+steamStoreAppId: 1614550
+joinHint: "Multiplayer -> Join Server -> Direct Connect {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Astro Colony and open Multiplayer -> Join Server."
+  - "Choose Direct Connect and enter {address} (or search for your server name in the browser)."
+  - "Enter the server password if one is configured."
+networkNotes:
+  - "Astro Colony requires both the Game UDP port (default 7777) and Steam Query UDP port (default 27015) forwarded externally."
+  - "Shares default port 7777 with Satisfactory and ARK — ServerForge auto-offsets conflicting ports (or use 7797/27035)."
+resources:
+  minRamGb: 3
+  recommendedRamGb: 6
+  minDiskGb: 10
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 7777
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 7797
+    notes: "Primary gameplay UDP port. Use 7797 if 7777 is already used by Satisfactory or ARK."
+  - key: query
+    label: "Steam Query Port"
+    defaultPort: 27015
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 27035
+    notes: "Steam A2S query UDP port for server browser listing and player count."
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 2662210
+    executableWindows: "AstroColony/Binaries/Win64/AstroColonyServer-Win64-Shipping.exe"
+    argsTemplate: "-Port={{PORT_GAME}} -QueryPort={{PORT_QUERY}} -log"
+    saveSubdir: "AstroColony/Saved"
+    envTemplate: {}
+query:
+  protocol: a2s
+  portKey: query
+lifecycle:
+  bootGraceSeconds: 180
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Astro Colony"
+    required: true
+  - key: WORLD_NAME
+    label: "World Name"
+    type: string
+    default: "Universe"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 32
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: ADMIN_PASSWORD
+    label: "Admin Password"
+    type: secret
+    autoGenerate: true
+    required: true
+  - key: SEED
+    label: "Universe Seed"
+    type: number
+    default: 1000
+configFiles:
+  - id: server-settings
+    label: "ServerSettings.ini"
+    path: "AstroColony/Saved/Config/WindowsServer/ServerSettings.ini"
+    format: unreal-ini
+    description: "Astro Colony dedicated server INI configuration."
+    fields:
+      - key: "[/Script/AstroColony.EHServerSettings]ServerName"
+        label: "Server Name"
+        type: string
+        category: "Server"
+        default: "ServerForge Astro Colony"
+      - key: "[/Script/AstroColony.EHServerSettings]MaxPlayers"
+        label: "Max Players"
+        type: number
+        category: "Server"
+        default: 8
+        min: 1
+        max: 32
+      - key: "[/Script/AstroColony.EHServerSettings]ShouldAdvertise"
+        label: "Advertise on Server Browser"
+        type: boolean
+        category: "Server"
+        default: true
+      - key: "[/Script/AstroColony.EHServerSettings]Port"
+        label: "Game Port"
+        type: number
+        category: "Network"
+        bindSystem: "ports.game"
+      - key: "[/Script/AstroColony.EHServerSettings]QueryPort"
+        label: "Query Port"
+        type: number
+        category: "Network"
+        bindSystem: "ports.query"

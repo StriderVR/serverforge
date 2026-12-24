@@ -1,0 +1,184 @@
+id: dont-starve-together
+name: "Don't Starve Together"
+shortName: "DST"
+category: survival
+description: "Don't Starve Together dedicated server with Master/Caves shard ports, Klei cluster token management, and Steam Workshop mod support."
+accentColor: "#f59e0b"
+steamStoreAppId: 322330
+joinHint: "Browse Games -> Search '{{SERVER_NAME}}' (or c_connect(\"{{HOST}}\", {{PORT_GAME}}))"
+connectSteps:
+  - "Ensure your Klei Cluster Token is set in Server Configuration (generate one free at accounts.klei.com)."
+  - "Launch Don't Starve Together -> Browse Games and search for your server name."
+  - "Or open the in-game console (~) and run: c_connect(\"{host}\", {port})"
+networkNotes:
+  - "Forward both the Master Shard UDP port (default 10999) and Caves Shard UDP port (default 10998) for external WAN players."
+  - "A free Klei cluster_token.txt from accounts.klei.com is required to authenticate public or LAN-listed clusters."
+resources:
+  minRamGb: 2
+  recommendedRamGb: 4
+  minDiskGb: 6
+ports:
+  - key: game
+    label: "Master Shard Port"
+    defaultPort: 10999
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 11009
+    notes: "Primary Don't Starve Together Master shard UDP port."
+  - key: caves
+    label: "Caves Shard Port"
+    defaultPort: 10998
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 11008
+    notes: "Secondary Caves shard UDP port."
+runtimes:
+  preferred: docker
+  native:
+    installer: steamcmd
+    steamAppId: 343050
+    steamWorkshopAppId: 322330
+    workshopModSubdir: "mods"
+    executableWindows: "bin/dontstarve_dedicated_server_nullrenderer.exe"
+    executableLinux: "bin/dontstarve_dedicated_server_nullrenderer"
+    argsTemplate: "-conf_dir DoNotStarveTogether -cluster Cluster_1 -shard Master"
+    saveSubdir: "DoNotStarveTogether"
+    envTemplate: {}
+  docker:
+    image: "jamesits/dst-server:latest"
+    volumes:
+      - hostSubdir: "dst"
+        containerPath: "/data"
+    envTemplate:
+      DST_CLUSTER_NAME: "Cluster_1"
+      DST_SERVER_PORT: "{{PORT_GAME}}"
+      DST_CAVES_PORT: "{{PORT_CAVES}}"
+query:
+  protocol: none
+  portKey: game
+lifecycle:
+  bootGraceSeconds: 120
+  gracefulStopTimeoutSeconds: 45
+  saveMethod: stdin
+  saveCommand: "c_save()"
+  stopCommand: "c_shutdown(true)"
+maintenance:
+  broadcastCommand: 'c_announce("{message}")'
+  playerCount: unsupported
+configFields:
+  - key: SERVER_NAME
+    label: "Cluster Name"
+    type: string
+    default: "ServerForge DST"
+    required: true
+  - key: SERVER_DESCRIPTION
+    label: "Cluster Description"
+    type: string
+    default: "Hosted with ServerForge"
+  - key: CLUSTER_TOKEN
+    label: "Klei Cluster Token (cluster_token.txt)"
+    type: secret
+    default: ""
+    required: false
+  - key: GAME_MODE
+    label: "Game Mode"
+    type: select
+    default: "survival"
+    options:
+      - "survival"
+      - "endless"
+      - "wilderness"
+  - key: CLUSTER_INTENTION
+    label: "Cluster Intention"
+    type: select
+    default: "cooperative"
+    options:
+      - "cooperative"
+      - "social"
+      - "competitive"
+      - "madness"
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 6
+    min: 1
+    max: 64
+  - key: PVP
+    label: "Enable PvP"
+    type: boolean
+    default: false
+  - key: SERVER_PASSWORD
+    label: "Cluster Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: WORKSHOP_MOD_IDS
+    label: "Steam Workshop Mod IDs (comma-separated)"
+    type: string
+    default: ""
+configFiles:
+  - id: cluster-ini
+    label: "cluster.ini"
+    path: "DoNotStarveTogether/Cluster_1/cluster.ini"
+    format: ini
+    description: "Don't Starve Together cluster gameplay and network configuration."
+    fields:
+      - key: "[GAMEPLAY]game_mode"
+        label: "Game Mode"
+        type: select
+        category: "Gameplay"
+        default: "survival"
+        options:
+          - value: "survival"
+            label: "Survival"
+          - value: "endless"
+            label: "Endless"
+          - value: "wilderness"
+            label: "Wilderness"
+      - key: "[GAMEPLAY]max_players"
+        label: "Max Players"
+        type: number
+        category: "Gameplay"
+        default: 6
+        min: 1
+        max: 64
+      - key: "[GAMEPLAY]pvp"
+        label: "Enable PvP"
+        type: boolean
+        category: "Gameplay"
+        default: false
+      - key: "[GAMEPLAY]pause_when_empty"
+        label: "Pause When Empty"
+        type: boolean
+        category: "Gameplay"
+        default: true
+      - key: "[NETWORK]cluster_name"
+        label: "Cluster Name"
+        type: string
+        category: "Network"
+        default: "ServerForge DST"
+      - key: "[NETWORK]cluster_description"
+        label: "Cluster Description"
+        type: string
+        category: "Network"
+        default: "Hosted with ServerForge"
+      - key: "[NETWORK]cluster_intention"
+        label: "Cluster Intention"
+        type: select
+        category: "Network"
+        default: "cooperative"
+        options:
+          - value: "cooperative"
+            label: "Cooperative"
+          - value: "social"
+            label: "Social"
+          - value: "competitive"
+            label: "Competitive"
+          - value: "madness"
+            label: "Madness"
+      - key: "[NETWORK]cluster_password"
+        label: "Cluster Password"
+        type: secret
+        category: "Network"
+        default: ""

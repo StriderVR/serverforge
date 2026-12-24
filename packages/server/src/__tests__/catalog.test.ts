@@ -33,10 +33,17 @@ describe('CatalogService & Built-in Game Templates', () => {
 
     expect(ids).toEqual([
       'ark-survival-ascended',
+      'ark-survival-evolved',
+      'astro-colony',
+      'astroneer',
+      'barotrauma',
+      'colony-survival',
       'core-keeper',
+      'dont-starve-together',
       'eco',
       'enshrouded',
       'factorio',
+      'icarus',
       'minecraft',
       'minecraft-curseforge',
       'minecraft-custom',
@@ -48,6 +55,8 @@ describe('CatalogService & Built-in Game Templates', () => {
       'rust',
       'satisfactory',
       'sons-of-the-forest',
+      'space-engineers',
+      'starbound',
       'terraria',
       'the-forest',
       'tmodloader',
@@ -59,7 +68,7 @@ describe('CatalogService & Built-in Game Templates', () => {
 
     const allTemplates = catalog.listTemplates();
     const dockerPreferred = allTemplates.filter((t) => Boolean(t.runtimes.docker));
-    expect(dockerPreferred).toHaveLength(18);
+    expect(dockerPreferred).toHaveLength(20);
     for (const tpl of dockerPreferred) {
       expect(tpl.runtimes.preferred).toBe('docker');
     }
@@ -68,6 +77,23 @@ describe('CatalogService & Built-in Game Templates', () => {
     expect(asa?.runtimes.preferred).toBe('docker');
     expect(asa?.runtimes.native?.steamAppId).toBe(2430930);
     expect(asa?.lifecycle.saveCommand).toBe('SaveWorld');
+
+    // Verify key Wave 2 template specs (#140-#143, #145-#149)
+    const arkSe = catalog.getTemplate('ark-survival-evolved')!;
+    expect(arkSe.runtimes.native?.steamAppId).toBe(376030);
+    expect(arkSe.runtimes.native?.steamWorkshopAppId).toBe(346110);
+    expect(arkSe.ports.find((p) => p.key === 'rcon')?.internalOnly).toBe(true);
+
+    const dst = catalog.getTemplate('dont-starve-together')!;
+    expect(dst.runtimes.preferred).toBe('docker');
+    expect(dst.runtimes.native?.steamWorkshopAppId).toBe(322330);
+
+    const starbound = catalog.getTemplate('starbound')!;
+    expect(starbound.runtimes.preferred).toBe('docker');
+    expect(starbound.runtimes.native?.steamWorkshopAppId).toBe(211820);
+
+    const barotrauma = catalog.getTemplate('barotrauma')!;
+    expect(barotrauma.runtimes.native?.steamWorkshopAppId).toBe(602960);
 
     // Verify all 5 priority game templates (#130, #131, #136, #144, #166)
     const rust = catalog.getTemplate('rust')!;
@@ -135,13 +161,20 @@ describe('CatalogService & Built-in Game Templates', () => {
     const catalog = new CatalogService(path.join(WORKSPACE_ROOT, 'catalog', 'games'), customDir);
     const tiles = groupCatalogTemplates(catalog.listTemplates());
 
-    // 23 templates collapse cleanly into 19 deploy tiles (Minecraft 4->1, Terraria 2->1)
+    // 32 templates collapse cleanly into 28 deploy tiles (Minecraft 4->1, Terraria 2->1)
     expect(tiles.map((t) => t.key)).toEqual([
       'ark-survival-ascended',
+      'ark-survival-evolved',
+      'astro-colony',
+      'astroneer',
+      'barotrauma',
+      'colony-survival',
       'core-keeper',
+      'dont-starve-together',
       'eco',
       'enshrouded',
       'factorio',
+      'icarus',
       'minecraft',
       'palworld',
       'project-zomboid',
@@ -150,6 +183,8 @@ describe('CatalogService & Built-in Game Templates', () => {
       'rust',
       'satisfactory',
       'sons-of-the-forest',
+      'space-engineers',
+      'starbound',
       'terraria',
       'the-forest',
       'v-rising',
@@ -614,6 +649,15 @@ maintenance:
       'terraria',
       'the-forest',
       'tmodloader',
+      'ark-survival-evolved',
+      'astro-colony',
+      'astroneer',
+      'barotrauma',
+      'colony-survival',
+      'dont-starve-together',
+      'icarus',
+      'space-engineers',
+      'starbound',
     ]) {
       expect(
         legacyCatalog.getTemplate(id)?.steamStoreAppId,

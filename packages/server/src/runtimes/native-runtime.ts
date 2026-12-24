@@ -54,6 +54,7 @@ import { downloadSteamWorkshopMods } from './steamcmd-workshop-helper.js';
 import { installTerrariaVanillaNative } from './terraria-helper.js';
 import { installVintageStoryNative, syncVintageStoryServerConfig } from './vintage-story-helper.js';
 import { prepareWave1NativeLaunch } from './wave1-games-helper.js';
+import { prepareWave2NativeLaunch } from './wave2-games-helper.js';
 import {
   buildArkAsaNativeLaunchPlan,
   buildPalworldNativeLaunchPlan,
@@ -2378,9 +2379,11 @@ export class NativeProcessRuntimeAdapter implements RuntimeAdapter {
           onLog('[Project Zomboid] Synced server INI (ports, RCON & optional Workshop settings).');
           customLaunch = buildProjectZomboidNativeLaunchPlan(serverDir, instance);
         } else {
-          const wave1Plan = prepareWave1NativeLaunch(template.id, serverDir, instance, onLog);
-          if (wave1Plan) {
-            customLaunch = wave1Plan;
+          const wavePlan =
+            prepareWave1NativeLaunch(template.id, serverDir, instance, onLog) ??
+            prepareWave2NativeLaunch(template.id, serverDir, instance, onLog);
+          if (wavePlan) {
+            customLaunch = wavePlan;
           }
         }
 
