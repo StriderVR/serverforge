@@ -1,0 +1,121 @@
+id: colony-survival
+name: "Colony Survival"
+shortName: "Colony Survival"
+category: sandbox
+description: "Persistent co-op voxel colony builder dedicated server via native Windows & Linux SteamCMD."
+accentColor: "#84cc16"
+steamStoreAppId: 366090
+joinHint: "Play -> Connect to Server -> {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Colony Survival and click Play -> Connect to Server."
+  - "Enter {address} (or search for your server name in the server list)."
+  - "Enter the server password if one is configured."
+networkNotes:
+  - "Forward the Colony Survival Game UDP port (default 27016) externally for WAN players."
+  - "Supports anonymous SteamCMD installation on both Windows and Linux."
+resources:
+  minRamGb: 2
+  recommendedRamGb: 4
+  minDiskGb: 5
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 27016
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 27086
+    notes: "Primary Colony Survival UDP port for gameplay and Steam query."
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 748090
+    executableWindows: "colonyserver.exe"
+    executableLinux: "colonyserver.x86_64"
+    argsTemplate: "-batchmode -nographics +server.world \"{{WORLD_NAME}}\" +server.name \"{{SERVER_NAME}}\" +server.port {{PORT_GAME}}"
+    saveSubdir: "gamedata/savegames"
+    envTemplate: {}
+query:
+  protocol: a2s
+  portKey: game
+lifecycle:
+  bootGraceSeconds: 90
+  gracefulStopTimeoutSeconds: 30
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Colony"
+    required: true
+  - key: WORLD_NAME
+    label: "World Name"
+    type: string
+    default: "ColonyWorld"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 10
+    min: 1
+    max: 64
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: MONSTERS_ENABLED
+    label: "Enable Monsters"
+    type: boolean
+    default: true
+  - key: MONSTERS_DOUBLED
+    label: "Double Monsters"
+    type: boolean
+    default: false
+  - key: INITIAL_SEED
+    label: "Initial World Seed"
+    type: number
+    default: 12345
+configFiles:
+  - id: server-json
+    label: "server.json"
+    path: "gamedata/savegames/server.json"
+    format: json
+    description: "Colony Survival world and server settings."
+    fields:
+      - key: ServerName
+        label: "Server Name"
+        type: string
+        category: "Server"
+        default: "ServerForge Colony"
+      - key: WorldName
+        label: "World Name"
+        type: string
+        category: "Server"
+        default: "ColonyWorld"
+      - key: MaxPlayerCount
+        label: "Max Players"
+        type: number
+        category: "Server"
+        default: 10
+        min: 1
+        max: 64
+      - key: ServerPort
+        label: "Server Port"
+        type: number
+        category: "Network"
+        bindSystem: "ports.game"
+      - key: MonstersEnabled
+        label: "Enable Monsters"
+        type: boolean
+        category: "Gameplay"
+        default: true
+      - key: MonstersDoubled
+        label: "Double Monsters"
+        type: boolean
+        category: "Gameplay"
+        default: false

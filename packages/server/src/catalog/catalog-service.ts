@@ -122,6 +122,51 @@ export const DEFAULT_BUILTIN_CONNECT_STEPS: Readonly<Record<string, readonly str
     'Since Vintage Story 1.20, dedicated servers are whitelisted by default — run /whitelist add <Username> (or /op <Username>) in the Live Console, or set Whitelist Mode to 1 (Off) in Game Settings.',
     'Enter the join password if configured, then click Join — server mods in Mods/ are automatically offered to clients on join.',
   ],
+  'ark-survival-evolved': [
+    'In Steam, open View -> Game Servers -> Favorites and add {host}:{port_query} (or search your session name under Unofficial servers in-game).',
+    'Click Connect in Steam or join from the in-game Unofficial browser.',
+    'Wait for any configured Steam Workshop mods to finish syncing on first join.',
+  ],
+  'astro-colony': [
+    'Launch Astro Colony and open Multiplayer -> Join Server.',
+    'Choose Direct Connect and enter {address} (or search for your server name in the browser).',
+    'Enter the server password if one is configured.',
+  ],
+  astroneer: [
+    "Set your host's Public IPv4 Address in Server Configuration if inviting external WAN friends.",
+    'Launch ASTRONEER, open the Dedicated Servers tab (globe icon), and click Add Dedicated Server.',
+    'Enter {address} and a friendly nickname, then save and join.',
+  ],
+  barotrauma: [
+    'Launch Barotrauma and open Server Browser.',
+    'Click Direct Join and enter {address} (or search for your server name if Public Server is enabled).',
+    'Enter the server password if one is configured.',
+  ],
+  'colony-survival': [
+    'Launch Colony Survival and click Play -> Connect to Server.',
+    'Enter {address} (or search for your server name in the server list).',
+    'Enter the server password if one is configured.',
+  ],
+  'dont-starve-together': [
+    'Ensure your Klei Cluster Token is set in Server Configuration (generate one free at accounts.klei.com).',
+    "Launch Don't Starve Together -> Browse Games and search for your server name.",
+    'Or open the in-game console (~) and run: c_connect("{host}", {port})',
+  ],
+  icarus: [
+    'Launch Icarus, select your character, and open Join -> Dedicated Servers.',
+    'Click Direct Connect and enter {address} (or search for your server name).',
+    'Enter the join password if configured, then launch or join the active prospect.',
+  ],
+  'space-engineers': [
+    'Launch Space Engineers and open Join Game.',
+    'Click Direct Connect and enter {address} (or search for your server name in the browser).',
+    'Enter the server password if one is configured.',
+  ],
+  starbound: [
+    'Launch Starbound, select your character, and click Join Game.',
+    'Enter {host} as the Server Address and {port} as the Server Port.',
+    'Leave Server Account / Password blank if anonymous connections are enabled, or enter your credentials.',
+  ],
   windrose: [
     'Launch Windrose and click Play -> Connect to Server.',
     'In Invite Code mode (default), paste the case-sensitive Invite Code from the Live Console or ServerDescription.json.',
@@ -229,6 +274,43 @@ export const DEFAULT_BUILTIN_NETWORK_NOTES: Readonly<Record<string, readonly str
     'Keep Upnp disabled in serverconfig.json so ServerForge manages router port forwarding cleanly.',
     'Dedicated servers are private/whitelisted by default (WhitelistMode: 0, AdvertiseServer: false).',
   ],
+  'ark-survival-evolved': [
+    'ARK: Survival Evolved requires Game UDP (default 7777), Peer UDP (Game Port + 1, default 7778), and Steam Query UDP (default 27015) forwarded externally.',
+    'Keep the RCON TCP port (default 27020) strictly local — never forward RCON on your router.',
+    'Large disk footprint (~55 GB+) — ensure adequate SSD space before installing.',
+  ],
+  'astro-colony': [
+    'Astro Colony requires both the Game UDP port (default 7777) and Steam Query UDP port (default 27015) forwarded externally.',
+    'Shares default port 7777 with Satisfactory and ARK — ServerForge auto-offsets conflicting ports (or use 7797/27035).',
+  ],
+  astroneer: [
+    'Forward the ASTRONEER Game UDP port (default 8777) externally for WAN players.',
+    'ASTRONEER validates PublicIP in AstroServerSettings.ini — leave blank for LAN-only play, or set your WAN IPv4 address for internet joins.',
+  ],
+  barotrauma: [
+    'Forward both the Game UDP port (default 27015) and Steam Query UDP port (default 27016) externally.',
+    'Supports anonymous SteamCMD installation on both Windows and Linux.',
+  ],
+  'colony-survival': [
+    'Forward the Colony Survival Game UDP port (default 27016) externally for WAN players.',
+    'Supports anonymous SteamCMD installation on both Windows and Linux.',
+  ],
+  'dont-starve-together': [
+    'Forward both the Master Shard UDP port (default 10999) and Caves Shard UDP port (default 10998) for external WAN players.',
+    'A free Klei cluster_token.txt from accounts.klei.com is required to authenticate public or LAN-listed clusters.',
+  ],
+  icarus: [
+    'Icarus requires both the Game UDP port (default 17777) and Steam Query UDP port (default 27015) forwarded externally.',
+    'Windows-native SteamCMD dedicated server (~45 GB disk space recommended for game files and prospect saves).',
+  ],
+  'space-engineers': [
+    'Forward the Space Engineers Game UDP port (default 27016) externally for WAN players.',
+    'Windows-native dedicated server; configuration is generated in Instance/SpaceEngineers-Dedicated.cfg.',
+  ],
+  starbound: [
+    'Forward the Starbound Game TCP port (default 21025) externally for WAN players.',
+    'RCON is disabled by default and bound strictly to 127.0.0.1 in starbound_server.config.',
+  ],
   windrose: [
     "Invite Code mode uses Windrose's built-in NAT punch-through relay — no router port forwarding is required.",
     'If you switch to Direct IP mode, forward 7777 TCP+UDP (or your custom Game Port) on your router.',
@@ -249,10 +331,17 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   >
 > = {
   'ark-survival-ascended': { broadcastCommand: 'ServerChat {message}', playerCount: 'query' },
+  'ark-survival-evolved': { broadcastCommand: 'ServerChat {message}', playerCount: 'query' },
+  'astro-colony': { broadcastCommand: 'unsupported', playerCount: 'query' },
+  astroneer: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
+  barotrauma: { broadcastCommand: 'say {message}', playerCount: 'query' },
+  'colony-survival': { broadcastCommand: 'unsupported', playerCount: 'query' },
   'core-keeper': { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
+  'dont-starve-together': { broadcastCommand: 'c_announce("{message}")', playerCount: 'unsupported' },
   eco: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
   enshrouded: { broadcastCommand: 'unsupported', playerCount: 'query' },
   factorio: { broadcastCommand: '{message}', playerCount: 'query' },
+  icarus: { broadcastCommand: 'unsupported', playerCount: 'query' },
   minecraft: MINECRAFT_DEFAULT_MAINTENANCE,
   'minecraft-curseforge': MINECRAFT_DEFAULT_MAINTENANCE,
   'minecraft-modrinth': MINECRAFT_DEFAULT_MAINTENANCE,
@@ -264,6 +353,8 @@ export const DEFAULT_BUILTIN_MAINTENANCE: Readonly<
   rust: { broadcastCommand: 'say {message}', playerCount: 'query' },
   satisfactory: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
   'sons-of-the-forest': { broadcastCommand: 'unsupported', playerCount: 'query' },
+  'space-engineers': { broadcastCommand: 'unsupported', playerCount: 'query' },
+  starbound: { broadcastCommand: 'unsupported', playerCount: 'unsupported' },
   terraria: { broadcastCommand: 'say {message}', playerCount: 'query' },
   'the-forest': { broadcastCommand: 'unsupported', playerCount: 'query' },
   tmodloader: { broadcastCommand: 'say {message}', playerCount: 'query' },
@@ -280,6 +371,10 @@ const MINECRAFT_DEFAULT_PLAYER_EVENTS = {
 
 export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<Record<string, { joinRegex?: string; leaveRegex?: string }>> = {
   'ark-survival-ascended': {
+    joinRegex: '(.+?)\\s+joined this ARK!\\s*$',
+    leaveRegex: '(.+?)\\s+left this ARK!\\s*$',
+  },
+  'ark-survival-evolved': {
     joinRegex: '(.+?)\\s+joined this ARK!\\s*$',
     leaveRegex: '(.+?)\\s+left this ARK!\\s*$',
   },
@@ -326,6 +421,7 @@ export const DEFAULT_BUILTIN_PLAYER_EVENTS: Readonly<Record<string, { joinRegex?
 
 export const DEFAULT_BUILTIN_LIST_PLAYERS_NAME_REGEX: Readonly<Record<string, string>> = {
   'ark-survival-ascended': '^\\d+\\.\\s+(.+?),\\s*',
+  'ark-survival-evolved': '^\\d+\\.\\s+(.+?),\\s*',
   factorio: '^\\s+(.+?)(?:\\s+\\(online\\))?\\s*$',
   'project-zomboid': '^-([A-Za-z0-9_ .-]+)$',
   rust: '^\\d{17}\\s+"([^"]+)"',
@@ -336,10 +432,17 @@ const MINECRAFT_KEY_ART_URL =
 
 export const DEFAULT_BUILTIN_ARTWORK: Readonly<Record<string, { steamStoreAppId?: number; boxArtUrl?: string }>> = {
   'ark-survival-ascended': { steamStoreAppId: 2399830 },
+  'ark-survival-evolved': { steamStoreAppId: 346110 },
+  'astro-colony': { steamStoreAppId: 1614550 },
+  astroneer: { steamStoreAppId: 361420 },
+  barotrauma: { steamStoreAppId: 602960 },
+  'colony-survival': { steamStoreAppId: 366090 },
   'core-keeper': { steamStoreAppId: 1621690 },
+  'dont-starve-together': { steamStoreAppId: 322330 },
   eco: { steamStoreAppId: 382310 },
   enshrouded: { steamStoreAppId: 1203620 },
   factorio: { steamStoreAppId: 427520 },
+  icarus: { steamStoreAppId: 1149460 },
   minecraft: { boxArtUrl: MINECRAFT_KEY_ART_URL },
   'minecraft-curseforge': { boxArtUrl: MINECRAFT_KEY_ART_URL },
   'minecraft-modrinth': { boxArtUrl: MINECRAFT_KEY_ART_URL },
@@ -351,6 +454,8 @@ export const DEFAULT_BUILTIN_ARTWORK: Readonly<Record<string, { steamStoreAppId?
   rust: { steamStoreAppId: 252490 },
   satisfactory: { steamStoreAppId: 526870 },
   'sons-of-the-forest': { steamStoreAppId: 1326470 },
+  'space-engineers': { steamStoreAppId: 244850 },
+  starbound: { steamStoreAppId: 211820 },
   terraria: { steamStoreAppId: 105600 },
   'the-forest': { steamStoreAppId: 242760 },
   tmodloader: { steamStoreAppId: 1281930 },

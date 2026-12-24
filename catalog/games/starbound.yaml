@@ -1,0 +1,143 @@
+id: starbound
+name: "Starbound"
+shortName: "Starbound"
+category: sandbox
+description: "2D sci-fi sandbox dedicated server via Docker or native SteamCMD with starbound_server.config JSON management and Steam Workshop mods."
+accentColor: "#ec4899"
+steamStoreAppId: 211820
+joinHint: "Join Game -> Server Address {{HOST}} · Port {{PORT_GAME}}"
+connectSteps:
+  - "Launch Starbound, select your character, and click Join Game."
+  - "Enter {host} as the Server Address and {port} as the Server Port."
+  - "Leave Server Account / Password blank if anonymous connections are enabled, or enter your credentials."
+networkNotes:
+  - "Forward the Starbound Game TCP port (default 21025) externally for WAN players."
+  - "RCON is disabled by default and bound strictly to 127.0.0.1 in starbound_server.config."
+resources:
+  minRamGb: 2
+  recommendedRamGb: 4
+  minDiskGb: 6
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 21025
+    protocol: tcp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 21035
+    notes: "Primary Starbound gameplay TCP port."
+runtimes:
+  preferred: docker
+  native:
+    installer: steamcmd
+    steamAppId: 533830
+    steamWorkshopAppId: 211820
+    workshopModSubdir: "mods"
+    executableWindows: "win64/starbound_server.exe"
+    executableLinux: "linux/starbound_server"
+    argsTemplate: ""
+    saveSubdir: "storage"
+    envTemplate: {}
+  docker:
+    image: "didstopia/starbound-server:latest"
+    volumes:
+      - hostSubdir: "starbound"
+        containerPath: "/steamcmd/starbound/storage"
+    envTemplate:
+      STARBOUND_SERVER_NAME: "{{SERVER_NAME}}"
+      STARBOUND_GAME_PORT: "{{PORT_GAME}}"
+      STARBOUND_MAX_PLAYERS: "{{MAX_PLAYERS}}"
+query:
+  protocol: none
+  portKey: game
+lifecycle:
+  bootGraceSeconds: 90
+  gracefulStopTimeoutSeconds: 30
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: unsupported
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Starbound"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 64
+  - key: ALLOW_ANONYMOUS_CONNECTIONS
+    label: "Allow Anonymous Connections"
+    type: boolean
+    default: true
+  - key: ALLOW_ADMIN_COMMANDS
+    label: "Allow Admin Commands"
+    type: boolean
+    default: true
+  - key: ALLOW_ASSETS_MISMATCH
+    label: "Allow Assets Mismatch (client-side mods)"
+    type: boolean
+    default: false
+  - key: SERVER_PASSWORD
+    label: "Server Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: WORKSHOP_MOD_IDS
+    label: "Steam Workshop Mod IDs (comma-separated)"
+    type: string
+    default: ""
+configFiles:
+  - id: starbound-server
+    label: "starbound_server.config"
+    path: "storage/starbound_server.config"
+    format: json
+    description: "Starbound dedicated server JSON configuration."
+    fields:
+      - key: serverName
+        label: "Server Name"
+        type: string
+        category: "Server"
+        default: "ServerForge Starbound"
+      - key: gameServerPort
+        label: "Game Server Port"
+        type: number
+        category: "Network"
+        bindSystem: "ports.game"
+      - key: gameServerBind
+        label: "Game Bind Address"
+        type: string
+        category: "Network"
+        default: "*"
+        readOnly: true
+      - key: maxPlayers
+        label: "Max Players"
+        type: number
+        category: "Server"
+        default: 8
+        min: 1
+        max: 64
+      - key: allowAnonymousConnections
+        label: "Allow Anonymous Connections"
+        type: boolean
+        category: "Access"
+        default: true
+      - key: allowAdminCommands
+        label: "Allow Admin Commands"
+        type: boolean
+        category: "Access"
+        default: true
+      - key: allowAssetsMismatch
+        label: "Allow Assets Mismatch"
+        type: boolean
+        category: "Mods"
+        default: false
+      - key: rconServerBind
+        label: "RCON Bind Address"
+        type: string
+        category: "Security"
+        default: "127.0.0.1"
+        readOnly: true

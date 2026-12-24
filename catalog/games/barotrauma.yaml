@@ -1,0 +1,114 @@
+id: barotrauma
+name: "Barotrauma"
+shortName: "Barotrauma"
+category: survival
+description: "Submarine co-op survival dedicated server via native Windows & Linux SteamCMD with serversettings.xml generation and Steam Workshop mods."
+accentColor: "#0284c7"
+steamStoreAppId: 602960
+joinHint: "Server Browser -> Direct Join {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Barotrauma and open Server Browser."
+  - "Click Direct Join and enter {address} (or search for your server name if Public Server is enabled)."
+  - "Enter the server password if one is configured."
+networkNotes:
+  - "Forward both the Game UDP port (default 27015) and Steam Query UDP port (default 27016) externally."
+  - "Supports anonymous SteamCMD installation on both Windows and Linux."
+resources:
+  minRamGb: 2
+  recommendedRamGb: 4
+  minDiskGb: 5
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 27015
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 27045
+    notes: "Primary Barotrauma gameplay UDP port."
+  - key: query
+    label: "Steam Query Port"
+    defaultPort: 27016
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 27046
+    notes: "Steam A2S query UDP port for server list and player count."
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 1026340
+    steamWorkshopAppId: 602960
+    workshopModSubdir: "LocalMods"
+    executableWindows: "DedicatedServer.exe"
+    executableLinux: "DedicatedServer"
+    argsTemplate: "-port {{PORT_GAME}} -queryport {{PORT_QUERY}}"
+    saveSubdir: "Data/Saves"
+    envTemplate: {}
+query:
+  protocol: a2s
+  portKey: query
+lifecycle:
+  bootGraceSeconds: 90
+  gracefulStopTimeoutSeconds: 30
+  saveMethod: stdin
+  saveCommand: "save"
+  stopCommand: "quit"
+maintenance:
+  broadcastCommand: "say {message}"
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Submarine"
+    required: true
+  - key: SERVER_MESSAGE
+    label: "Welcome Message"
+    type: string
+    default: "Welcome aboard!"
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 16
+  - key: PUBLIC_SERVER
+    label: "List on Public Server Browser"
+    type: boolean
+    default: false
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: GAME_MODE
+    label: "Game Mode"
+    type: select
+    default: "Campaign"
+    options:
+      - "Campaign"
+      - "Sandbox"
+      - "Mission"
+  - key: DIFFICULTY
+    label: "Difficulty (%)"
+    type: number
+    default: 35
+    min: 0
+    max: 100
+  - key: KARMA_ENABLED
+    label: "Enable Karma System"
+    type: boolean
+    default: true
+  - key: TRAITORS_ENABLED
+    label: "Traitors Mode"
+    type: select
+    default: "No"
+    options:
+      - "No"
+      - "Yes"
+      - "Maybe"
+  - key: WORKSHOP_MOD_IDS
+    label: "Steam Workshop Mod IDs (comma-separated)"
+    type: string
+    default: ""

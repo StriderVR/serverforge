@@ -1,0 +1,153 @@
+id: icarus
+name: "Icarus"
+shortName: "Icarus"
+category: survival
+description: "Icarus persistent open-world survival dedicated server. Runs natively on Windows via SteamCMD with ServerSettings.ini configuration."
+accentColor: "#ea580c"
+steamStoreAppId: 1149460
+joinHint: "Join -> Dedicated Servers -> Direct Connect {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Icarus, select your character, and open Join -> Dedicated Servers."
+  - "Click Direct Connect and enter {address} (or search for your server name)."
+  - "Enter the join password if configured, then launch or join the active prospect."
+networkNotes:
+  - "Icarus requires both the Game UDP port (default 17777) and Steam Query UDP port (default 27015) forwarded externally."
+  - "Windows-native SteamCMD dedicated server (~45 GB disk space recommended for game files and prospect saves)."
+resources:
+  minRamGb: 4
+  recommendedRamGb: 8
+  minDiskGb: 45
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 17777
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 17787
+    notes: "Primary Icarus gameplay UDP port."
+  - key: query
+    label: "Steam Query Port"
+    defaultPort: 27015
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 27055
+    notes: "Steam A2S query UDP port for server browser listing and player count."
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 2089300
+    executableWindows: "Icarus/Binaries/Win64/IcarusServer-Win64-Shipping.exe"
+    argsTemplate: "-Port={{PORT_GAME}} -QueryPort={{PORT_QUERY}} -Log"
+    saveSubdir: "Icarus/Saved"
+    envTemplate: {}
+query:
+  protocol: a2s
+  portKey: query
+lifecycle:
+  bootGraceSeconds: 240
+  gracefulStopTimeoutSeconds: 60
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Session Name"
+    type: string
+    default: "ServerForge Icarus"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 8
+  - key: JOIN_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: ADMIN_PASSWORD
+    label: "Admin Password"
+    type: secret
+    autoGenerate: true
+    required: true
+  - key: LOAD_PROSPECT
+    label: "Auto-Load Prospect Save (optional)"
+    type: string
+    default: ""
+  - key: CREATE_PROSPECT
+    label: "Auto-Create Prospect (optional)"
+    type: string
+    default: ""
+  - key: ALLOW_NON_ADMINS_LAUNCH
+    label: "Allow Non-Admins to Launch Prospects"
+    type: boolean
+    default: true
+  - key: SHUTDOWN_IF_NOT_JOINED_FOR
+    label: "Shutdown If Not Joined For (sec, 0 = disabled)"
+    type: number
+    default: 0
+    min: 0
+    max: 86400
+  - key: SHUTDOWN_IF_EMPTY_FOR
+    label: "Shutdown If Empty For (sec, 0 = disabled)"
+    type: number
+    default: 0
+    min: 0
+    max: 86400
+configFiles:
+  - id: server-settings
+    label: "ServerSettings.ini"
+    path: "Icarus/Saved/Config/WindowsServer/ServerSettings.ini"
+    format: unreal-ini
+    description: "Icarus dedicated server prospect and idle-shutdown settings."
+    fields:
+      - key: "[/Script/Icarus.DedicatedServerSettings]SessionName"
+        label: "Session Name"
+        type: string
+        category: "Server"
+        default: "ServerForge Icarus"
+      - key: "[/Script/Icarus.DedicatedServerSettings]MaxPlayers"
+        label: "Max Players"
+        type: number
+        category: "Server"
+        default: 8
+        min: 1
+        max: 8
+      - key: "[/Script/Icarus.DedicatedServerSettings]AllowNonAdminsToLaunchProspects"
+        label: "Allow Non-Admins to Launch Prospects"
+        type: boolean
+        category: "Prospects"
+        default: true
+      - key: "[/Script/Icarus.DedicatedServerSettings]AllowNonAdminsToDeleteProspects"
+        label: "Allow Non-Admins to Delete Prospects"
+        type: boolean
+        category: "Prospects"
+        default: false
+      - key: "[/Script/Icarus.DedicatedServerSettings]LoadProspect"
+        label: "Load Prospect"
+        type: string
+        category: "Prospects"
+        default: ""
+      - key: "[/Script/Icarus.DedicatedServerSettings]CreateProspect"
+        label: "Create Prospect"
+        type: string
+        category: "Prospects"
+        default: ""
+      - key: "[/Script/Icarus.DedicatedServerSettings]ShutdownIfNotJoinedFor"
+        label: "Shutdown If Not Joined For (seconds)"
+        type: number
+        category: "Lifecycle"
+        default: 0
+        min: 0
+        max: 86400
+      - key: "[/Script/Icarus.DedicatedServerSettings]ShutdownIfEmptyFor"
+        label: "Shutdown If Empty For (seconds)"
+        type: number
+        category: "Lifecycle"
+        default: 0
+        min: 0
+        max: 86400

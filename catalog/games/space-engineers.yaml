@@ -1,0 +1,90 @@
+id: space-engineers
+name: "Space Engineers"
+shortName: "Space Engineers"
+category: sandbox
+description: "Windows-native Space Engineers dedicated server via SteamCMD with SpaceEngineers-Dedicated.cfg XML generation."
+accentColor: "#6366f1"
+steamStoreAppId: 244850
+joinHint: "Join Game -> Direct Connect {{HOST}}:{{PORT_GAME}}"
+connectSteps:
+  - "Launch Space Engineers and open Join Game."
+  - "Click Direct Connect and enter {address} (or search for your server name in the browser)."
+  - "Enter the server password if one is configured."
+networkNotes:
+  - "Forward the Space Engineers Game UDP port (default 27016) externally for WAN players."
+  - "Windows-native dedicated server; configuration is generated in Instance/SpaceEngineers-Dedicated.cfg."
+resources:
+  minRamGb: 4
+  recommendedRamGb: 8
+  minDiskGb: 25
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 27016
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 27076
+    notes: "Primary Space Engineers UDP port for gameplay and Steam query."
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 298740
+    executableWindows: "DedicatedServer64/SpaceEngineersDedicated.exe"
+    argsTemplate: "-noconsole -ignorelastsession"
+    saveSubdir: "Instance"
+    envTemplate: {}
+query:
+  protocol: a2s
+  portKey: game
+lifecycle:
+  bootGraceSeconds: 240
+  gracefulStopTimeoutSeconds: 60
+  saveMethod: none
+maintenance:
+  broadcastCommand: unsupported
+  playerCount: query
+configFields:
+  - key: SERVER_NAME
+    label: "Server Name"
+    type: string
+    default: "ServerForge Space Engineers"
+    required: true
+  - key: WORLD_NAME
+    label: "World Name"
+    type: string
+    default: "Star System"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 8
+    min: 1
+    max: 32
+  - key: GAME_MODE
+    label: "Game Mode"
+    type: select
+    default: "Survival"
+    options:
+      - "Survival"
+      - "Creative"
+  - key: AUTO_SAVE_MINUTES
+    label: "Auto-Save Interval (minutes)"
+    type: number
+    default: 5
+    min: 0
+    max: 120
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: PAUSE_WHEN_EMPTY
+    label: "Pause Game When Empty"
+    type: boolean
+    default: true
+  - key: EXPERIMENTAL_MODE
+    label: "Enable Experimental Mode"
+    type: boolean
+    default: false

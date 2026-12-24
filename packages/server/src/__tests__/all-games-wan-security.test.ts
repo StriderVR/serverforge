@@ -24,10 +24,17 @@ import {
 
 const ALL_13_GAME_IDS = [
   'ark-survival-ascended',
+  'ark-survival-evolved',
+  'astro-colony',
+  'astroneer',
+  'barotrauma',
+  'colony-survival',
   'core-keeper',
+  'dont-starve-together',
   'eco',
   'enshrouded',
   'factorio',
+  'icarus',
   'minecraft',
   'minecraft-curseforge',
   'minecraft-custom',
@@ -39,6 +46,8 @@ const ALL_13_GAME_IDS = [
   'rust',
   'satisfactory',
   'sons-of-the-forest',
+  'space-engineers',
+  'starbound',
   'terraria',
   'the-forest',
   'tmodloader',
@@ -302,7 +311,7 @@ describe('All-13 Game Server WAN Connectivity & Defense-in-Depth Security', () =
     const adapter = new DockerRuntimeAdapter(new QueryService(), () => ({}));
 
     const dockerTemplates = catalog.listTemplates().filter((t) => Boolean(t.runtimes.docker));
-    expect(dockerTemplates).toHaveLength(18);
+    expect(dockerTemplates).toHaveLength(20);
 
     for (const tpl of dockerTemplates) {
       const ports: Record<string, number> = {};

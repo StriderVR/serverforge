@@ -331,4 +331,52 @@ test.describe('Game-Specific Deep UI Flows (Factorio, CurseForge/Modrinth, Minec
     await page.reload({ waitUntil: 'networkidle' });
     await expect(page.locator('#schema-field-network-eco-Description')).toHaveValue('Green Valley E2E');
   });
+
+  test('Wave 2 deploy tiles and Starbound/ASTRONEER Game Settings persist across reload', async ({
+    authedPage: page,
+    sfServer,
+  }) => {
+    // 1. Verify Wave 2 deploy tiles render and select cleanly via role="option"
+    await page.goto(`${sfServer.baseUrl}/#deploy`, { waitUntil: 'networkidle' });
+    const catalogSection = page.locator('section[aria-label="Game server templates"]');
+    await expect(catalogSection).toContainText('Starbound');
+    await expect(catalogSection).toContainText('ASTRONEER');
+    await catalogSection
+      .getByRole('option', { name: /Starbound/i })
+      .first()
+      .click();
+    await expect(page.locator('body')).toContainText(/starbound_server\.config/i);
+
+    // 2. Starbound Game Settings save & reload persistence
+    const sb = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E Starbound',
+      gameId: 'starbound',
+      config: { SERVER_NAME: 'E2E Starbound' },
+      startImmediately: false,
+    });
+    await page.goto(`${sfServer.baseUrl}/#server/${sb.id}/schema-settings`, { waitUntil: 'networkidle' });
+    const sbNameInput = page.locator('#schema-field-starbound-server-serverName');
+    await expect(sbNameInput).toBeVisible({ timeout: 10_000 });
+    await sbNameInput.fill('Outpost E2E');
+    await page.getByRole('button', { name: /Save Changes/i }).click();
+    await expect(page.locator('body')).toContainText(/Saved starbound_server\.config/i, { timeout: 10_000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('#schema-field-starbound-server-serverName')).toHaveValue('Outpost E2E');
+
+    // 3. ASTRONEER Game Settings save & reload persistence
+    const astro = sfServer.sf.orchestrator.createInstance({
+      name: 'E2E Astroneer',
+      gameId: 'astroneer',
+      config: { SERVER_NAME: 'E2E Astroneer' },
+      startImmediately: false,
+    });
+    await page.goto(`${sfServer.baseUrl}/#server/${astro.id}/schema-settings`, { waitUntil: 'networkidle' });
+    const astroNameInput = page.getByLabel('Server Name');
+    await expect(astroNameInput).toBeVisible({ timeout: 10_000 });
+    await astroNameInput.fill('Sylva E2E');
+    await page.getByRole('button', { name: /Save Changes/i }).click();
+    await expect(page.locator('body')).toContainText(/Saved AstroServerSettings\.ini/i, { timeout: 10_000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.getByLabel('Server Name')).toHaveValue('Sylva E2E');
+  });
 });

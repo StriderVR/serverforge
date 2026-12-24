@@ -1,0 +1,202 @@
+id: ark-survival-evolved
+name: "ARK: Survival Evolved"
+shortName: "ARK: SE"
+category: survival
+description: "Classic Unreal Engine 4 ARK: Survival Evolved dedicated server via native SteamCMD with RCON lifecycle management and Steam Workshop mod downloads."
+accentColor: "#0d9488"
+steamStoreAppId: 346110
+joinHint: "Steam -> View -> Game Servers -> Favorites -> Add {{HOST}}:{{PORT_QUERY}}"
+connectSteps:
+  - "In Steam, open View -> Game Servers -> Favorites and add {host}:{port_query} (or search your session name under Unofficial servers in-game)."
+  - "Click Connect in Steam or join from the in-game Unofficial browser."
+  - "Wait for any configured Steam Workshop mods to finish syncing on first join."
+networkNotes:
+  - "ARK: Survival Evolved requires Game UDP (default 7777), Peer UDP (Game Port + 1, default 7778), and Steam Query UDP (default 27015) forwarded externally."
+  - "Keep the RCON TCP port (default 27020) strictly local — never forward RCON on your router."
+  - "Large disk footprint (~55 GB+) — ensure adequate SSD space before installing."
+resources:
+  minRamGb: 6
+  recommendedRamGb: 12
+  minDiskGb: 55
+ports:
+  - key: game
+    label: "Game Port"
+    defaultPort: 7777
+    protocol: udp
+    primary: true
+    requiredForWan: true
+    alternatePortHint: 7797
+    notes: "Primary gameplay UDP port. Use 7797 if 7777 is already used by ARK: ASA or Satisfactory."
+  - key: peer
+    label: "Peer Port"
+    defaultPort: 7778
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 7798
+    relativeToPrimaryOffset: 1
+    notes: "Required raw-socket peer UDP port (always keep at Game Port + 1)."
+  - key: query
+    label: "Steam Query Port"
+    defaultPort: 27015
+    protocol: udp
+    requiredForWan: true
+    alternatePortHint: 27065
+    notes: "Steam A2S query UDP port for Steam Favorites and in-game server browser."
+  - key: rcon
+    label: "RCON Port"
+    defaultPort: 27020
+    protocol: tcp
+    internalOnly: true
+    requiredForWan: false
+    notes: "Local admin console only — do NOT forward on your router."
+runtimes:
+  preferred: native
+  native:
+    installer: steamcmd
+    steamAppId: 376030
+    steamWorkshopAppId: 346110
+    workshopModSubdir: "ShooterGame/Content/Mods"
+    executableWindows: "ShooterGame/Binaries/Win64/ShooterGameServer.exe"
+    executableLinux: "ShooterGame/Binaries/Linux/ShooterGameServer"
+    argsTemplate: "{{MAP}}?listen?SessionName={{SESSION_NAME}}?Port={{PORT_GAME}}?QueryPort={{PORT_QUERY}}?RCONEnabled=True?RCONPort={{PORT_RCON}}?ServerAdminPassword={{RCON_PASSWORD}} -MaxPlayers={{MAX_PLAYERS}} -NoBattlEye"
+    saveSubdir: "ShooterGame/Saved"
+    envTemplate: {}
+query:
+  protocol: rcon
+  portKey: rcon
+  rconPortKey: rcon
+  passwordField: RCON_PASSWORD
+  listPlayersCommand: "ListPlayers"
+  listPlayersPattern: "^\\d+\\.\\s+.+,"
+  listPlayersNameRegex: "^\\d+\\.\\s+(.+?),\\s*"
+playerEvents:
+  joinRegex: "(.+?)\\s+joined this ARK!\\s*$"
+  leaveRegex: "(.+?)\\s+left this ARK!\\s*$"
+lifecycle:
+  bootGraceSeconds: 300
+  gracefulStopTimeoutSeconds: 90
+  saveMethod: rcon
+  saveCommand: "SaveWorld"
+  stopCommand: "DoExit"
+maintenance:
+  broadcastCommand: "ServerChat {message}"
+  playerCount: query
+configFields:
+  - key: SESSION_NAME
+    label: "Session Name"
+    type: string
+    default: "ServerForge ARK SE"
+    required: true
+  - key: MAP
+    label: "Map"
+    type: select
+    default: "TheIsland"
+    options:
+      - "TheIsland"
+      - "TheCenter"
+      - "ScorchedEarth_P"
+      - "Ragnarok"
+      - "Aberration_P"
+      - "Extinction"
+      - "Valguero_P"
+      - "Genesis"
+      - "CrystalIsles"
+      - "Gen2"
+      - "LostIsland"
+      - "Fjordur"
+    required: true
+  - key: MAX_PLAYERS
+    label: "Max Players"
+    type: number
+    default: 10
+    min: 2
+    max: 70
+  - key: WORKSHOP_MOD_IDS
+    label: "Steam Workshop Mod IDs (comma-separated)"
+    type: string
+    default: ""
+  - key: SERVER_PASSWORD
+    label: "Join Password (optional)"
+    type: secret
+    default: ""
+    required: false
+  - key: RCON_PASSWORD
+    label: "Admin / RCON Password"
+    type: secret
+    autoGenerate: true
+    required: true
+  - key: DIFFICULTY_OFFSET
+    label: "Difficulty Offset"
+    type: number
+    default: 1
+    min: 0
+    max: 10
+  - key: XP_MULTIPLIER
+    label: "XP Multiplier"
+    type: number
+    default: 1
+    min: 0
+    max: 100
+  - key: TAMING_MULTIPLIER
+    label: "Taming Speed Multiplier"
+    type: number
+    default: 2
+    min: 0
+    max: 100
+  - key: HARVEST_MULTIPLIER
+    label: "Harvest Amount Multiplier"
+    type: number
+    default: 2
+    min: 0
+    max: 100
+configFiles:
+  - id: game-user-settings
+    label: "GameUserSettings.ini"
+    path: "ShooterGame/Saved/Config/WindowsServer/GameUserSettings.ini"
+    format: unreal-ini
+    description: "ARK: Survival Evolved gameplay rates, session name, and RCON bindings."
+    fields:
+      - key: "[ServerSettings]DifficultyOffset"
+        label: "Difficulty Offset"
+        type: number
+        category: "Rates"
+        default: 1
+        min: 0
+        max: 10
+      - key: "[ServerSettings]XPMultiplier"
+        label: "XP Multiplier"
+        type: number
+        category: "Rates"
+        default: 1
+        min: 0
+        max: 100
+      - key: "[ServerSettings]TamingSpeedMultiplier"
+        label: "Taming Speed Multiplier"
+        type: number
+        category: "Rates"
+        default: 2
+        min: 0
+        max: 100
+      - key: "[ServerSettings]HarvestAmountMultiplier"
+        label: "Harvest Amount Multiplier"
+        type: number
+        category: "Rates"
+        default: 2
+        min: 0
+        max: 100
+      - key: "[ServerSettings]RCONEnabled"
+        label: "RCON Enabled"
+        type: boolean
+        category: "Admin"
+        default: true
+        readOnly: true
+      - key: "[ServerSettings]RCONPort"
+        label: "RCON Port"
+        type: number
+        category: "Admin"
+        bindSystem: "ports.rcon"
+      - key: "[SessionSettings]SessionName"
+        label: "Session Name"
+        type: string
+        category: "Server"
+        default: "ServerForge ARK SE"
