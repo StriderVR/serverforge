@@ -115,7 +115,7 @@ export function DeployGameGallery({
             </button>
           </div>
         ) : viewMode === 'grid' ? (
-          <div className="deploy-card-grid" role="list" aria-label="Available game templates">
+          <div className="deploy-card-grid" role="listbox" aria-label="Available game templates">
             {tiles.map((tile) => {
               const pinned = isPinned(tile.key);
               const editions = getEditionCount(tile);
@@ -125,7 +125,6 @@ export function DeployGameGallery({
               return (
                 <article
                   key={tile.key}
-                  role="listitem"
                   className={`deploy-card ${showBoxArt ? 'with-art' : 'no-art'} ${pinned ? 'pinned' : ''}`}
                   style={tile.accentColor ? ({ '--tile-accent': tile.accentColor } as React.CSSProperties) : undefined}
                 >
@@ -140,7 +139,13 @@ export function DeployGameGallery({
                     <Star size={14} fill={pinned ? 'currentColor' : 'none'} />
                   </button>
 
-                  <button type="button" className="deploy-card-trigger" onClick={() => onSelectTile(tile)}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    className="deploy-card-trigger"
+                    onClick={() => onSelectTile(tile)}
+                  >
                     {showBoxArt ? (
                       <div className="deploy-card-banner">
                         <GameArtwork
@@ -175,7 +180,7 @@ export function DeployGameGallery({
             })}
           </div>
         ) : (
-          <div className="deploy-list" role="list" aria-label="Available game templates">
+          <div className="deploy-list" role="listbox" aria-label="Available game templates">
             {tiles.map((tile) => {
               const pinned = isPinned(tile.key);
               const editions = getEditionCount(tile);
@@ -185,11 +190,16 @@ export function DeployGameGallery({
               return (
                 <div
                   key={tile.key}
-                  role="listitem"
                   className={`deploy-list-row ${pinned ? 'pinned' : ''}`}
                   style={tile.accentColor ? ({ '--tile-accent': tile.accentColor } as React.CSSProperties) : undefined}
                 >
-                  <button type="button" className="deploy-list-trigger" onClick={() => onSelectTile(tile)}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    className="deploy-list-trigger"
+                    onClick={() => onSelectTile(tile)}
+                  >
                     <span className="deploy-list-accent" aria-hidden="true" />
                     {showBoxArt && (
                       <GameArtwork

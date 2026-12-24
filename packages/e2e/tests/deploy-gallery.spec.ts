@@ -9,7 +9,25 @@ test.describe('Two-Step One-Click Deploy Gallery & Compact Catalog Filters E2E',
     const consoleErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
     page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        // Ignore pre-existing Google Fonts CSP notice from index.html in offline CI runners
+        if (text.includes('fonts.googleapis.com')) return;
+        consoleErrors.push(text);
+      }
+    });
+
+    // Stub external third-party box-art image fetches (Steam CDN, minecraft.net, ytimg) so headless CI stays deterministic
+    const TINY_PNG = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/i, async (route) => {
+      if (route.request().resourceType() === 'image') {
+        await route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG });
+        return;
+      }
+      await route.continue();
     });
 
     // 1. Open One-Click Deploy gallery (#deploy) and verify compact filter bar (no wrapping pill wall)
@@ -38,7 +56,7 @@ test.describe('Two-Step One-Click Deploy Gallery & Compact Catalog Filters E2E',
     await expect(gallery.getByText('Minecraft', { exact: true })).toBeVisible();
 
     await runtimeSelect.selectOption('native');
-    await expect(gallery.locator('[role="listitem"]').first()).toBeVisible();
+    await expect(gallery.getByRole('option').first()).toBeVisible();
     await gallery.getByRole('button', { name: /Reset filters/i }).click();
 
     // 3. Pin Valheim, switch to List view, toggle Art off, and verify persistence across reload
