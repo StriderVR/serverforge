@@ -1,17 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CheckCircle2,
-  FileArchive,
-  Image as ImageIcon,
-  ImageOff,
-  Layers,
-  Play,
-  Rocket,
-  Search,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
+import { CheckCircle2, FileArchive, Layers, Play, Rocket, Trash2, Upload } from 'lucide-react';
 import {
   computeDockerMinecraftHeapMb,
   formatCpuCoresValue,
@@ -31,6 +19,15 @@ import {
 } from '@serverforge/shared';
 import { api } from '../api';
 import { CurseForgeBrowser, type SelectedCurseForgePack } from './CurseForgeBrowser';
+import { DeployGameGallery } from './deploy/DeployGameGallery';
+import { DeployStepBar } from './deploy/DeployStepBar';
+import {
+  buildGenreOptions,
+  filterAndSortDeployTiles,
+  type CatalogSortMode,
+  type RuntimeFilter,
+} from './deploy/catalog-filter-utils';
+import { useDeployViewMode, usePinnedGames } from './deploy/useDeployPreferences';
 import { DockerSetupCard } from './DockerSetupCard';
 import { GameArtwork, useShowBoxArt } from './GameArtwork';
 import { ModrinthBrowser, type SelectedModrinthPack } from './ModrinthBrowser';
@@ -39,6 +36,10 @@ import { ZomboidWorkshopDeployPicker, buildZomboidWorkshopConfigPatch } from './
 interface DeployPageProps {
   catalog: GameTemplate[];
   metrics: HostMetrics | null;
+  selectedTileKey: string | null;
+  onOpenGame: (tileKey: string) => void;
+  onSwitchGame: (tileKey: string) => void;
+  onBackToGallery: () => void;
   onDeployed: (instanceId: string, autoBoot?: boolean) => void;
   onGoToSettings: () => void;
 }
@@ -90,55 +91,66 @@ function buildTemplateDefaults(tpl: GameTemplate): Record<string, string | numbe
   return defaults;
 }
 
-export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: DeployPageProps) {
+export function DeployPage({
+  catalog,
+  metrics,
+  selectedTileKey,
+  onOpenGame,
+  onSwitchGame,
+  onBackToGallery,
+  onDeployed,
+  onGoToSettings,
+}: DeployPageProps) {
   const tiles = useMemo(() => groupCatalogTemplates(catalog), [catalog]);
-  const [selectedId, setSelectedId] = useState<string>(tiles[0]?.variants[0]?.id ?? catalog[0]?.id ?? '');
+  const [selectedId, setSelectedId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [genreFilter, setGenreFilter] = useState<string>('all');
+  const [runtimeFilter, setRuntimeFilter] = useState<RuntimeFilter>('all');
+  const [sortMode, setSortMode] = useState<CatalogSortMode>('pinned');
+  const [viewMode, setViewMode] = useDeployViewMode();
   const [showBoxArt, setShowBoxArt] = useShowBoxArt();
+  const { pinnedKeys, isPinned, togglePin } = usePinnedGames();
 
-  const genrePills = useMemo(() => {
-    const counts = new Map<string, number>();
-    let customCount = 0;
-    for (const tile of tiles) {
-      if (tile.isCustom) customCount += 1;
-      for (const genre of tile.genres) {
-        counts.set(genre, (counts.get(genre) ?? 0) + 1);
-      }
+  const genreOptions = useMemo(() => buildGenreOptions(tiles), [tiles]);
+
+  const filteredTiles = useMemo(
+    () =>
+      filterAndSortDeployTiles(tiles, {
+        search: searchQuery,
+        genre: genreFilter,
+        runtime: runtimeFilter,
+        sort: sortMode,
+        pinnedKeys,
+      }),
+    [tiles, searchQuery, genreFilter, runtimeFilter, sortMode, pinnedKeys]
+  );
+
+  const activeTile = useMemo(() => {
+    if (!selectedTileKey) return null;
+    return (
+      tiles.find((tile) => tile.key === selectedTileKey || tile.variants.some((v) => v.id === selectedTileKey)) ?? null
+    );
+  }, [tiles, selectedTileKey]);
+
+  const selected = useMemo(() => {
+    if (!activeTile) return null;
+    const withinTile = activeTile.variants.find((v) => v.id === selectedId);
+    if (withinTile) return withinTile;
+    const byRouteKey = activeTile.variants.find((v) => v.id === selectedTileKey);
+    return byRouteKey ?? activeTile.variants[0] ?? null;
+  }, [activeTile, selectedId, selectedTileKey]);
+
+  useEffect(() => {
+    if (selected && selected.id !== selectedId) {
+      setSelectedId(selected.id);
     }
-    const sorted = Array.from(counts.entries())
-      .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])))
-      .map(([label, count]) => ({ id: label, label, count }));
-    if (customCount > 0) {
-      sorted.push({ id: '__custom__', label: 'Custom', count: customCount });
-    }
-    return [{ id: 'all', label: 'All', count: tiles.length }, ...sorted];
-  }, [tiles]);
+  }, [selected, selectedId]);
 
-  const filteredTiles = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return tiles.filter((tile) => {
-      if (categoryFilter === '__custom__') {
-        if (!tile.isCustom) return false;
-      } else if (categoryFilter !== 'all') {
-        if (!tile.genres.includes(categoryFilter)) return false;
-      }
-      if (!q) return true;
-      const hay = [
-        tile.name,
-        tile.description,
-        ...tile.genres,
-        tile.isCustom ? 'custom' : '',
-        ...tile.variants.map((v) => `${v.name} ${v.variantLabel ?? ''}`),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [tiles, searchQuery, categoryFilter]);
-
-  const selected = catalog.find((t) => t.id === selectedId) ?? tiles[0]?.variants[0] ?? catalog[0] ?? null;
-  const activeTile = tiles.find((tile) => tile.variants.some((v) => v.id === selected?.id)) ?? tiles[0] ?? null;
+  const handleResetFilters = useCallback(() => {
+    setSearchQuery('');
+    setGenreFilter('all');
+    setRuntimeFilter('all');
+  }, []);
 
   const [name, setName] = useState('');
   const [defaultRuntimeSetting, setDefaultRuntimeSetting] = useState<RuntimeKind>('docker');
@@ -556,123 +568,56 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
         </div>
       </header>
 
-      <div className="deploy-split">
-        <section className="deploy-rail panel" aria-label="Game server templates">
-          <div className="deploy-rail-controls">
-            <div className="deploy-search-row">
-              <div className="deploy-search-box">
-                <Search size={14} className="deploy-search-icon" />
-                <input
-                  id="deploy-catalog-search"
-                  type="text"
-                  className="input deploy-search-input"
-                  placeholder={`Search ${tiles.length} games...`}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    className="deploy-search-clear"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                className={`btn btn-sm deploy-art-toggle ${showBoxArt ? 'active' : ''}`}
-                onClick={() => setShowBoxArt(!showBoxArt)}
-                title={showBoxArt ? 'Hide game box art' : 'Show game box art'}
-                aria-pressed={showBoxArt}
-              >
-                {showBoxArt ? <ImageIcon size={14} /> : <ImageOff size={14} />}
-                <span className="deploy-art-toggle-label">Art</span>
-              </button>
+      {!selected || !activeTile ? (
+        selectedTileKey && catalog.length === 0 ? (
+          <section className="panel deploy-gallery" aria-label="Game server templates">
+            <div className="deploy-gallery-empty">
+              <p>Loading game catalog...</p>
             </div>
+          </section>
+        ) : (
+          <DeployGameGallery
+            tiles={filteredTiles}
+            totalCount={tiles.length}
+            genreOptions={genreOptions}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            genreFilter={genreFilter}
+            onGenreChange={setGenreFilter}
+            runtimeFilter={runtimeFilter}
+            onRuntimeChange={setRuntimeFilter}
+            sortMode={sortMode}
+            onSortChange={setSortMode}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            showBoxArt={showBoxArt}
+            onToggleBoxArt={() => setShowBoxArt(!showBoxArt)}
+            pinnedCount={pinnedKeys.size}
+            isPinned={isPinned}
+            onTogglePin={togglePin}
+            onSelectTile={(tile) => {
+              setSelectedId(tile.variants[0].id);
+              onOpenGame(tile.key);
+            }}
+            onResetFilters={handleResetFilters}
+          />
+        )
+      ) : (
+        <div className="deploy-configure-wrap">
+          <DeployStepBar
+            tiles={tiles}
+            activeTileKey={activeTile.key}
+            pinnedKeys={pinnedKeys}
+            onBackToGallery={onBackToGallery}
+            onSwitchTile={(tileKey) => {
+              const target = tiles.find((t) => t.key === tileKey);
+              if (target) {
+                setSelectedId(target.variants[0].id);
+              }
+              onSwitchGame(tileKey);
+            }}
+          />
 
-            <div className="filter-pills" role="group" aria-label="Filter games by genre">
-              {genrePills.map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  className={`filter-pill ${categoryFilter === pill.id ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(pill.id)}
-                >
-                  {pill.label} ({pill.count})
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="deploy-rail-list" role="listbox" aria-label="Available game templates">
-            {filteredTiles.map((tile) => {
-              const isSelected = activeTile?.key === tile.key;
-              return (
-                <button
-                  key={tile.key}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  className={`deploy-rail-item ${isSelected ? 'selected' : ''}`}
-                  style={tile.accentColor ? ({ '--tile-accent': tile.accentColor } as React.CSSProperties) : undefined}
-                  onClick={() => {
-                    if (!isSelected) {
-                      setSelectedId(tile.variants[0].id);
-                    }
-                  }}
-                >
-                  <span className="deploy-rail-accent" />
-                  {showBoxArt && (
-                    <GameArtwork
-                      name={tile.name}
-                      accentColor={tile.accentColor}
-                      boxArtUrl={tile.boxArtUrl}
-                      steamStoreAppId={tile.steamStoreAppId}
-                      size="md"
-                    />
-                  )}
-                  <div className="deploy-rail-meta">
-                    <div className="deploy-rail-title-row">
-                      <span className="deploy-rail-name">{tile.name}</span>
-                      {(tile.variants.length > 1 || tile.key === 'project-zomboid') && (
-                        <span className="catalog-editions-pill">
-                          {tile.variants.length > 1 ? tile.variants.length : 2} Editions
-                        </span>
-                      )}
-                    </div>
-                    <div className="deploy-rail-sub tabular">
-                      <span className="deploy-rail-cat">
-                        {tile.isCustom ? 'Custom' : tile.genres.slice(0, 2).join(' · ')}
-                      </span>
-                      <span>•</span>
-                      <span>Min {tile.minRamGb} GB</span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-            {filteredTiles.length === 0 && (
-              <div className="deploy-rail-empty">
-                No games match &ldquo;{searchQuery}&rdquo;.{' '}
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setCategoryFilter('all');
-                  }}
-                >
-                  Reset
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {selected && activeTile && (
           <section className="panel deploy-detail">
             <div className="deploy-hero">
               {showBoxArt && (
@@ -1591,8 +1536,8 @@ export function DeployPage({ catalog, metrics, onDeployed, onGoToSettings }: Dep
               </div>
             </div>
           </section>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
