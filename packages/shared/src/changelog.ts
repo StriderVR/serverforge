@@ -14,6 +14,22 @@ export interface ReleaseNoteEntry {
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.14.0',
+    title: 'Massive Game Catalog Expansion (19 New Games), RimWorld Together, Vintage Story & SteamCMD Workshop Mods',
+    summary:
+      'Expands ServerForge from 13 to 32 built-in game server templates across 28 deploy tiles — adding RimWorld Together with Steam Workshop mod enforcement, Vintage Story with ModDB mod management, generic native SteamCMD Workshop mod downloads, and all Game Catalog Wave 1 & Wave 2 titles.',
+    added: [
+      'RimWorld Together Dedicated Server & Workshop Mod Enforcement (#283, #284): Added Docker and native download support for RimWorld Together with a dedicated Mods tab, Steam Workshop mod enforcement via ModConfig.json, and 8 schema-driven Game Settings configs.',
+      'Vintage Story Dedicated Server & ModDB Mod Manager (#215, #285): Added Docker and native download support for Vintage Story alongside a built-in ModDB browser, mod upload/toggle controls, and serverconfig.json Game Settings.',
+      "Generic Native SteamCMD Workshop Mod Support (#20, #286): Added reusable SteamCMD Workshop downloading and syncing on launch and update for native SteamCMD templates (tModLoader, Don't Starve Together, Barotrauma, ARK: Survival Evolved, Starbound).",
+      'Game Catalog Wave 1 (#132–#135, #137–#139, #286): Added 8 built-in templates — The Forest, Sons Of The Forest, Enshrouded, RuneScape: Dragonwilds, Core Keeper, grouped Terraria (Vanilla + tModLoader Modded), and Eco — with native/Docker config writers and schema-driven Game Settings.',
+      "Game Catalog Wave 2 (#140–#143, #145–#149, #287): Added 9 built-in templates — Astro Colony, Don't Starve Together, Barotrauma, Icarus, ARK: Survival Evolved, Space Engineers, Colony Survival, ASTRONEER, and Starbound — with XML/INI/JSON config generation and schema-driven Game Settings.",
+    ],
+    changed: [
+      'Instance Game Settings Tab Switching (#286): Keyed SchemaSettingsTab by instance ID so switching directly between servers resets active config file state cleanly.',
+    ],
+  },
+  {
     version: '1.13.5',
     title: 'Biome Linting, Formatting CI Gate & Token-Efficiency Tooling',
     summary:
